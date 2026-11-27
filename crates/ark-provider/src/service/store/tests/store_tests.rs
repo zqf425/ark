@@ -192,6 +192,115 @@ fn list_reports_the_window_and_the_threshold_it_derives() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The session meter used to divide by the default *entry-level* window even
+/// when a `default_model` pin (or the inventory row it names) declared another
+/// window — the 500K-vs-96K mismatch. `list()` must mirror `resolve()`: the
+/// pinned model reads its own inventory window.
+#[test]
+fn list_follows_the_pinned_default_models_inventory_window() {
+    let dir = temp_dir("list-pin-window");
+    let store = store(&dir);
+    let mut pinned = entry("p", Some("sk-pin-1234567890"));
+    // Entry-level window (the stored model's): the 500K from the regression.
+    pinned.context_window_tokens = Some(500_000);
+    pinned.models = Some(vec![ProviderModelInventoryItem {
+        id: "deepseek-96k".into(),
+        context_window_tokens: Some(96_000),
+        supports_vision: None,
+    }]);
+    store.upsert(pinned, true).unwrap();
+
+    // Without a pin the stored model's entry-level window shows.
+    let list = store.list();
+    assert_eq!(list.context_window_tokens, Some(500_000));
+
+    // Pinning the 96K model moves both the meter's window and the threshold.
+    store.set_default("p", Some("deepseek-96k")).unwrap();
+    let list = store.list();
+    assert_eq!(list.default_model.as_deref(), Some("deepseek-96k"));
+    assert_eq!(list.context_window_tokens, Some(96_000));
+    assert_eq!(list.compaction_threshold_tokens, Some(76_800));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `context_window_for` is the meter's read model: it must answer with the
+/// same window a turn's `resolve_for_model` would compact against for the
+/// same `(provider, model)` pair.
+#[test]
+fn context_window_for_selects_the_effective_models_window() {
+    let dir = temp_dir("context-window-for");
+    let store = store(&dir);
+    let mut sized = entry("p", Some("sk-window-1234567890"));
+    sized.context_window_tokens = Some(500_000);
+    sized.max_tokens = Some(16_000);
+    sized.models = Some(vec![
+        ProviderModelInventoryItem {
+            id: "deepseek-96k".into(),
+            context_window_tokens: Some(96_000),
+            supports_vision: None,
+        },
+        ProviderModelInventoryItem {
+            id: "unwindowed".into(),
+            context_window_tokens: None,
+            supports_vision: None,
+        },
+    ]);
+    store.upsert(sized.clone(), true).unwrap();
+
+    // The stored model reads the entry-level field, reserve applied.
+    let window = store.context_window_for(Some("p"), None).unwrap();
+    assert_eq!(window.model, "deepseek-chat");
+    assert_eq!(window.context_window_tokens, Some(500_000));
+    assert_eq!(window.compaction_threshold_tokens, Some(387_200));
+
+    // An override reads its own inventory row.
+    let window = store
+        .context_window_for(Some("p"), Some("deepseek-96k"))
+        .unwrap();
+    assert_eq!(window.model, "deepseek-96k");
+    assert_eq!(window.context_window_tokens, Some(96_000));
+    assert_eq!(window.compaction_threshold_tokens, Some(64_000));
+
+    // A row without a window reports the shared 256K default, never None —
+    // the runtime compacts against the same fallback (the entry's 16K output
+    // reserve applies to every model of this entry).
+    let window = store
+        .context_window_for(Some("p"), Some("unwindowed"))
+        .unwrap();
+    assert_eq!(window.context_window_tokens, Some(256_000));
+    assert_eq!(window.compaction_threshold_tokens, Some(192_000));
+
+    // The default provider without an explicit id resolves the same way.
+    let window = store.context_window_for(None, None).unwrap();
+    assert_eq!(window.context_window_tokens, Some(500_000));
+
+    // A pin applies too: it selects which model the stored default serves.
+    store.set_default("p", Some("deepseek-96k")).unwrap();
+    let window = store.context_window_for(None, None).unwrap();
+    assert_eq!(window.model, "deepseek-96k");
+    assert_eq!(window.context_window_tokens, Some(96_000));
+
+    // An unknown provider hides the meter instead of guessing a denominator.
+    assert!(store.context_window_for(Some("missing"), None).is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A disabled entry must not serve the meter either: the renderer hides the
+/// context ring instead of showing numbers nothing compacts against.
+#[test]
+fn context_window_for_skips_disabled_and_keyless_entries() {
+    let dir = temp_dir("context-window-unusable");
+    let store = store(&dir);
+    let mut disabled = entry("off", Some("sk-disabled-123456"));
+    disabled.enabled = false;
+    store.upsert(disabled, true).unwrap();
+    assert!(store.context_window_for(None, None).is_none());
+
+    store.upsert(entry("keyless", None), false).unwrap();
+    assert!(store.context_window_for(Some("keyless"), None).is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn edit_read_returns_the_stored_key_while_list_stays_redacted() {
     let dir = temp_dir("edit-read");

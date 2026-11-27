@@ -446,13 +446,18 @@ const CATEGORY_LABEL: Record<ContextCategoryKey, MessageKey> = {
  * prompt-token total. Token arithmetic stays in `ark-agent::TokenEstimator` —
  * this panel deliberately does not estimate tokens from text.
  */
-export function ContextRing({ threadId }: { threadId: string | null }): JSX.Element | null {
+export function ContextRing({
+  threadId,
+  stagedRuntime
+}: {
+  threadId: string | null
+  stagedRuntime?: ThreadRuntimeSettings
+}): JSX.Element | null {
   const { t } = useI18n()
   const toast = useToast()
   const usage = useCodeSessionStore((s) => s.usage)
   const itemOrder = useCodeSessionStore((s) => s.itemOrder)
   const itemsById = useCodeSessionStore((s) => s.itemsById)
-  const reading = useContextLimit()
   const [open, setOpen] = useState(false)
   const [skills, setSkills] = useState<SkillSummary[]>([])
   const [compacting, setCompacting] = useState(false)
@@ -475,6 +480,21 @@ export function ContextRing({ threadId }: { threadId: string | null }): JSX.Elem
   const structure: ContextStructure = useMemo(
     () => contextStructure(orderedItems(snapshot), skills),
     [snapshot, skills]
+  )
+
+  // The meter must divide by the window of the model the *next turn* uses:
+  // the thread's (or staged) override pair, else the pinned default. The
+  // session store keeps the thread overrides, so this follows a model switch
+  // immediately; the route still owns the window arithmetic.
+  const overrideProviderId = useCodeSessionStore(
+    (s) => (threadId ? s.threadRuntime[threadId]?.provider_id : undefined)
+  )
+  const overrideModel = useCodeSessionStore(
+    (s) => (threadId ? s.threadRuntime[threadId]?.model : undefined)
+  )
+  const reading = useContextLimit(
+    stagedRuntime?.provider_id ?? overrideProviderId ?? null,
+    stagedRuntime?.model ?? overrideModel ?? null
   )
 
   if (!threadId) return null

@@ -15,8 +15,8 @@ use std::sync::Arc;
 use ark_common::Result;
 use ark_contract::{
     CreateMemoryRequest, McpServerEntry, McpServerListResponse, McpServerTestResponse,
-    MemoryDiagnosticsResponse, MemoryEntry, MemoryListResponse, ProviderEntry,
-    ProviderListResponse, ProviderModelCatalogRequest, ProviderModelCatalogResponse,
+    MemoryDiagnosticsResponse, MemoryEntry, MemoryListResponse, ProviderContextWindow,
+    ProviderEntry, ProviderListResponse, ProviderModelCatalogRequest, ProviderModelCatalogResponse,
     ProviderTestRequest, ProviderTestResponse, SkillDiagnostics, SkillTurnResolution,
     ThreadSkillsResponse, UpdateMemoryRequest, WorkspaceDiff, WorkspaceFilePreview,
     WorkspaceStatus, WorkspaceView,
@@ -125,6 +125,14 @@ impl ProviderService for ProviderAdapter {
             temperature: config.temperature,
             reasoning_effort: config.reasoning_effort,
         })
+    }
+
+    fn context_window_for(
+        &self,
+        id: Option<&str>,
+        model: Option<&str>,
+    ) -> Option<ProviderContextWindow> {
+        self.inner.context_window_for(id, model)
     }
 }
 

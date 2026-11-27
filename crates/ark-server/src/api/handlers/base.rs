@@ -13,8 +13,8 @@ use serde::Deserialize;
 
 use ark_contract::{
     FolderPickResponse, McpServerEntry, McpServerListResponse, McpServerTestResponse,
-    PluginEnableRequest, PluginHostReport, PluginProvisionView, ProviderEntry,
-    ProviderListResponse, ProviderModelCatalogRequest, ProviderModelCatalogResponse,
+    PluginEnableRequest, PluginHostReport, PluginProvisionView, ProviderContextWindow,
+    ProviderEntry, ProviderListResponse, ProviderModelCatalogRequest, ProviderModelCatalogResponse,
     ProviderTestRequest, ProviderTestResponse, SkillDiagnostics, SwitchWorkspaceRequest,
     ThreadSkillsResponse, WorkspaceDiff, WorkspaceFilePreview, WorkspaceStatus,
     WorkspaceValidateResponse, WorkspaceView,
@@ -45,6 +45,49 @@ pub async fn providers_list(
         .as_ref()
         .ok_or_else(|| missing("provider"))?;
     Ok(Json(service.list()))
+}
+
+/// Query parameters of `GET /v1/runtime/providers/context-window`.
+///
+/// Both are optional and blank-means-unset, so the renderer can pass the
+/// thread's runtime settings verbatim: no provider id resolves the default,
+/// no model resolves the pinned default model.
+#[derive(Debug, Default, Deserialize)]
+pub struct ProviderContextWindowQuery {
+    pub provider_id: Option<String>,
+    pub model: Option<String>,
+}
+
+/// `GET /v1/runtime/providers/context-window`.
+///
+/// The session context meter's denominator: the window and compaction
+/// threshold of one effective model, selected exactly like a turn's
+/// `resolve_for_model`. `None` is a structured `NotFound`, so the renderer
+/// hides the meter instead of dividing by a guessed denominator.
+pub async fn providers_context_window(
+    State(state): State<AppState>,
+    Query(query): Query<ProviderContextWindowQuery>,
+) -> Result<Json<ProviderContextWindow>, ApiError> {
+    let service = state
+        .base
+        .providers
+        .as_ref()
+        .ok_or_else(|| missing("provider"))?;
+    fn trim(value: &Option<String>) -> Option<&str> {
+        value
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    }
+    service
+        .context_window_for(trim(&query.provider_id), trim(&query.model))
+        .map(Json)
+        .ok_or_else(|| {
+            ApiError::new(
+                ark_common::ArkErrorCode::NotFound,
+                "no usable provider resolves for this model",
+            )
+        })
 }
 
 /// `GET /v1/runtime/providers/{id}` — the full editable entry, including the

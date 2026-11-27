@@ -37,7 +37,8 @@ use crate::{
     LlmRoundsResponse, McpServerEntry, McpServerListResponse, McpServerTestResponse, McpServerView,
     McpTransportKind, MemoryDiagnosticsResponse, MemoryEntry, MemoryListResponse, PanelEntry,
     PendingApprovalView, PendingUserInputView, PlanView, PluginDiagnosticView, PluginEnableRequest,
-    PluginEntry, PluginHostReport, PluginProvisionView, ProviderEntry, ProviderListResponse,
+    PluginEntry, PluginHostReport, PluginProvisionView, ProviderContextWindow, ProviderEntry,
+    ProviderListResponse,
     ProviderModelCatalogConnection, ProviderModelCatalogRequest, ProviderModelCatalogResponse,
     ProviderModelInventoryItem, ProviderModelSummary, ProviderTestRequest, ProviderTestResponse,
     ProviderView, ResolveApprovalRequest, ResolveUserInputRequest, ResumeChildRequest,
@@ -187,6 +188,7 @@ fn export_roots(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     ProviderEntry::export_all_to(dir)?;
     ProviderView::export_all_to(dir)?;
     ProviderListResponse::export_all_to(dir)?;
+    ProviderContextWindow::export_all_to(dir)?;
     ProviderModelCatalogConnection::export_all_to(dir)?;
     ProviderModelCatalogRequest::export_all_to(dir)?;
     ProviderModelInventoryItem::export_all_to(dir)?;
@@ -385,6 +387,7 @@ const ROOT_NAMES: &[&str] = &[
     "ProviderEntry",
     "ProviderView",
     "ProviderListResponse",
+    "ProviderContextWindow",
     "ProviderModelCatalogConnection",
     "ProviderModelCatalogRequest",
     "ProviderModelInventoryItem",

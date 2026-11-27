@@ -247,6 +247,10 @@ fn platform_service_routes() -> Router<AppState> {
                 .post(crate::api::handlers::base::providers_upsert),
         )
         .route(
+            "/v1/runtime/providers/context-window",
+            get(crate::api::handlers::base::providers_context_window),
+        )
+        .route(
             "/v1/runtime/providers/test",
             post(crate::api::handlers::base::providers_test),
         )

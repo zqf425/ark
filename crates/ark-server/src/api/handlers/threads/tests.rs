@@ -94,6 +94,14 @@ impl ProviderService for Providers {
             reasoning_effort: None,
         })
     }
+
+    fn context_window_for(
+        &self,
+        _id: Option<&str>,
+        _model: Option<&str>,
+    ) -> Option<ark_contract::ProviderContextWindow> {
+        None
+    }
 }
 
 fn state(data_dir: &std::path::Path) -> AppState {
