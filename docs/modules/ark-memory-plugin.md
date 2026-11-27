@@ -136,6 +136,38 @@
    （`apps/arkd/src/plugin_host.rs:150`），插件无法监听回合结束来自动沉淀记忆，
    因此 `source: "turn"` 目前只能由模型显式调用 `memory_store` 产生。
 
+### 5.3 缺口归属判定：哪些是 arkd 能力缺失，哪些是 code 界面缺失
+
+用户需求是「在 code 界面增加插件安装的入口」。要回答"缺的内容是 arkd 的能力还是 code 界面的功能"，
+必须把一条安装链路拆成四段，逐段看谁缺：
+
+| 环节 | 现状 | 缺在谁身上 |
+| --- | --- | --- |
+| 1. 把一个插件包交付到本机 | 无。没有下载/校验/落盘的任何入口 | **arkd**（需要 install 路由 + 来源校验） |
+| 2. 让 arkd 认识新插件 | 无。`scan()` 只在 `load_host` 里调一次，而 `load_host` 只在 `wiring::build` 里调一次，`wiring::build` 每个进程只跑一次（`main.rs:65` / `headless.rs:65`） | **arkd**（需要 `PluginHost::load_from_path` / `reload`） |
+| 3. 把状态与结果报给前端 | 部分。有 `GET /v1/runtime/plugins`，但只报**已加载**的；无 install 端点 | **arkd** |
+| 4. 在 code 界面画出安装入口与进度 | 无。`web/src/features/workbench/panels/PanelSlot.tsx` 只有 `changes`/`plan`/`subagents`/`file`/`terminal` 五个面板，没有任何插件相关 UI | **前端**（但见下方依赖） |
+
+**结论：主干阻塞在 arkd，不在前端。**
+
+三段后端能力是前端无法单方面补齐的：
+
+1. **没有 install 路由。** `crates/ark-server/src/api/routes.rs` 里 plugin 相关只有三条：
+   `GET /v1/runtime/plugins`、`GET .../{id}/provision`、`POST .../{id}/enable`。没有任何
+   install / uninstall / reload。
+2. **没有动态装载。** `PluginHost` 的公开方法只有 `with_mcp_bus` / `attach_mcp_servers` /
+   `root` / `report` / `diagnostics` / `unload` / `host_report` / `hook_audit_sink`
+   （`crates/ark-plugin/src/service/host.rs`）。`unload` 只做内存注销，不能反向加载。
+   插件目录在进程启动时被扫一次，之后不再重扫。
+3. **`provision` 不能替代。** 它的 `install` 装的是**外部 MCP server 进程**
+   （`McpServerProvision { id, command, args, allow_tools }`），不是往 `plugins/` 里写入
+   一个新插件目录；它的 `detect`/`install` 是执行本机安装命令（白名单
+   `npm|pnpm|yarn|brew|cargo`），语义是"让某个已存在的插件变得可用"，不是"装入一个新插件"。
+
+前端这一段缺的是入口位置：用户明确说 code 界面，而当前实现放在 settings 页
+（`web/src/features/settings/components/PluginsSection.tsx`）。但前端即使加了按钮也无事可做——
+没有被它调用的后端端点。所以顺序必须是 **先补 arkd 能力，再在 code 界面加入口**。
+
 ## 6. 已批准计划
 
 * 本次只交付 §3、§4 描述的能力，形态为**随 arkd 编译的进程内插件**，
@@ -147,26 +179,30 @@
 
 | 项 | 状态 |
 | --- | --- |
-| `crates/ark-memory-plugin`（4 个工具 + 20 个测试） | 已实现并通过 |
+| `crates/ark-memory-plugin`（4 个工具 + 23 个测试） | 已实现并通过 |
 | `docs/modules/ark-memory-plugin.md` | 已实现 |
-| `settings -> Plugins` 增加「安装插件」说明区（i18n 中英文） | 已实现 |
-| 从界面**真正安装**第三方插件 | **未实现**，被 §5.2 的缺口阻塞 |
-| 记忆插件接入 `arkd` 默认启动流程 | **未实现**，需先定 §7 的第 1 项 |
+| settings 页增加「安装插件」说明区（i18n 中英文） | 已实现，但**位置与需求不符**（用户要求 code 界面） |
+| 从界面**真正安装**第三方插件 | **未实现**，阻塞在 §5.3 的 arkd 能力缺口 |
+| 记忆插件接入 arkd 默认启动流程 | **未实现**，需先定 §7 的第 1 项 |
+| code 界面插件面板 | **未实现**，依赖 §5.3 的后端端点先就位 |
 
 关于「从界面安装」的现状必须明确：本版本没有动态装载入口，界面能做的只是
 把安装方式讲清楚（插件目录、`plugin.json` 最低要求、需重启）。真正的
-一键安装需要一个新增的宿主能力，见 §7。
+一键安装需要先补 §5.3 列出的三条 arkd 能力。
 
 ## 7. 待决
 
-* **记忆插件是否接入默认启动流程。** 当前 crate 只编译不装配：`arkd` 启动路径
+* **记忆插件是否接入 arkd 默认启动流程。** 当前 crate 只编译不装配：`arkd` 启动路径
   没有引用它，所以安装形态是「把目录放进插件根」还是「由组合根编译期决定」
   尚未定。选前者需要 §7 的下一项。
-* **是否需要真正的「界面一键安装」。** 需要宿主新增动态装载（install from
-  path + 重新 `load`）与来源签名校验，属独立需求
-  （`docs/requirements/plugin-installation.md` 尚未创建）。
+* **「从界面安装」需要先补 arkd 能力**（见 §5.3）：install 路由、`PluginHost::load_from_path`
+  或 `reload`、以及安装来源的校验/签名。这三项属独立需求
+  （`docs/requirements/plugin-installation.md` 尚未创建）。**在此之前前端加任何按钮都无事可做。**
+* **code 界面插件入口**：后端端点就位后，需要在
+  `web/src/features/workbench/panels/PanelSlot.tsx` 增加一种插件面板，而不是继续放在
+  settings 页。
 * 记忆插件是否要支持向量检索（需要宿主开放嵌入能力或允许 `ark-llm` 外呼）。
 * 是否需要「回合结束自动沉淀记忆」（需要宿主开放事件或钩子）。
-* **`FileService` 缺少删除与目录枚举。** 记忆插件为此改用墓碑标记 + 自维护
-  `memories.index` 清单文件。若宿主补上 `remove_relative` 与
+* **`FileService` 缺少删除与目录枚举。** 记忆插件为此改用墓碑标记（删除时清空正文）
+  + 自维护 `memories.index` 清单文件。若宿主补上 `remove_relative` 与
   `list_relative`，插件可去掉这两处绕行。
