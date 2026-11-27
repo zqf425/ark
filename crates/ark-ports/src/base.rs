@@ -169,6 +169,25 @@ pub trait PluginHostService: Send + Sync {
         plugin_id: &str,
         request: PluginEnableRequest,
     ) -> Result<PluginProvisionView>;
+
+    /// Install a plugin directory that already exists on this machine.
+    ///
+    /// No integrity check: the source is trusted because a user chose it
+    /// (requirements/plugin-installation.md §5). The manifest is still validated
+    /// and the directory name must equal its id.
+    fn install(&self, source_path: &std::path::Path) -> Result<PluginHostReport>;
+
+    /// Remove a plugin and delete its directory.
+    fn uninstall(&self, plugin_id: &str) -> Result<PluginHostReport>;
+
+    /// Re-read one plugin directory and register it again.
+    fn reload(&self, plugin_id: &str) -> Result<PluginHostReport>;
+
+    /// Suspend a plugin without deleting it.
+    fn deactivate(&self, plugin_id: &str) -> Result<PluginHostReport>;
+
+    /// Re-enable a suspended plugin.
+    fn activate(&self, plugin_id: &str) -> Result<PluginHostReport>;
 }
 
 /// Native folder chooser for local UI flows (workspace switch, thread runtime

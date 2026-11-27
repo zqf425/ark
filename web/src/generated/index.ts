@@ -124,6 +124,7 @@ export type { PluginDiagnosticView } from "./PluginDiagnosticView";
 export type { PluginProvisionView } from "./PluginProvisionView";
 export type { PluginEnableRequest } from "./PluginEnableRequest";
 export type { PluginHostReport } from "./PluginHostReport";
+export type { PluginInstallRequest } from "./PluginInstallRequest";
 export type { SkillSummary } from "./SkillSummary";
 export type { SkillSource } from "./SkillSource";
 export type { SkillLoadWarning } from "./SkillLoadWarning";

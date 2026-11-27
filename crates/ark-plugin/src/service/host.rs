@@ -18,7 +18,9 @@
 use crate::domain::isolation::{plan_local_load, PluginDrop};
 use crate::domain::manifest::PluginManifest;
 use crate::service::context::HostHandles;
-use crate::service::directory::{scan, DirectoryPlugin, ScannedPlugin};
+use crate::service::directory::{
+    scan, DirectoryPlugin, ScannedPlugin, DISABLED_MARKER, MANIFEST_FILE,
+};
 use crate::service::hook_audit::{HookAuditRecord, InMemoryHookAudit};
 use crate::service::plugin::Plugin;
 use crate::service::provision::{OsCommandRunner, ProvisionFlow, ProvisionSpec};
@@ -53,6 +55,12 @@ pub struct PluginHost {
     provision: Option<ProvisionFlow>,
     report: LoadReport,
     root: PathBuf,
+    /// Plugins installed or reloaded at runtime, by id.
+    ///
+    /// The registry only keeps `PluginRecord` (manifest + registration), so
+    /// without this map there is no object to re-`register` on reload and no way
+    /// to know a directory id is still backed by a live plugin.
+    runtime: Mutex<BTreeMap<String, Arc<dyn Plugin>>>,
 }
 
 impl std::fmt::Debug for PluginHost {
@@ -138,7 +146,14 @@ pub fn load_host(
             Arc::new(DirectoryPlugin::new(item, capability)) as Arc<dyn Plugin>
         })
         .collect();
+    // Remember which object backs each id so a later reload can re-register the
+    // same kind of plugin, and so uninstall knows the directory is live.
+    let mut loaded_plugins: BTreeMap<String, Arc<dyn Plugin>> = BTreeMap::new();
+    for plugin in &plugins {
+        loaded_plugins.insert(plugin.manifest().id.clone(), Arc::clone(plugin));
+    }
 
+    // The registry owns the handles; runtime registration goes through it.
     let mut registry = PluginRegistry::new(handles, diagnostics_sink.clone());
     let report = registry.load(&plugins)?;
 
@@ -182,9 +197,84 @@ pub fn load_host(
         provision,
         report,
         root: root.to_path_buf(),
+        runtime: Mutex::new(loaded_plugins),
     })
 }
 
+/// Reject a source path that is not an existing absolute directory.
+///
+/// Absolute only: a relative path would resolve against the *daemon's* working
+/// directory, which is not where the user picked it, so a typo would silently
+/// install a different directory or fail for a confusing reason.
+fn absolute_existing_dir(path: &Path) -> Result<PathBuf> {
+    if !path.is_absolute() {
+        return Err(ArkError::validation(format!(
+            "plugin source must be an absolute path: {}",
+            path.display()
+        ))
+        .with_detail("plugin_source_not_absolute"));
+    }
+    if !path.is_dir() {
+        return Err(ArkError::validation(format!(
+            "plugin source is not a directory: {}",
+            path.display()
+        ))
+        .with_detail("plugin_source_not_directory"));
+    }
+    Ok(path.to_path_buf())
+}
+
+/// Reject a plugin id that could escape the plugin root when joined.
+fn validate_plugin_dir(plugin_id: &str) -> Result<&str> {
+    crate::domain::validate_plugin_id(plugin_id)?;
+    Ok(plugin_id)
+}
+
+/// Directory-name form of a plugin path.
+fn plugin_id_of(directory: &Path) -> String {
+    directory
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Recursively copy `source` into `destination`.
+///
+/// Symlinks are copied as their targets' contents rather than recreated: a
+/// plugin directory that links outside itself would otherwise make the install
+/// depend on that outside path. Depth is bounded by the filesystem, and the
+/// plugin sources are small manifests plus optional assets.
+fn copy_dir(source: &Path, destination: &Path) -> Result<()> {
+    std::fs::create_dir_all(destination).map_err(|err| {
+        ArkError::store(format!("cannot create {}: {err}", destination.display()))
+            .with_detail("plugin_copy_failed")
+    })?;
+    let entries = std::fs::read_dir(source).map_err(|err| {
+        ArkError::store(format!("cannot read {}: {err}", source.display()))
+            .with_detail("plugin_copy_failed")
+    })?;
+    for entry in entries.flatten() {
+        let from = entry.path();
+        let to = destination.join(entry.file_name());
+        let file_type = entry.file_type().map_err(|err| {
+            ArkError::store(format!("cannot stat {}: {err}", from.display()))
+                .with_detail("plugin_copy_failed")
+        })?;
+        if file_type.is_dir() {
+            copy_dir(&from, &to)?;
+        } else {
+            std::fs::copy(&from, &to).map_err(|err| {
+                ArkError::store(format!(
+                    "cannot copy {} to {}: {err}",
+                    from.display(),
+                    to.display()
+                ))
+                .with_detail("plugin_copy_failed")
+            })?;
+        }
+    }
+    Ok(())
+}
 fn manifests(scanned: &[ScannedPlugin]) -> Vec<PluginManifest> {
     scanned.iter().map(|item| item.manifest.clone()).collect()
 }
@@ -236,6 +326,203 @@ impl PluginHost {
         removed
     }
 
+    /// Install a plugin directory that already exists on this machine.
+    ///
+    /// The source is **copied** to `<root>/<id>`, never moved or symlinked: the
+    /// source is usually the user's own working copy, and a symlink would make
+    /// the plugin root depend on an external path staying alive.
+    ///
+    /// No integrity check is performed (requirements/plugin-installation.md §5):
+    /// the caller is trusted to point at a directory the user chose. What *is*
+    /// enforced is everything the loader already enforces — the manifest must
+    /// parse and validate, and the directory name must equal the manifest id,
+    /// because the directory name is the plugin's file root.
+    pub fn install(&self, source_path: &Path) -> Result<()> {
+        let source = absolute_existing_dir(source_path)?;
+        // Read before copying: a directory without a valid manifest must not
+        // leave a half-installed folder behind.
+        let manifest_path = source.join(MANIFEST_FILE);
+        let raw = std::fs::read_to_string(&manifest_path).map_err(|err| {
+            ArkError::validation(format!("cannot read {}: {err}", manifest_path.display()))
+                .with_detail("plugin_manifest_unreadable")
+        })?;
+        let declarations: crate::domain::DirectoryManifest =
+            serde_json::from_str(&raw).map_err(|err| {
+                ArkError::validation(format!("plugin.json is not valid JSON: {err}"))
+                    .with_detail("plugin_manifest_invalid")
+            })?;
+        let manifest = declarations.to_manifest()?;
+        manifest.validate()?;
+
+        let destination = self.root.join(&manifest.id);
+        if destination.exists() {
+            return Err(ArkError::conflict(format!(
+                "plugin {} is already installed; uninstall it or use reload",
+                manifest.id
+            ))
+            .with_detail("plugin_already_installed"));
+        }
+        if self.lock().is_loaded(&manifest.id) {
+            return Err(
+                ArkError::conflict(format!("plugin {} is already loaded", manifest.id))
+                    .with_detail("plugin_already_loaded"),
+            );
+        }
+
+        copy_dir(&source, &destination)?;
+        match self.register_scanned(&destination) {
+            Ok(()) => {
+                self.http.register_plugin(
+                    &manifest.id,
+                    &manifest.version.to_string(),
+                    &manifest.http.allow,
+                )?;
+                Ok(())
+            }
+            Err(err) => {
+                // Roll back the copy: a plugin that cannot start must not leave
+                // a directory that the next boot would retry forever.
+                let _ = std::fs::remove_dir_all(&destination);
+                Err(err)
+            }
+        }
+    }
+
+    /// Remove a plugin: unregister it, withdraw egress, delete its directory.
+    ///
+    /// Deletion failure is reported, not swallowed. The registration is already
+    /// gone at that point, so the plugin is inactive either way; what a failed
+    /// delete costs is that the next boot will scan the directory again.
+    pub fn uninstall(&self, plugin_id: &str) -> Result<()> {
+        let directory = self.root.join(validate_plugin_dir(plugin_id)?);
+        if !directory.is_dir() {
+            return Err(ArkError::not_found(format!(
+                "plugin {plugin_id} is not installed"
+            )));
+        }
+        self.unload(plugin_id);
+        self.forget_runtime(plugin_id);
+        std::fs::remove_dir_all(&directory).map_err(|err| {
+            ArkError::store(format!(
+                "plugin {plugin_id} was unloaded but its directory could not be removed: {err}"
+            ))
+            .with_detail("plugin_dir_remove_failed")
+        })?;
+        Ok(())
+    }
+
+    /// Suspend a plugin without deleting it.
+    ///
+    /// Writes the [`DISABLED_MARKER`] and unloads, so the next boot skips the
+    /// directory instead of trying to start it.
+    pub fn deactivate(&self, plugin_id: &str) -> Result<()> {
+        let directory = self.root.join(validate_plugin_dir(plugin_id)?);
+        if !directory.is_dir() {
+            return Err(ArkError::not_found(format!(
+                "plugin {plugin_id} is not installed"
+            )));
+        }
+        std::fs::write(directory.join(DISABLED_MARKER), b"").map_err(|err| {
+            ArkError::store(format!("cannot write {DISABLED_MARKER}: {err}"))
+                .with_detail("plugin_marker_write_failed")
+        })?;
+        self.unload(plugin_id);
+        self.forget_runtime(plugin_id);
+        Ok(())
+    }
+
+    /// Re-enable a suspended plugin and load it now.
+    pub fn activate(&self, plugin_id: &str) -> Result<()> {
+        let directory = self.root.join(validate_plugin_dir(plugin_id)?);
+        if !directory.is_dir() {
+            return Err(ArkError::not_found(format!(
+                "plugin {plugin_id} is not installed"
+            )));
+        }
+        let marker = directory.join(DISABLED_MARKER);
+        if marker.is_file() {
+            std::fs::remove_file(&marker).map_err(|err| {
+                ArkError::store(format!("cannot remove {DISABLED_MARKER}: {err}"))
+                    .with_detail("plugin_marker_remove_failed")
+            })?;
+        }
+        self.register_scanned(&directory)
+    }
+
+    /// Re-read one plugin directory and register it again.
+    ///
+    /// Used after editing a manifest on disk. The old registration is dropped
+    /// first, so a plugin that fails to reload ends up unloaded rather than
+    /// running with stale contributions.
+    pub fn reload(&self, plugin_id: &str) -> Result<()> {
+        let directory = self.root.join(validate_plugin_dir(plugin_id)?);
+        if !directory.is_dir() {
+            return Err(ArkError::not_found(format!(
+                "plugin {plugin_id} is not installed"
+            )));
+        }
+        if directory.join(DISABLED_MARKER).is_file() {
+            return Err(ArkError::conflict(format!(
+                "plugin {plugin_id} is disabled; activate it instead"
+            ))
+            .with_detail("plugin_disabled"));
+        }
+        self.unload(plugin_id);
+        self.forget_runtime(plugin_id);
+        self.register_scanned(&directory)
+    }
+
+    /// Ids of plugins currently suspended by [`DISABLED_MARKER`].
+    pub fn disabled_ids(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(&self.root) else {
+            return Vec::new();
+        };
+        let mut ids: Vec<String> = entries
+            .flatten()
+            .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+            .filter(|entry| entry.path().join(DISABLED_MARKER).is_file())
+            .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    /// Read one directory and register it, remembering the plugin object.
+    fn register_scanned(&self, directory: &Path) -> Result<()> {
+        let (scanned, diagnostics) = crate::service::directory::scan(&self.root);
+        let Some(item) = scanned
+            .iter()
+            .find(|item| item.directory == directory)
+            .cloned()
+        else {
+            let wanted = plugin_id_of(directory);
+            let detail = diagnostics
+                .into_iter()
+                .find(|diagnostic| diagnostic.plugin_id == wanted)
+                .map(|diagnostic| diagnostic.detail)
+                .unwrap_or_else(|| "plugin directory could not be read".to_string());
+            return Err(ArkError::validation(detail).with_detail("plugin_manifest_invalid"));
+        };
+        let capability: Arc<dyn HttpCapability> = Arc::clone(&self.http) as _;
+        let plugin: Arc<dyn Plugin> = Arc::new(DirectoryPlugin::new(&item, capability));
+        self.lock().register_one(&plugin)?;
+        if let Ok(mut map) = self.runtime.lock() {
+            map.insert(item.manifest.id.clone(), plugin);
+        }
+        self.http.register_plugin(
+            &item.manifest.id,
+            &item.manifest.version.to_string(),
+            &item.manifest.http.allow,
+        )?;
+        Ok(())
+    }
+
+    /// Drop the remembered plugin object for an id.
+    fn forget_runtime(&self, plugin_id: &str) {
+        if let Ok(mut map) = self.runtime.lock() {
+            map.remove(plugin_id);
+        }
+    }
     /// `GET /v1/runtime/plugins`.
     ///
     /// Contributions are read from the handles the plugin still owns, so an
@@ -270,6 +557,7 @@ impl PluginHost {
                 .into_iter()
                 .map(hook_audit_view)
                 .collect(),
+            disabled: self.disabled_ids(),
         }
     }
 
@@ -372,6 +660,34 @@ impl ark_ports::PluginHostService for PluginHost {
         };
         flow.enable(plugin_id, request).await
     }
+
+    // The five install operations answer with the whole report rather than one
+    // entry: installing can change the topology (a new plugin may satisfy a
+    // previously skipped dependency), and only the full report can say that.
+    fn install(&self, source_path: &std::path::Path) -> Result<PluginHostReport> {
+        PluginHost::install(self, source_path)?;
+        Ok(self.host_report())
+    }
+
+    fn uninstall(&self, plugin_id: &str) -> Result<PluginHostReport> {
+        PluginHost::uninstall(self, plugin_id)?;
+        Ok(self.host_report())
+    }
+
+    fn reload(&self, plugin_id: &str) -> Result<PluginHostReport> {
+        PluginHost::reload(self, plugin_id)?;
+        Ok(self.host_report())
+    }
+
+    fn deactivate(&self, plugin_id: &str) -> Result<PluginHostReport> {
+        PluginHost::deactivate(self, plugin_id)?;
+        Ok(self.host_report())
+    }
+
+    fn activate(&self, plugin_id: &str) -> Result<PluginHostReport> {
+        PluginHost::activate(self, plugin_id)?;
+        Ok(self.host_report())
+    }
 }
 
 /// Fold one audit record into its wire view.
@@ -400,3 +716,7 @@ fn drop_diagnostic(dropped: &PluginDrop, versions: &BTreeMap<String, String>) ->
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "host/install_tests.rs"]
+mod install_tests;

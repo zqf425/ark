@@ -37,24 +37,24 @@ use crate::{
     LlmRoundsResponse, McpServerEntry, McpServerListResponse, McpServerTestResponse, McpServerView,
     McpTransportKind, MemoryDiagnosticsResponse, MemoryEntry, MemoryListResponse, PanelEntry,
     PendingApprovalView, PendingUserInputView, PlanView, PluginDiagnosticView, PluginEnableRequest,
-    PluginEntry, PluginHostReport, PluginProvisionView, ProviderEntry, ProviderListResponse,
-    ProviderModelCatalogConnection, ProviderModelCatalogRequest, ProviderModelCatalogResponse,
-    ProviderModelInventoryItem, ProviderModelSummary, ProviderTestRequest, ProviderTestResponse,
-    ProviderView, ResolveApprovalRequest, ResolveUserInputRequest, ResumeChildRequest,
-    ReviewRequest, RewindRequest, RewindResponse, RunStatus, RuntimeConfigView, RuntimeEvent,
-    RuntimeInfo, ScheduleKind, ScheduledRunRecord, ScheduledTask, ScheduledTaskListResponse,
-    SessionResumeResponse, SkillDiagnostics, SkillLoadWarning, SkillSource, SkillSummary,
-    SkillsSettings, SteerChildRequest, SubagentSettings, SwitchWorkspaceRequest, TaskSchedule,
-    TerminalEntriesResponse, TerminalEntry, ThreadDetail, ThreadExport, ThreadItem,
-    ThreadListQuery, ThreadRuntimeSettings, ThreadRuntimeSnapshot, ThreadSkillsResponse,
-    ThreadSummary, ThreadUsageResponse, TodoEntry, TodoStatus, TodosRequest, ToolStat,
-    TraceErrorEntry, TraceRuntimeError, TraceSlowCall, TraceSpan, TraceSpanDetail,
-    TraceSpanDetailKind, TraceSpanKind, TraceSpanUsage, TraceStatsResponse, TraceTimeline,
-    TuningSettings, TurnRequest, TurnStat, TurnSummary, TurnUsage, UiCatalog,
-    UpdateImChannelRequest, UpdateMemoryRequest, UpdateScheduleRequest, UpdateThreadRequest,
-    UsageResponse, WorkspaceChange, WorkspaceChangesResponse, WorkspaceDescriptor, WorkspaceDiff,
-    WorkspaceDiffFile, WorkspaceFilePreview, WorkspaceStatus, WorkspaceValidateResponse,
-    WorkspaceView,
+    PluginEntry, PluginHostReport, PluginInstallRequest, PluginProvisionView, ProviderEntry,
+    ProviderListResponse, ProviderModelCatalogConnection, ProviderModelCatalogRequest,
+    ProviderModelCatalogResponse, ProviderModelInventoryItem, ProviderModelSummary,
+    ProviderTestRequest, ProviderTestResponse, ProviderView, ResolveApprovalRequest,
+    ResolveUserInputRequest, ResumeChildRequest, ReviewRequest, RewindRequest, RewindResponse,
+    RunStatus, RuntimeConfigView, RuntimeEvent, RuntimeInfo, ScheduleKind, ScheduledRunRecord,
+    ScheduledTask, ScheduledTaskListResponse, SessionResumeResponse, SkillDiagnostics,
+    SkillLoadWarning, SkillSource, SkillSummary, SkillsSettings, SteerChildRequest,
+    SubagentSettings, SwitchWorkspaceRequest, TaskSchedule, TerminalEntriesResponse, TerminalEntry,
+    ThreadDetail, ThreadExport, ThreadItem, ThreadListQuery, ThreadRuntimeSettings,
+    ThreadRuntimeSnapshot, ThreadSkillsResponse, ThreadSummary, ThreadUsageResponse, TodoEntry,
+    TodoStatus, TodosRequest, ToolStat, TraceErrorEntry, TraceRuntimeError, TraceSlowCall,
+    TraceSpan, TraceSpanDetail, TraceSpanDetailKind, TraceSpanKind, TraceSpanUsage,
+    TraceStatsResponse, TraceTimeline, TuningSettings, TurnRequest, TurnStat, TurnSummary,
+    TurnUsage, UiCatalog, UpdateImChannelRequest, UpdateMemoryRequest, UpdateScheduleRequest,
+    UpdateThreadRequest, UsageResponse, WorkspaceChange, WorkspaceChangesResponse,
+    WorkspaceDescriptor, WorkspaceDiff, WorkspaceDiffFile, WorkspaceFilePreview, WorkspaceStatus,
+    WorkspaceValidateResponse, WorkspaceView,
 };
 use ark_common::{
     ArkErrorCode, ArkErrorPayload, AttachmentId, ChildId, ItemId, ThreadId, TurnId, Usage,
@@ -214,6 +214,7 @@ fn export_roots(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     PluginProvisionView::export_all_to(dir)?;
     PluginEnableRequest::export_all_to(dir)?;
     PluginHostReport::export_all_to(dir)?;
+    PluginInstallRequest::export_all_to(dir)?;
 
     // ---- scheduled tasks ----
     ScheduleKind::export_all_to(dir)?;
@@ -405,6 +406,7 @@ const ROOT_NAMES: &[&str] = &[
     "PluginProvisionView",
     "PluginEnableRequest",
     "PluginHostReport",
+    "PluginInstallRequest",
     "SkillSummary",
     "SkillSource",
     "SkillLoadWarning",

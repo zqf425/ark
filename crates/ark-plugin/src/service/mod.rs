@@ -10,7 +10,9 @@ pub mod provision;
 pub mod registry;
 
 pub use context::{HostHandles, PluginContext};
-pub use directory::{scan, DirectoryPlugin, ScannedPlugin, MANIFEST_FILE};
+pub use directory::{
+    scan, scan_with_disabled, DirectoryPlugin, ScannedPlugin, DISABLED_MARKER, MANIFEST_FILE,
+};
 pub use hook_audit::{HookAuditRecord, HookAuditSink, InMemoryHookAudit};
 pub use host::{load_host, PluginHost};
 pub use isolation::{

@@ -779,6 +779,16 @@ pub struct PluginProvisionView {
     pub mcp_server_id: String,
 }
 
+/// Body of `POST /v1/runtime/plugins/install`
+/// (requirements/plugin-installation.md).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
+pub struct PluginInstallRequest {
+    /// Absolute path of a directory that already contains a `plugin.json`.
+    /// Copied into the plugin root; the source is left untouched.
+    pub source_path: String,
+}
+
 /// Body of `POST /v1/runtime/plugins/{id}/enable`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(optional_fields)]
@@ -826,6 +836,11 @@ pub struct PluginHostReport {
     /// plugin supplies hooks (requirements/plugin-hook-bus.md, 审计).
     #[serde(default)]
     pub hook_audit: Vec<HookAuditView>,
+    /// Plugins installed on disk but suspended by their `.disabled` marker
+    /// (requirements/plugin-installation.md). Listed so the settings page can
+    /// offer "activate" for something that contributes nothing right now.
+    #[serde(default)]
+    pub disabled: Vec<String>,
 }
 
 /// One audited hook invocation, as `GET /v1/runtime/plugins` reports it.

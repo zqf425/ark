@@ -12,7 +12,7 @@ import type {
   PluginProvisionView
 } from '../../../shared/contracts'
 import type { RuntimeToolsReport } from '../../../shared/contracts/web-only'
-import { get, post } from '../../../shared/api/client'
+import { del, get, post } from '../../../shared/api/client'
 
 /** `GET /v1/runtime/capabilities`. */
 export function getCapabilities(signal?: AbortSignal): Promise<CapabilitiesResponse> {
@@ -46,4 +46,29 @@ export function enablePlugin(
   request: PluginEnableRequest
 ): Promise<PluginProvisionView> {
   return post<PluginProvisionView>(`/v1/runtime/plugins/${encodeURIComponent(id)}/enable`, request)
+}
+
+/** `POST /v1/runtime/plugins/install` — copy a plugin directory in and load it. */
+export function installPlugin(sourcePath: string): Promise<PluginHostReport> {
+  return post<PluginHostReport>('/v1/runtime/plugins/install', { source_path: sourcePath })
+}
+
+/** `DELETE /v1/runtime/plugins/{id}` — unregister and delete the directory. */
+export function uninstallPlugin(id: string): Promise<PluginHostReport> {
+  return del<PluginHostReport>(`/v1/runtime/plugins/${encodeURIComponent(id)}`)
+}
+
+/** `POST /v1/runtime/plugins/{id}/reload` — re-read the directory. */
+export function reloadPlugin(id: string): Promise<PluginHostReport> {
+  return post<PluginHostReport>(`/v1/runtime/plugins/${encodeURIComponent(id)}/reload`, {})
+}
+
+/** `POST /v1/runtime/plugins/{id}/activate` — clear the disabled marker. */
+export function activatePlugin(id: string): Promise<PluginHostReport> {
+  return post<PluginHostReport>(`/v1/runtime/plugins/${encodeURIComponent(id)}/activate`, {})
+}
+
+/** `POST /v1/runtime/plugins/{id}/deactivate` — write the disabled marker. */
+export function deactivatePlugin(id: string): Promise<PluginHostReport> {
+  return post<PluginHostReport>(`/v1/runtime/plugins/${encodeURIComponent(id)}/deactivate`, {})
 }
