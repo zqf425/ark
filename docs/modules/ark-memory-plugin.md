@@ -52,6 +52,21 @@
 所以**写路径先落文件、后更新 KV 索引**；启动时以文件为准重建索引。这与
 `ark-store` 的"日志是唯一真源、索引可重建"规则一致。
 
+### 3.1 索引的并发不变量
+
+`FileService` 既不能枚举目录也不能删除文件，而 `ScopedKv` 不持久化，因此 id 清单
+必须由插件自己维护一份文件（`memories.index`）。这份清单**每次变更都整文件重写**，
+"读 ids → 追加 → 回写"不是原子操作：两个并发 `memory_store` 会读到同一份旧清单、
+各自回写，导致一条记录的 JSON 在磁盘上存在却无法被检索到。
+
+`MemoryStore` 因此持有一把 `Mutex<()>`，`index_add` / `index_remove` /
+`rebuild_index` 都在锁内完成读改写。锁只在索引更新期间持有，不跨模型调用、不跨
+`await`（这三个方法都是同步的）。
+
+回归测试 `concurrent_writes_do_not_lose_index_entries` 与
+`concurrent_delete_and_store_keep_the_index_consistent` 守着这条不变量；
+修复前 8 个并发写只剩 1 条可读（7 条丢失），修复后 8 条全部可读且重启后仍可读。
+
 记忆条目（wire 形状在插件内部定义，不进 `ark-contract`，因为它不跨进程）：
 
 ```json

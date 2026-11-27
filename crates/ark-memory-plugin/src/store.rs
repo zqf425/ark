@@ -63,11 +63,35 @@ fn is_false(value: &bool) -> bool {
 pub struct MemoryStore {
     files: std::sync::Arc<dyn FileService>,
     kv: std::sync::Arc<dyn KvService>,
+    /// Serialises the index read-modify-write.
+    ///
+    /// `ScopedKv` is a plain `BTreeMap` behind a mutex and the id list is
+    /// persisted as one whole file, so "read ids, append, write both" is not
+    /// atomic. Without this lock two concurrent `store` calls interleave: both
+    /// read the same id list, both write it back, and one record becomes
+    /// unreachable even though its file was written. The lock is held only
+    /// across index updates, never across a model call.
+    index: std::sync::Mutex<()>,
 }
 
 impl MemoryStore {
     pub fn new(files: std::sync::Arc<dyn FileService>, kv: std::sync::Arc<dyn KvService>) -> Self {
-        Self { files, kv }
+        Self {
+            files,
+            kv,
+            index: std::sync::Mutex::new(()),
+        }
+    }
+
+    /// Take the index lock, recovering from a poisoned mutex.
+    ///
+    /// A panic while holding this lock cannot corrupt the index (the critical
+    /// sections are a few map/file writes), so recovering is strictly better
+    /// than refusing every later write.
+    fn lock_index(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.index
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Store one memory. Empty text is rejected rather than written: an entry
@@ -185,6 +209,7 @@ impl MemoryStore {
     /// unreachable — which is why every mutation rewrites it. Returns how many
     /// live records remain.
     pub fn rebuild_index(&self) -> Result<usize> {
+        let _guard = self.lock_index();
         let ids: Vec<String> = self
             .all_records()
             .into_iter()
@@ -222,6 +247,7 @@ impl MemoryStore {
     }
 
     fn index_add(&self, id: &str) -> Result<()> {
+        let _guard = self.lock_index();
         let mut ids = self.ids();
         if !ids.iter().any(|existing| existing == id) {
             ids.push(id.to_string());
@@ -231,6 +257,7 @@ impl MemoryStore {
     }
 
     fn index_remove(&self, id: &str) -> Result<()> {
+        let _guard = self.lock_index();
         let ids: Vec<String> = self
             .ids()
             .into_iter()
@@ -473,5 +500,89 @@ mod tests {
         let listed = store.list();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, "mem_2");
+    }
+
+    /// The index is one whole file rewritten on every mutation, so two writers
+    /// racing on "read ids, append, write back" used to lose entries: 8
+    /// concurrent stores left only 1 reachable record while all 8 files were
+    /// on disk. This pins the fix.
+    #[test]
+    fn concurrent_writes_do_not_lose_index_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = Arc::new(ScopedFiles::under(dir.path(), "ark.memory.core"));
+        let kv = Arc::new(ScopedKv::new("ark.memory.core"));
+        let store = Arc::new(MemoryStore::new(files, kv));
+
+        let mut writers = Vec::new();
+        for index in 0..8u32 {
+            let store = Arc::clone(&store);
+            writers.push(std::thread::spawn(move || {
+                store
+                    .store(
+                        &format!("mem_{index}"),
+                        &format!("entry {index}"),
+                        &[],
+                        None,
+                        &at(index),
+                    )
+                    .expect("concurrent store succeeds");
+            }));
+        }
+        for writer in writers {
+            writer.join().expect("writer joins");
+        }
+
+        assert_eq!(store.list().len(), 8, "every stored id must stay reachable");
+        // And a restart must see all 8: the file mirror is the durable copy.
+        let restarted = MemoryStore::new(
+            Arc::new(ScopedFiles::under(dir.path(), "ark.memory.core")),
+            Arc::new(ScopedKv::new("ark.memory.core")),
+        );
+        assert_eq!(restarted.list().len(), 8);
+    }
+
+    #[test]
+    fn concurrent_delete_and_store_keep_the_index_consistent() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = Arc::new(ScopedFiles::under(dir.path(), "ark.memory.core"));
+        let kv = Arc::new(ScopedKv::new("ark.memory.core"));
+        let store = Arc::new(MemoryStore::new(files, kv));
+        for index in 0..4u32 {
+            store
+                .store(
+                    &format!("mem_{index}"),
+                    &format!("e{index}"),
+                    &[],
+                    None,
+                    &at(index),
+                )
+                .unwrap();
+        }
+
+        let mut workers = Vec::new();
+        for index in 0..4u32 {
+            let store = Arc::clone(&store);
+            workers.push(std::thread::spawn(move || {
+                if index % 2 == 0 {
+                    store.delete(&format!("mem_{index}")).unwrap();
+                } else {
+                    store
+                        .store(
+                            &format!("mem_new_{index}"),
+                            &format!("n{index}"),
+                            &[],
+                            None,
+                            &at(index),
+                        )
+                        .unwrap();
+                }
+            }));
+        }
+        for worker in workers {
+            worker.join().expect("worker joins");
+        }
+
+        // The two surviving originals plus the two new ones.
+        assert_eq!(store.list().len(), 4);
     }
 }
