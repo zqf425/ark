@@ -43,8 +43,31 @@ export const SETTINGS_PLUGINS_MESSAGES = {
     '每个插件是一个目录，至少包含 plugin.json（id、version、kind；工具在 mcp.expose 声明）。',
     'Each plugin is a directory containing at least plugin.json (id, version, kind; tools are declared in mcp.expose).'
   ],
-  'settings.plugins.install.restart': [
-    '放入后重启 arkd，本页刷新即可看到新插件的页面、面板与工具贡献。',
-    'Restart arkd after dropping it in, then refresh this page to see the new plugin’s pages, panels and tools.'
+  'settings.plugins.install.pathPlaceholder': [
+    '插件目录的绝对路径',
+    'Absolute path of the plugin directory'
+  ],
+  'settings.plugins.install.action': ['安装', 'Install'],
+  'settings.plugins.install.busy': ['安装中…', 'Installing…'],
+  'settings.plugins.install.done': ['已安装插件 {id}。', 'Installed plugin {id}.'],
+  'settings.plugins.install.failed': ['安装失败', 'Install failed'],
+  'settings.plugins.install.noPath': ['请先填写插件目录。', 'Enter a plugin directory first.'],
+
+  'settings.plugins.action.activate': ['启用', 'Activate'],
+  'settings.plugins.action.deactivate': ['停用', 'Deactivate'],
+  'settings.plugins.action.reload': ['重载', 'Reload'],
+  'settings.plugins.action.uninstall': ['卸载', 'Uninstall'],
+  'settings.plugins.action.busy': ['处理中…', 'Working…'],
+  'settings.plugins.action.failed': ['操作失败', 'Action failed'],
+  'settings.plugins.action.uninstallConfirm': [
+    '卸载 {id} 会删除它的整个目录，此操作不可恢复。确定继续吗？',
+    'Uninstalling {id} deletes its entire directory. This cannot be undone. Continue?'
+  ],
+  'settings.plugins.action.uninstallDone': ['已卸载插件 {id}。', 'Uninstalled plugin {id}.'],
+
+  'settings.plugins.disabled.title': ['已停用的插件', 'Disabled plugins'],
+  'settings.plugins.disabled.desc': [
+    '这些插件已安装在磁盘上，但被 .disabled 标记挂起，当前不贡献任何页面、面板或工具。',
+    'These plugins are installed but suspended by a .disabled marker; they contribute no pages, panels or tools.'
   ]
 } as const

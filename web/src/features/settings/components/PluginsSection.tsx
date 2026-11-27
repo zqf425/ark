@@ -15,12 +15,19 @@ import type {
 } from '../../../shared/contracts'
 import type { RuntimeToolsReport } from '../../../shared/contracts/web-only'
 import { useI18n } from '../../../shared/i18n'
+import { Button, ConfirmDialog } from '../../../shared/ui'
 import {
+  activatePlugin,
+  deactivatePlugin,
   enablePlugin,
   getCapabilities,
   getPluginsReport,
-  getToolsReport
+  getToolsReport,
+  installPlugin,
+  reloadPlugin,
+  uninstallPlugin
 } from '../api/runtime-plugins-api'
+import { TextField } from './Field'
 import { Notice, SettingsSection, Skeleton } from './SectionShell'
 
 type Loadable<T> = { data: T | null; error: string | null }
@@ -143,9 +150,43 @@ function PluginProvisionBlock({
 export function PluginsSection(): JSX.Element {
   const { t } = useI18n()
   const [refreshKey, setRefreshKey] = useState(0)
+  const [sourcePath, setSourcePath] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [pendingUninstall, setPendingUninstall] = useState<string | null>(null)
   const capabilities = useDiagnostics<CapabilitiesResponse>(getCapabilities)
   const plugins = useDiagnostics<PluginHostReport>(getPluginsReport, [refreshKey])
   const tools = useDiagnostics<RuntimeToolsReport>(getToolsReport, [refreshKey])
+
+  /**
+   * One driver for every plugin mutation.
+   *
+   * Each call answers with the whole report, and the report is re-fetched
+   * through `refreshKey` rather than patched locally: install/activate can
+   * change the dependency topology, so a locally merged list could disagree
+   * with what the host actually serves.
+   */
+  const run = async (label: string, action: () => Promise<PluginHostReport>): Promise<void> => {
+    setBusy(label)
+    setActionError(null)
+    try {
+      await action()
+      setRefreshKey((key) => key + 1)
+    } catch (error: unknown) {
+      setActionError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const runInstall = async (): Promise<void> => {
+    if (sourcePath.trim().length === 0) {
+      setActionError(t('settings.plugins.install.noPath'))
+      return
+    }
+    await run('install', () => installPlugin(sourcePath.trim()))
+    setSourcePath('')
+  }
 
   return (
     <>
@@ -173,8 +214,24 @@ export function PluginsSection(): JSX.Element {
       <SettingsSection title={t('settings.plugins.install.title')} desc={t('settings.plugins.install.desc')}>
         <div className="ark-settings__stack">
           <p className="ark-settings__hint">{t('settings.plugins.install.required')}</p>
-          <p className="ark-settings__hint">{t('settings.plugins.install.path')}</p>
-          <p className="ark-settings__hint">{t('settings.plugins.install.restart')}</p>
+          <div className="ark-settings__row">
+            <TextField
+              id="plugin-install-path"
+              label={t('settings.plugins.install.pathPlaceholder')}
+              value={sourcePath}
+              placeholder={t('settings.plugins.install.pathPlaceholder')}
+              disabled={busy !== null}
+              onChange={setSourcePath}
+            />
+            <Button disabled={busy !== null || sourcePath.trim().length === 0} onClick={() => void runInstall()}>
+              {busy === 'install' ? t('settings.plugins.install.busy') : t('settings.plugins.install.action')}
+            </Button>
+          </div>
+          {actionError ? (
+            <Notice tone="error" title={t('settings.plugins.install.failed')}>
+              {actionError}
+            </Notice>
+          ) : null}
         </div>
       </SettingsSection>
 
@@ -220,6 +277,30 @@ export function PluginsSection(): JSX.Element {
                       {plugin.tools.length > 0 ? (
                         <p className="ark-settings__code">{plugin.tools.join(t('common.listSeparator'))}</p>
                       ) : null}
+                      <div className="ark-settings__row">
+                        <Button
+                          size="sm"
+                          disabled={busy !== null}
+                          onClick={() => void run(`reload:${plugin.id}`, () => reloadPlugin(plugin.id))}
+                        >
+                          {t('settings.plugins.action.reload')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={busy !== null}
+                          onClick={() => void run(`deactivate:${plugin.id}`, () => deactivatePlugin(plugin.id))}
+                        >
+                          {t('settings.plugins.action.deactivate')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={busy !== null}
+                          onClick={() => setPendingUninstall(plugin.id)}
+                        >
+                          {t('settings.plugins.action.uninstall')}
+                        </Button>
+                      </div>
                       {plugin.provision ? (
                         <PluginProvisionBlock
                           pluginId={plugin.id}
@@ -256,6 +337,61 @@ export function PluginsSection(): JSX.Element {
           </>
         ) : null}
       </SettingsSection>
+
+      {plugins.data && plugins.data.disabled.length > 0 ? (
+        <SettingsSection
+          title={t('settings.plugins.disabled.title')}
+          desc={t('settings.plugins.disabled.desc')}
+        >
+          <div className="ark-settings__list">
+            {plugins.data.disabled.map((id) => (
+              <div key={id} className="ark-card">
+                <div className="ark-card__head">
+                  <span className="ark-card__name">{id}</span>
+                  <span className="ark-chip ark-chip--muted">{t('settings.plugins.action.deactivate')}</span>
+                  <div className="ark-settings__row">
+                    <Button
+                      size="sm"
+                      disabled={busy !== null}
+                      onClick={() => void run(`activate:${id}`, () => activatePlugin(id))}
+                    >
+                      {t('settings.plugins.action.activate')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={busy !== null}
+                      onClick={() => setPendingUninstall(id)}
+                    >
+                      {t('settings.plugins.action.uninstall')}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </SettingsSection>
+      ) : null}
+
+      {actionError ? (
+        <Notice tone="error" title={t('settings.plugins.action.failed')}>
+          {actionError}
+        </Notice>
+      ) : null}
+
+      {pendingUninstall !== null ? (
+        <ConfirmDialog
+          title={t('settings.plugins.action.uninstall')}
+          detail={t('settings.plugins.action.uninstallConfirm', { id: pendingUninstall })}
+          confirmLabel={t('settings.plugins.action.uninstall')}
+          cancelLabel={t('common.cancel')}
+          onResolve={(confirmed) => {
+            const id = pendingUninstall
+            setPendingUninstall(null)
+            if (confirmed) void run(`uninstall:${id}`, () => uninstallPlugin(id))
+          }}
+        />
+      ) : null}
     </>
   )
 }

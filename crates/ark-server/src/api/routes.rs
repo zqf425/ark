@@ -309,6 +309,26 @@ fn platform_service_routes() -> Router<AppState> {
             get(crate::api::handlers::base::plugins_report),
         )
         .route(
+            "/v1/runtime/plugins/install",
+            post(crate::api::handlers::base::plugin_install),
+        )
+        .route(
+            "/v1/runtime/plugins/{id}",
+            delete(crate::api::handlers::base::plugin_uninstall),
+        )
+        .route(
+            "/v1/runtime/plugins/{id}/reload",
+            post(crate::api::handlers::base::plugin_reload),
+        )
+        .route(
+            "/v1/runtime/plugins/{id}/activate",
+            post(crate::api::handlers::base::plugin_activate),
+        )
+        .route(
+            "/v1/runtime/plugins/{id}/deactivate",
+            post(crate::api::handlers::base::plugin_deactivate),
+        )
+        .route(
             "/v1/runtime/plugins/{id}/provision",
             get(crate::api::handlers::base::plugin_provision),
         )

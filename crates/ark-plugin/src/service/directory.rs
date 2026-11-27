@@ -23,6 +23,14 @@ use std::sync::Arc;
 /// Manifest file name inside one plugin directory.
 pub const MANIFEST_FILE: &str = "plugin.json";
 
+/// Marker file that suspends a plugin without deleting it.
+///
+/// Presence means "installed but disabled". The scanner skips the directory and
+/// reports nothing: a disabled plugin is not a failure, so it must not appear in
+/// `failed`/`skipped` nor raise a diagnostic. Deleting the marker (or calling
+/// activate) re-enables it on the next load.
+pub const DISABLED_MARKER: &str = ".disabled";
+
 /// One directory that produced a valid manifest.
 #[derive(Debug, Clone)]
 pub struct ScannedPlugin {
@@ -40,10 +48,22 @@ pub struct ScannedPlugin {
 /// directory must start the runtime. Every rejected directory yields a
 /// diagnostic so an operator can see what was skipped and why.
 pub fn scan(root: &Path) -> (Vec<ScannedPlugin>, Vec<PluginDiagnostic>) {
+    let (scanned, diagnostics, _disabled) = scan_with_disabled(root);
+    (scanned, diagnostics)
+}
+
+/// Same as [`scan`], also reporting the ids of directories held by
+/// [`DISABLED_MARKER`].
+///
+/// The disabled list is separate from `diagnostics` on purpose: a disabled
+/// plugin is a normal state, not a fault, and the host report surfaces it as
+/// its own field rather than an error line.
+pub fn scan_with_disabled(root: &Path) -> (Vec<ScannedPlugin>, Vec<PluginDiagnostic>, Vec<String>) {
     let mut scanned = Vec::new();
     let mut diagnostics = Vec::new();
+    let mut disabled = Vec::new();
     let Ok(entries) = std::fs::read_dir(root) else {
-        return (scanned, diagnostics);
+        return (scanned, diagnostics, disabled);
     };
     let mut directories: Vec<PathBuf> = entries
         .flatten()
@@ -53,12 +73,20 @@ pub fn scan(root: &Path) -> (Vec<ScannedPlugin>, Vec<PluginDiagnostic>) {
     // Deterministic order keeps startup logs and diagnostics comparable.
     directories.sort();
     for directory in directories {
+        let name = directory
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if directory.join(DISABLED_MARKER).is_file() {
+            disabled.push(name);
+            continue;
+        }
         match read_one(&directory) {
             Ok(plugin) => scanned.push(plugin),
             Err(diagnostic) => diagnostics.push(diagnostic),
         }
     }
-    (scanned, diagnostics)
+    (scanned, diagnostics, disabled)
 }
 
 /// Read and validate one plugin directory.

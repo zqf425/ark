@@ -271,6 +271,68 @@ impl PluginRegistry {
         self.loaded.remove(plugin_id).is_some()
     }
 
+    /// Register one plugin at runtime, without recomputing the whole topology.
+    ///
+    /// `load` is the startup path and resolves dependencies across the whole
+    /// set; it cannot serve a plugin that appears later (requirements/
+    /// plugin-installation.md). This path applies the same rules to a single
+    /// plugin: the manifest must validate, an unsatisfied requirement is a
+    /// failure rather than a partial wiring, and a `register` error is recorded
+    /// as `plugin_load_failed` without disturbing the plugins already running.
+    ///
+    /// Already-loaded ids are rejected: replacing a live plugin would leave its
+    /// old `Registration` — and therefore its pages, panels and tools — alive
+    /// until the registry dropped, which is exactly the half-state the isolation
+    /// model exists to prevent.
+    pub fn register_one(&mut self, plugin: &Arc<dyn Plugin>) -> Result<()> {
+        let manifest = plugin.manifest().clone();
+        if self.loaded.contains_key(&manifest.id) {
+            return Err(
+                ArkError::conflict(format!("plugin {} is already loaded", manifest.id))
+                    .with_detail("plugin_already_loaded"),
+            );
+        }
+        // A requirement must be satisfied by something already running: at
+        // runtime there is no topological order to sort, so an unmet
+        // requirement fails closed.
+        for (service, _) in manifest.requirements()? {
+            if service == manifest.id {
+                continue;
+            }
+            if !self.loaded.contains_key(&service) {
+                let detail = format!("required service {service} is not loaded");
+                self.diagnostics.record(PluginDiagnostic::new(
+                    "plugin_skipped",
+                    &manifest.id,
+                    &manifest.version.to_string(),
+                    detail.clone(),
+                ));
+                return Err(ArkError::validation(detail).with_detail("plugin_dependency_missing"));
+            }
+        }
+        match self.load_one(plugin) {
+            Ok(record) => {
+                self.diagnostics.record(PluginDiagnostic::new(
+                    "plugin_loaded",
+                    &manifest.id,
+                    &manifest.version.to_string(),
+                    format!("kind={} (runtime install)", manifest.kind.as_str()),
+                ));
+                self.loaded.insert(manifest.id.clone(), record);
+                Ok(())
+            }
+            Err(err) => {
+                self.diagnostics.record(PluginDiagnostic::new(
+                    "plugin_load_failed",
+                    &manifest.id,
+                    &manifest.version.to_string(),
+                    err.message.clone(),
+                ));
+                Err(err)
+            }
+        }
+    }
+
     /// Fail closed when a platform service is absent: the caller skips the
     /// plugin and records a diagnostic instead of running half-wired.
     pub fn require_service<T>(&self, service: Option<T>, name: &str) -> Result<T> {

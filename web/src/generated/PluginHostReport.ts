@@ -30,4 +30,10 @@ http_denials: Array<PluginDiagnosticView>,
  * Hook invocations the broker served, newest retained last. Empty until a
  * plugin supplies hooks (requirements/plugin-hook-bus.md, 审计).
  */
-hook_audit: Array<HookAuditView>, };
+hook_audit: Array<HookAuditView>, 
+/**
+ * Plugins installed on disk but suspended by their `.disabled` marker
+ * (requirements/plugin-installation.md). Listed so the settings page can
+ * offer "activate" for something that contributes nothing right now.
+ */
+disabled: Array<string>, };
