@@ -3,30 +3,26 @@
 //! Files are the only source of truth: the KV index is a cache rebuilt from
 //! disk at startup, mirroring the `ark-store` rule that a projection may be
 //! discarded but a log may not. This module is pure apart from the two calls
-//! that touch `FileService`/`KvService`, so the record shape and the index
-//! folding are testable without a temp directory.
+//! that touch `FileService`, so the record shape and the index folding are
+//! testable without a temp directory.
 
 use std::collections::BTreeSet;
 
 use ark_common::{ArkError, Result};
-use ark_ports::{FileService, KvService};
+use ark_ports::FileService;
 use serde::{Deserialize, Serialize};
 
 /// Directory (relative to the plugin root) holding one JSON per memory.
 const MEMORY_DIR: &str = "memories";
 
-/// KV key holding the newline-joined id list. Kept small on purpose: the
-/// recall path reads every record anyway when the query has no useful token.
-const INDEX_KEY: &str = "index";
-
 /// File holding the same id list, so the index survives a process restart.
 ///
 /// `ark_ports::FileService` can read and write a named path but cannot enumerate
-/// a directory, and `ScopedKv` is an in-memory map. Without this mirror a fresh
-/// process would see an empty index and report "no memories" for a plugin whose
-/// files are all still on disk. Writing the list to a file we name ourselves is
-/// the only way to rediscover ids through the open port surface; the manifest
-/// file is rewritten on every mutation, so a crash costs at most one entry.
+/// a directory. Without this mirror a fresh process would see an empty index and
+/// report "no memories" for a plugin whose files are all still on disk. Writing
+/// the list to a file we name ourselves is the only way to rediscover ids
+/// through the open port surface; the mirror is rewritten on every mutation, so
+/// a crash costs at most one entry.
 const MANIFEST_FILE: &str = "memories.index";
 
 /// Hard cap on one memory's text, in characters.
@@ -60,25 +56,31 @@ fn is_false(value: &bool) -> bool {
 }
 
 /// File-backed memory store bound to one plugin's scoped handles.
+///
+/// The id list lives in `memories.index` and **only** there. An earlier version
+/// also cached it in `ScopedKv`, which was a pure optimisation that broke
+/// correctness: the cache was filled on a read miss without holding the index
+/// lock, so a stale fill could land after another writer's update and pin the
+/// index to an old list forever (reads trust the cache, and nothing re-checks
+/// the file). The mirror file is small and read once per tool call, which is
+/// nothing next to the per-record reads `list` already does — so the cache is
+/// gone rather than repaired.
 pub struct MemoryStore {
     files: std::sync::Arc<dyn FileService>,
-    kv: std::sync::Arc<dyn KvService>,
     /// Serialises the index read-modify-write.
     ///
-    /// `ScopedKv` is a plain `BTreeMap` behind a mutex and the id list is
-    /// persisted as one whole file, so "read ids, append, write both" is not
-    /// atomic. Without this lock two concurrent `store` calls interleave: both
-    /// read the same id list, both write it back, and one record becomes
-    /// unreachable even though its file was written. The lock is held only
-    /// across index updates, never across a model call.
+    /// The id list is persisted as one whole file, so "read ids, append, write
+    /// back" is not atomic. Without this lock two concurrent `store` calls
+    /// interleave: both read the same list, both write it back, and one record
+    /// becomes unreachable even though its file was written. The lock is held
+    /// only across index updates, never across a model call.
     index: std::sync::Mutex<()>,
 }
 
 impl MemoryStore {
-    pub fn new(files: std::sync::Arc<dyn FileService>, kv: std::sync::Arc<dyn KvService>) -> Self {
+    pub fn new(files: std::sync::Arc<dyn FileService>) -> Self {
         Self {
             files,
-            kv,
             index: std::sync::Mutex::new(()),
         }
     }
@@ -199,21 +201,14 @@ impl MemoryStore {
         Ok(true)
     }
 
-    /// Record ids currently indexed.
+    /// Record ids currently indexed, read from the mirror file.
     ///
-    /// The file mirror is read on a KV miss, which is what makes a restarted
-    /// process see the memories a previous one stored.
+    /// Deliberately uncached: the caller (`index_add` / `index_remove` /
+    /// `rebuild_index`) holds the index lock, and a cache that can be filled
+    /// outside that lock is how the previous version pinned a stale list.
     pub fn ids(&self) -> Vec<String> {
-        if let Some(raw) = self.kv.get(INDEX_KEY) {
-            return parse_index(&raw);
-        }
         match self.files.read_relative(MANIFEST_FILE) {
-            Ok(bytes) => {
-                let ids = parse_index(&String::from_utf8_lossy(&bytes));
-                // Warm the cache from the mirror so later reads skip the disk.
-                let _ = self.kv.put(INDEX_KEY, &ids.join("\n"));
-                ids
-            }
+            Ok(bytes) => parse_index(&String::from_utf8_lossy(&bytes)),
             // Absent mirror is the first-run case, not an error.
             Err(_) => Vec::new(),
         }
@@ -236,15 +231,14 @@ impl MemoryStore {
         Ok(ids.len())
     }
 
-    /// Persist the id list to the mirror, then to the KV cache.
+    /// Persist the id list to the mirror.
     ///
-    /// Mirror first: a crash between the two leaves a KV cache that is behind
-    /// the files, and the next `ids()` re-warms from the mirror.
+    /// One file write under the index lock. `rebuild_index` filters out ids
+    /// whose record is unreadable before calling this, so the mirror and the
+    /// memory files cannot drift in the "id without a file" direction.
     fn write_index(&self, ids: &[String]) -> Result<()> {
-        let body = ids.join("\n");
-        self.files.write_relative(MANIFEST_FILE, body.as_bytes())?;
-        self.kv.put(INDEX_KEY, &body)?;
-        Ok(())
+        self.files
+            .write_relative(MANIFEST_FILE, ids.join("\n").as_bytes())
     }
 
     fn all_records(&self) -> Vec<MemoryRecord> {
@@ -342,13 +336,11 @@ fn matches_text(record: &MemoryRecord, needle: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ark_plugin::service::{ScopedFiles, ScopedKv};
+    use ark_plugin::service::ScopedFiles;
     use std::sync::Arc;
 
     fn store_in(dir: &std::path::Path) -> MemoryStore {
-        let files = Arc::new(ScopedFiles::under(dir, "ark.memory.core"));
-        let kv = Arc::new(ScopedKv::new("ark.memory.core"));
-        MemoryStore::new(files, kv)
+        MemoryStore::new(Arc::new(ScopedFiles::under(dir, "ark.memory.core")))
     }
 
     fn at(minute: u32) -> String {
@@ -568,9 +560,10 @@ mod tests {
     #[test]
     fn concurrent_writes_do_not_lose_index_entries() {
         let dir = tempfile::tempdir().unwrap();
-        let files = Arc::new(ScopedFiles::under(dir.path(), "ark.memory.core"));
-        let kv = Arc::new(ScopedKv::new("ark.memory.core"));
-        let store = Arc::new(MemoryStore::new(files, kv));
+        let store = Arc::new(MemoryStore::new(Arc::new(ScopedFiles::under(
+            dir.path(),
+            "ark.memory.core",
+        ))));
 
         let mut writers = Vec::new();
         for index in 0..8u32 {
@@ -593,19 +586,18 @@ mod tests {
 
         assert_eq!(store.list().len(), 8, "every stored id must stay reachable");
         // And a restart must see all 8: the file mirror is the durable copy.
-        let restarted = MemoryStore::new(
-            Arc::new(ScopedFiles::under(dir.path(), "ark.memory.core")),
-            Arc::new(ScopedKv::new("ark.memory.core")),
-        );
+        let restarted =
+            MemoryStore::new(Arc::new(ScopedFiles::under(dir.path(), "ark.memory.core")));
         assert_eq!(restarted.list().len(), 8);
     }
 
     #[test]
     fn concurrent_delete_and_store_keep_the_index_consistent() {
         let dir = tempfile::tempdir().unwrap();
-        let files = Arc::new(ScopedFiles::under(dir.path(), "ark.memory.core"));
-        let kv = Arc::new(ScopedKv::new("ark.memory.core"));
-        let store = Arc::new(MemoryStore::new(files, kv));
+        let store = Arc::new(MemoryStore::new(Arc::new(ScopedFiles::under(
+            dir.path(),
+            "ark.memory.core",
+        ))));
         for index in 0..4u32 {
             store
                 .store(
@@ -643,5 +635,67 @@ mod tests {
 
         // The two surviving originals plus the two new ones.
         assert_eq!(store.list().len(), 4);
+    }
+
+    /// A reader must never be able to resurrect a stale id list.
+    ///
+    /// The previous version cached the list in `ScopedKv` and refilled that
+    /// cache on a read miss *without* the index lock, so a fill computed from
+    /// an old mirror could land after another writer's update and pin the index
+    /// to that old list forever (reads trusted the cache, nothing re-checked the
+    /// file). `ids()` now reads the mirror only, so the interleaving that made
+    /// the bug possible no longer exists. This pins the observable outcome:
+    /// concurrent readers never observe a shorter list than what is on disk.
+    #[test]
+    fn concurrent_readers_never_see_a_stale_id_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryStore::new(Arc::new(ScopedFiles::under(
+            dir.path(),
+            "ark.memory.core",
+        ))));
+        for index in 0..4u32 {
+            store
+                .store(
+                    &format!("mem_{index}"),
+                    &format!("e{index}"),
+                    &[],
+                    None,
+                    &at(index),
+                )
+                .unwrap();
+        }
+
+        let mut readers = Vec::new();
+        for _ in 0..4 {
+            let store = Arc::clone(&store);
+            readers.push(std::thread::spawn(move || {
+                for _ in 0..50 {
+                    assert!(store.ids().len() >= 4, "a reader saw a truncated index");
+                }
+            }));
+        }
+        // A writer keeps mutating while the readers run.
+        let writer = {
+            let store = Arc::clone(&store);
+            std::thread::spawn(move || {
+                for index in 4..8u32 {
+                    store
+                        .store(
+                            &format!("mem_{index}"),
+                            &format!("e{index}"),
+                            &[],
+                            None,
+                            &at(index),
+                        )
+                        .unwrap();
+                }
+            })
+        };
+        for reader in readers {
+            reader.join().expect("reader joins");
+        }
+        writer.join().expect("writer joins");
+
+        assert_eq!(store.list().len(), 8);
     }
 }
