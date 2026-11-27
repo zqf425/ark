@@ -201,12 +201,22 @@ impl MemoryStore {
         Ok(true)
     }
 
-    /// Record ids currently indexed, read from the mirror file.
+    /// Record ids currently indexed.
     ///
-    /// Deliberately uncached: the caller (`index_add` / `index_remove` /
-    /// `rebuild_index`) holds the index lock, and a cache that can be filled
-    /// outside that lock is how the previous version pinned a stale list.
+    /// Takes the index lock because the mirror is rewritten whole: without it a
+    /// reader can observe the file after it was truncated and before the new
+    /// contents landed, and report a short (or empty) list while the memories
+    /// are all still on disk.
     pub fn ids(&self) -> Vec<String> {
+        let _guard = self.lock_index();
+        self.ids_unlocked()
+    }
+
+    /// Read the mirror without taking the lock.
+    ///
+    /// Only for callers that already hold it (`index_add`, `index_remove`,
+    /// `rebuild_index`); the mutex is not reentrant.
+    fn ids_unlocked(&self) -> Vec<String> {
         match self.files.read_relative(MANIFEST_FILE) {
             Ok(bytes) => parse_index(&String::from_utf8_lossy(&bytes)),
             // Absent mirror is the first-run case, not an error.
@@ -223,7 +233,7 @@ impl MemoryStore {
     pub fn rebuild_index(&self) -> Result<usize> {
         let _guard = self.lock_index();
         let ids: Vec<String> = self
-            .all_records()
+            .all_records_from(self.ids_unlocked())
             .into_iter()
             .map(|record| record.id)
             .collect();
@@ -242,8 +252,12 @@ impl MemoryStore {
     }
 
     fn all_records(&self) -> Vec<MemoryRecord> {
-        self.ids()
-            .into_iter()
+        self.all_records_from(self.ids())
+    }
+
+    /// `all_records` for a caller that already resolved the id list.
+    fn all_records_from(&self, ids: Vec<String>) -> Vec<MemoryRecord> {
+        ids.into_iter()
             .filter_map(|id| self.read(&id).ok())
             .filter(|record| !record.deleted)
             .collect()
@@ -259,7 +273,7 @@ impl MemoryStore {
 
     fn index_add(&self, id: &str) -> Result<()> {
         let _guard = self.lock_index();
-        let mut ids = self.ids();
+        let mut ids = self.ids_unlocked();
         if !ids.iter().any(|existing| existing == id) {
             ids.push(id.to_string());
             self.write_index(&ids)?;
@@ -270,7 +284,7 @@ impl MemoryStore {
     fn index_remove(&self, id: &str) -> Result<()> {
         let _guard = self.lock_index();
         let ids: Vec<String> = self
-            .ids()
+            .ids_unlocked()
             .into_iter()
             .filter(|existing| existing != id)
             .collect();
