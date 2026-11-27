@@ -158,13 +158,19 @@ impl MemoryStore {
         hits
     }
 
-    /// Remove one memory by writing a tombstone.
+    /// Remove one memory by rewriting its file as a tombstone.
+    ///
+    /// `ark_ports::FileService` has no unlink, so the file itself cannot go away.
+    /// The next best thing — and what this does — is to erase the payload and
+    /// leave only the marker: a deleted memory's text must not remain readable
+    /// on disk, which is the part a user actually cares about. The leftover file
+    /// costs one small JSON per deleted id.
     ///
     /// Reports `false` when the id was absent or already deleted, so the tool
     /// answers honestly instead of claiming a delete that never happened.
     pub fn delete(&self, id: &str) -> Result<bool> {
         let id = validate_id(id)?;
-        let mut record = match self.read(id) {
+        let record = match self.read(id) {
             Ok(record) if !record.deleted => record,
             // Absent or already tombstoned: the postcondition ("this id is
             // gone") already holds, so this is idempotent rather than an error.
@@ -173,11 +179,22 @@ impl MemoryStore {
                 return Ok(false);
             }
         };
-        record.deleted = true;
+        // Keep only what identifies the tombstone. Tags are user data too, so
+        // they go as well; `created_at` stays so the file remains self-describing.
+        let tombstone = MemoryRecord {
+            id: record.id,
+            text: String::new(),
+            tags: Vec::new(),
+            source: None,
+            created_at: record.created_at,
+            deleted: true,
+        };
         // Tombstone first, then drop the index entry: a crash between the two
-        // leaves a readable record marked deleted, which the read paths skip.
-        self.files
-            .write_relative(&record_path(&record.id), record_body(&record)?.as_bytes())?;
+        // leaves a tombstone on disk, which every read path skips.
+        self.files.write_relative(
+            &record_path(&tombstone.id),
+            record_body(&tombstone)?.as_bytes(),
+        )?;
         self.index_remove(id)?;
         Ok(true)
     }
@@ -446,6 +463,48 @@ mod tests {
         assert!(store.delete("mem_1").unwrap());
         assert!(!store.delete("mem_1").unwrap());
         assert!(store.list().is_empty());
+    }
+
+    /// A deleted memory's payload must not stay readable on disk.
+    ///
+    /// `FileService` has no unlink, so the file survives; what must not survive
+    /// is the text itself. Without this the byte sequence of a "deleted" memory
+    /// is still on disk, which is a real privacy failure, not a cosmetic one.
+    #[test]
+    fn deleting_erases_the_payload_from_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        store
+            .store(
+                "mem_1",
+                "secret passphrase",
+                &["private".into()],
+                Some("manual"),
+                &at(1),
+            )
+            .unwrap();
+
+        let path = dir
+            .path()
+            .join("ark.memory.core")
+            .join("memories")
+            .join("mem_1.json");
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("secret passphrase"));
+
+        assert!(store.delete("mem_1").unwrap());
+
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !raw.contains("secret passphrase"),
+            "payload must be erased: {raw}"
+        );
+        assert!(!raw.contains("private"), "tags are user data too: {raw}");
+        assert!(
+            raw.contains("\"deleted\": true"),
+            "tombstone marker survives: {raw}"
+        );
     }
 
     #[test]
