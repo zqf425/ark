@@ -54,18 +54,25 @@
 
 ### 3.1 索引的并发不变量
 
-`FileService` 既不能枚举目录也不能删除文件，而 `ScopedKv` 不持久化，因此 id 清单
-必须由插件自己维护一份文件（`memories.index`）。这份清单**每次变更都整文件重写**，
-"读 ids → 追加 → 回写"不是原子操作：两个并发 `memory_store` 会读到同一份旧清单、
-各自回写，导致一条记录的 JSON 在磁盘上存在却无法被检索到。
+`FileService` 既不能枚举目录也不能删除文件，因此 id 清单必须由插件自己维护一份文件
+（`memories.index`）。这份清单**每次变更都整文件重写**，"读 ids → 追加 → 回写"不是
+原子操作：两个并发 `memory_store` 会读到同一份旧清单、各自回写，导致一条记录的 JSON
+在磁盘上存在却无法被检索到。
 
 `MemoryStore` 因此持有一把 `Mutex<()>`，`index_add` / `index_remove` /
 `rebuild_index` 都在锁内完成读改写。锁只在索引更新期间持有，不跨模型调用、不跨
 `await`（这三个方法都是同步的）。
 
-回归测试 `concurrent_writes_do_not_lose_index_entries` 与
-`concurrent_delete_and_store_keep_the_index_consistent` 守着这条不变量；
-修复前 8 个并发写只剩 1 条可读（7 条丢失），修复后 8 条全部可读且重启后仍可读。
+**清单只存一份，不做 KV 缓存。** 早期版本在 `ScopedKv` 里缓存了一份 id 列表，作为
+读路径的加速；那是纯粹的性能优化，却引入了正确性缺陷：冷启动的读在**不持锁**的情况下
+用文件内容回填缓存，这次回填可能落在另一个写入方的更新之后，把索引永久钉在旧列表上
+（读路径信任缓存，且此后没有任何对账会再查文件）。缓存已删除，`ids()` 直接读文件。
+清单很小、每次工具调用读一次，相比 `list` 本来就要逐条读记录的开销可以忽略。
+
+回归测试 `concurrent_writes_do_not_lose_index_entries`、
+`concurrent_delete_and_store_keep_the_index_consistent` 与
+`concurrent_readers_never_see_a_stale_id_list` 守着这条不变量；修复前 8 个并发写
+只剩 1 条可读（7 条丢失），修复后 8 条全部可读且重启后仍可读。
 
 记忆条目（wire 形状在插件内部定义，不进 `ark-contract`，因为它不跨进程）：
 

@@ -94,15 +94,9 @@ impl Plugin for MemoryPlugin {
 /// Separate from [`Plugin::register`] so a test can drive it without a
 /// `Registration`, and so the handle's lifetime stays explicit.
 pub fn publish(ctx: &PluginContext) -> Result<ExposureHandle> {
-    // `ctx.kv()` is `ScopedKv`, which implements `KvService`; the store takes
-    // both handles as trait objects so it holds no dependency on the concrete
-    // scoped types. The `Arc::clone` → unsize step is written out because
-    // `Arc::clone(&Arc<ScopedKv>)` would clone the concrete handle first.
-    let kv_handle: Arc<ark_plugin::service::ScopedKv> = Arc::clone(ctx.kv());
-    let kv: Arc<dyn ark_ports::KvService> = kv_handle;
-    let store = Arc::new(MemoryStore::new(Arc::clone(ctx.files()), kv));
-    // The KV index is a cache, so a fresh process must rebuild it from the
-    // plugin's file root before anything reads. A failure here is not fatal:
+    let store = Arc::new(MemoryStore::new(Arc::clone(ctx.files())));
+    // Rebuilding drops ids whose record is unreadable, so a damaged file cannot
+    // keep an entry alive in the mirror forever. A failure here is not fatal:
     // `list`/`search` degrade to an empty result rather than refusing to load.
     if let Err(error) = store.rebuild_index() {
         ctx.log().log(ark_ports::services::LogRecord {
