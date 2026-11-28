@@ -421,15 +421,21 @@ mod tests {
         );
         assert!(bash.get("properties").is_none());
         // `description` is only emitted when the tool schema declares one. Both keys
-        // now exist, and their content is the contract: a parallel-capable
-        // builtin must name its class, an `Exclusive` one must not claim it.
+        // now exist, and their content is the contract: a tool that only reads
+        // must name its class, and a tool that can write must not promise
+        // blanket parallelism.
         let description = bash
             .get("description")
             .and_then(|value| value.as_str())
             .expect("bash declares a description");
         assert!(
-            description.contains("Parallel-safe"),
-            "bash description must name its concurrency class: {description}"
+            !description.contains("Parallel-safe"),
+            "bash is process-isolated only; claiming parallel safety invites \
+             concurrent writes: {description}"
+        );
+        assert!(
+            description.contains("Read-only"),
+            "bash must name the read-only case that is safe to batch: {description}"
         );
         let write = registry
             .schemas()

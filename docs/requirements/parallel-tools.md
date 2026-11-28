@@ -82,14 +82,29 @@ provider，`read`/`ls`/`find`/`grep` 自 675f043 起已有此文案）：
 | 工具 | 声明 | `description` 的承诺 |
 | --- | --- | --- |
 | `read`/`ls`/`find`/`grep` | `ReadOnly` | Parallel-safe，与其他独立只读调用同轮发出 |
-| `bash` | `Isolated` | Parallel-safe，独立命令各自独占进程并行，**勿用 `;`/`&&` 串联** |
+| `bash` | `Isolated` | **不**整体承诺并行；只读检查命令（grep/ls/cat/`git log`）可同轮发出，写工作区的命令必须单发 |
 | `write`/`edit` | `Exclusive` | 同轮可发出、按提交顺序依次应用，不承诺并行 |
 | `bash_session`/`bash_output`/`bash_kill`/`delegate_task` | `Isolated` | 无并行文案（共享 cwd 或不属于读操作） |
 
-`bash` 是此前唯一"可并发却零描述"的内置工具，也是本次补齐的重点。文案与声明的一致性由
-`schema::tests::descriptions_declare_the_concurrency_class_the_policy_applies` 与
-`registry::tests::schemas_use_the_uniform_function_shape` 双向钉住：可并发的工具缺
-"Parallel-safe" 会失败，`Exclusive` 工具冒充并行也会失败。
+`bash` 是此前唯一"可并发却零描述"的内置工具，但它的并发能力**不能整体对外承诺**：
+`ark_ports::ToolConcurrency::Isolated` 的定义是"写共享状态，但每次调用独占进程"，
+注释明确写着 "the workspace itself is not isolated"——它保证的是两个 shell 不会破坏
+彼此的**内存**，不保证不会破坏同一棵**工作树**。而 `ToolCallRequest::resource()` 对
+`bash` 恒返回 `None`（只有 `bash_session` 有固定键 `shell_session`），
+`ParallelPolicy::plan` 只在 resource 非空且重复时才 flush，因此**任意两条 bash 都会被并批**，
+规划器无从发现写冲突。本机会话实测：102 个含 bash 的并发批里有 22 个包含写类命令
+（`cat > file`、`node -e` 写文件、`git merge`）。
+
+结论：只有模型能区分"读"与"写"，所以文案必须把两种情况分开写，把写类命令收回到单发。
+`ReadOnly` 类工具（read/ls/find/grep）的读取语义由工具实现保证、且带 path 资源键，
+可以整体承诺并行；`bash` 不行。
+
+文案与声明的一致性由
+`schema::tests::descriptions_declare_the_concurrency_class_the_policy_applies`、
+`registry::tests::schemas_use_the_uniform_function_shape` 与
+`wiring::tests::system_prompt_limits_shell_concurrency_to_read_only_commands` 三处钉住：
+只读工具缺 "Parallel-safe" 会失败，`bash` 出现 "Parallel-safe" 会失败
+（它会诱导并发写），`Exclusive` 工具冒充并行也会失败。
 
 ## 验收
 
@@ -97,7 +112,10 @@ provider，`read`/`ls`/`find`/`grep` 自 675f043 起已有此文案）：
   `write` 独占；两条 `bash_session` 的 cwd 变更不交错且普通 bash 不被连带串行；插件工具可经表声明为
   `Isolated`；表内缺失的名字仍独占。
 - `ark-tool` 回归：3 条 `sleep 1` 的 `bash` 在 `join_all` 下总耗时显著低于串行的 3 秒。
-- schema 回归：`read`/`ls`/`find`/`grep`/`bash` 的 `description` 含 "Parallel-safe"，
-  `write`/`edit` 不含；`bash` 必须在描述里劝阻 `;`/`&&` 串联。
+- schema 回归：`read`/`ls`/`find`/`grep` 的 `description` 含 "Parallel-safe"，
+  `write`/`edit`/`bash` 不含；`bash` 必须同时出现 "Read-only" 与 "must be issued alone"，
+  即区分读写两种情况。
+- 系统提示词回归：不得再出现 "and shells run" 的整体并发承诺，必须点名
+  "read-only shell commands" 与 "must be issued alone"。
 - 全仓 `cargo test --workspace --exclude ark-desktop`、`cargo clippy --workspace
   --exclude ark-desktop --all-targets -- -D warnings` 通过。

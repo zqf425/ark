@@ -32,12 +32,23 @@
   而批次形状完全取决于模型在同一条回复里发出几个调用。实测（本机 9 个会话、2528 个工具批）
   94% 的工具批只含 1 个调用，且单 `bash` 批里 87% 的命令用 `;`/`&&` 把多件事串成一条——
   模型自己把并行机会压成了串行流水线，harness 无批可并。因此每个内置 schema 的顶层
-  `description` 必须与它的并发声明同口径：`read`/`ls`/`find`/`grep`/`bash` 在描述里点明
-  "Parallel-safe … 独立调用应在同一轮并发出（勿用 `;`/`&&` 串联）"；`write`/`edit` 是 `Exclusive`，
-  描述只承诺"同一轮可发出、按提交顺序依次应用"，不得声称并行。回归断言
-  `schema::tests::descriptions_declare_the_concurrency_class_the_policy_applies` 与
-  `registry` 的 `schemas_use_the_uniform_function_shape` 钉住这条对应关系：
-  `Isolated`/`ReadOnly` 缺 "Parallel-safe" 或 `Exclusive` 冒充并行都会失败。
+  `description` 必须与它的并发声明同口径。
+- **`Isolated` 不等于数据安全，`bash` 不能整体承诺并行**：`ark_ports::ToolConcurrency::Isolated`
+  的定义是"写共享状态，但每次调用独占进程"，注释明确写着 "the workspace itself is not isolated"。
+  它保证两个 shell 不破坏彼此的**内存**，不保证不破坏同一棵**工作树**。而
+  `ToolCallRequest::resource()` 对 `bash` 恒返回 `None`（只有 `bash_session` 有固定键
+  `shell_session`），`ParallelPolicy::plan` 仅在 resource 非空且重复时 flush，因此**任意两条
+  `bash` 都会被并批**，规划器无从发现写冲突。实测 102 个含 `bash` 的并发批里 22 个包含写类命令
+  （`cat > file`、`node -e` 写文件、`git merge`）。所以 `bash` 的文案必须分读写两种情况：
+  只读检查命令（grep/ls/cat/`git log`）可同轮发出，写工作区的命令必须单发；`bash` 的
+  `description` 不得出现 "Parallel-safe"。
+- 只有 `read`/`ls`/`find`/`grep`（`ReadOnly`）可以整体承诺 "Parallel-safe"：它们的读语义由
+  工具实现保证，且带 `path` 资源键，同路径会被规划器串行。`write`/`edit` 是 `Exclusive`，
+  描述只承诺"同一轮可发出、按提交顺序依次应用"。回归断言
+  `schema::tests::descriptions_declare_the_concurrency_class_the_policy_applies`、
+  `registry` 的 `schemas_use_the_uniform_function_shape` 与 arkd 的
+  `system_prompt_limits_shell_concurrency_to_read_only_commands` 钉住这条对应关系。
+
 - `edit` 的锚点匹配前把文件内容与 `old_string` 都归一到 LF，写入时再按文件原有行尾恢复
   （文件是 CRLF 就写回 CRLF，是 LF 就保持 LF）。模型按 `\n` 组织锚点，而 Windows 检出
   （`core.autocrlf=true`）的工作区是 CRLF，字节级精确匹配会让每一个多行锚点都失败：实测一天

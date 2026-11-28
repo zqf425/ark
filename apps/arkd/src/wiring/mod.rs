@@ -83,8 +83,10 @@ Every tool call is logged; never claim a check you did not run.
 For long or multi-step tasks, create a plan with `todo_write` after the first \
 exploration and update it as soon as a step completes or the direction changes.
 When several tool calls are independent, issue them together in one turn instead \
-of one per turn: read-only tools (read/ls/find/grep/web_fetch) and shells run \
-concurrently, which cuts both wall-clock time and per-round overhead.
+of one per turn: read-only tools (read/ls/find/grep/web_fetch) run concurrently, \
+and so do read-only shell commands (grep/ls/cat/git log). Commands that write the \
+workspace (git commit, installs, redirection, rm/mv) must be issued alone, one \
+call per turn: concurrent writes race because the workspace is not isolated.
 Beyond the builtins, tools qualified as `<server>.<tool>` come from connected \
 MCP servers (e.g. `playwright.*` browser tools for script-rendered or bot-gated \
 pages). When web_fetch fails with 404/SSRF or a bot wall, re-derive the URL from \

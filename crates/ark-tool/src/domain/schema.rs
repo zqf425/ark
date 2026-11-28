@@ -173,16 +173,22 @@ fn bash_schema() -> serde_json::Value {
         }),
         &["command"],
     );
-    // `bash` is `Isolated`: every call owns its own process, so a round of
-    // them really does run at once. It was the only parallel-capable builtin
-    // with no description at all, which is why session audits show models
-    // chaining independent commands with `;`/`&&` inside one call (87% of
-    // single-`bash` rounds) instead of issuing them as separate calls.
+    // `bash` is `Isolated`, which the port defines as *process* isolation: two
+    // shells cannot corrupt each other's memory, but the port states plainly
+    // that "the workspace itself is not isolated". Any command that writes the
+    // tree (`git commit`, `npm install`, `cat > f`, `rm`) therefore still races
+    // a peer, and `ToolCallRequest::resource()` returns `None` for `bash`, so
+    // the planner cannot detect the conflict and will batch them regardless.
+    // The description must not claim more than that: it names read-only
+    // inspection as the safe case and keeps every write serial.
     schema["description"] = serde_json::json!(
         "Run one POSIX shell command inside the workspace with a hard timeout \
-         (Git Bash on Windows). Parallel-safe: independent commands each own a \
-         process and run concurrently, so issue them as separate calls in the \
-         same turn rather than chaining them with `;` or `&&`."
+         (Git Bash on Windows). Read-only inspection commands (grep/ls/cat/\
+         git log/stat/wc) are safe to issue as several calls in one turn and \
+         run concurrently. Anything that writes the workspace (git commit, \
+         npm/cargo install, redirection, rm/mv/cp, running a script that \
+         mutates files) must be issued alone, one call per turn: concurrent \
+         writes race and the workspace is not isolated."
     );
     schema
 }
@@ -322,19 +328,24 @@ mod tests {
     }
 
     /// The model only learns a tool's concurrency by reading its description;
-    /// the harness cannot batch what the model never issues in one turn. A
-    /// parallel-capable tool must therefore say so, and an `Exclusive` one must
-    /// not (session audit: 87% of single-`bash` rounds chained independent
-    /// commands with `;`/`&&` while `bash` carried no description at all).
+    /// the harness cannot batch what the model never issues in one turn.
+    ///
+    /// `bash` is deliberately *not* in the `Parallel-safe` list. Its port
+    /// declaration is `Isolated`, which covers process isolation only — the
+    /// workspace is not isolated — and `ToolCallRequest::resource()` returns
+    /// `None` for `bash`, so the planner batches two shells writing the same
+    /// tree without noticing. Only the model can tell a read from a write, so
+    /// the description has to split the two cases instead of promising
+    /// blanket concurrency.
     #[test]
     fn descriptions_declare_the_concurrency_class_the_policy_applies() {
-        for name in ["read", "ls", "find", "grep", "bash"] {
+        for name in ["read", "ls", "find", "grep"] {
             let description = schema_of(name).unwrap()["description"]
                 .as_str()
                 .unwrap_or_default();
             assert!(
                 description.contains("Parallel-safe"),
-                "{name} is batchable and must say so: {description}"
+                "{name} only reads and must say so: {description}"
             );
         }
         for name in ["write", "edit"] {
@@ -346,6 +357,18 @@ mod tests {
                 "{name} is Exclusive and must not claim parallel safety: {description}"
             );
         }
+        let bash = schema_of("bash").unwrap()["description"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            !bash.contains("Parallel-safe"),
+            "bash is only process-isolated; a blanket parallel claim would \
+             invite concurrent writes: {bash}"
+        );
+        assert!(
+            bash.contains("Read-only") && bash.contains("must be issued alone"),
+            "bash must separate its read-only case from its write case: {bash}"
+        );
     }
 
     #[test]

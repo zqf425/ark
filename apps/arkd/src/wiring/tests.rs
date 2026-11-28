@@ -34,6 +34,27 @@ fn system_prompt_names_the_mcp_and_delegation_escape_hatches() {
 }
 
 #[test]
+fn system_prompt_limits_shell_concurrency_to_read_only_commands() {
+    // `bash` declares `Isolated`, which the port defines as process isolation
+    // only ("the workspace itself is not isolated"), and `resource()` returns
+    // `None` for it, so the planner batches two shells writing the same tree
+    // without noticing. The prompt must therefore scope concurrency to
+    // read-only shell commands instead of claiming shells run concurrently.
+    assert!(
+        !SYSTEM_PROMPT.contains("and shells run"),
+        "shells are not unconditionally concurrent: two writing commands race"
+    );
+    assert!(
+        SYSTEM_PROMPT.contains("read-only shell commands"),
+        "the prompt must name the shell case that is safe to batch"
+    );
+    assert!(
+        SYSTEM_PROMPT.contains("must be issued alone"),
+        "the prompt must keep write commands serial"
+    );
+}
+
+#[test]
 fn serve_user_turn_keeps_the_interactive_gate() {
     assert!(!gates_for_turn(false, &TurnSource::User("hello".into())));
     assert!(gates_for_turn(
