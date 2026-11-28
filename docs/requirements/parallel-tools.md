@@ -67,11 +67,37 @@
 这是唯一的批内并发上限。执行器不再额外持有信号量：两层互不感知的限流会取到一个
 没有声明的交集（曾经出现配置 `0`（不限）被硬编码 `8` 卡住的情况）。
 
+## 模型侧可见性
+
+`ToolConcurrency` 只回答"能不能并批"，回答不了"模型会不会并着发"。批次形状由模型决定：
+一条回复里只有一个 `tool_calls`，`ParallelPolicy` 再正确也只能排出长度 1 的批。实测（本机
+9 个会话、2528 个工具批，按 `ToolCallStarted` 是否真重叠判定）94% 的批只含 1 个调用，
+单 `bash` 批里 87% 的命令用 `;`/`&&` 把互不相关的操作串成一条——这是模型把并行机会自己
+压掉了，不是 harness 没生效。
+
+因此并发声明必须同时出现在**模型能读到的地方**，即 `ark-tool` 各内置 schema 的顶层
+`description`（经 `ToolRegistryPort::schemas()` 的 `{name, description?, parameters}` 转发给
+provider，`read`/`ls`/`find`/`grep` 自 675f043 起已有此文案）：
+
+| 工具 | 声明 | `description` 的承诺 |
+| --- | --- | --- |
+| `read`/`ls`/`find`/`grep` | `ReadOnly` | Parallel-safe，与其他独立只读调用同轮发出 |
+| `bash` | `Isolated` | Parallel-safe，独立命令各自独占进程并行，**勿用 `;`/`&&` 串联** |
+| `write`/`edit` | `Exclusive` | 同轮可发出、按提交顺序依次应用，不承诺并行 |
+| `bash_session`/`bash_output`/`bash_kill`/`delegate_task` | `Isolated` | 无并行文案（共享 cwd 或不属于读操作） |
+
+`bash` 是此前唯一"可并发却零描述"的内置工具，也是本次补齐的重点。文案与声明的一致性由
+`schema::tests::descriptions_declare_the_concurrency_class_the_policy_applies` 与
+`registry::tests::schemas_use_the_uniform_function_shape` 双向钉住：可并发的工具缺
+"Parallel-safe" 会失败，`Exclusive` 工具冒充并行也会失败。
+
 ## 验收
 
 - `ParallelPolicy` 单测：3 条 `bash` 同批；bash 与 read 混排同批；同路径 read 串行；
   `write` 独占；两条 `bash_session` 的 cwd 变更不交错且普通 bash 不被连带串行；插件工具可经表声明为
   `Isolated`；表内缺失的名字仍独占。
 - `ark-tool` 回归：3 条 `sleep 1` 的 `bash` 在 `join_all` 下总耗时显著低于串行的 3 秒。
+- schema 回归：`read`/`ls`/`find`/`grep`/`bash` 的 `description` 含 "Parallel-safe"，
+  `write`/`edit` 不含；`bash` 必须在描述里劝阻 `;`/`&&` 串联。
 - 全仓 `cargo test --workspace --exclude ark-desktop`、`cargo clippy --workspace
   --exclude ark-desktop --all-targets -- -D warnings` 通过。

@@ -75,17 +75,27 @@ fn read_schema() -> serde_json::Value {
 }
 
 fn write_schema() -> serde_json::Value {
-    object(
+    let mut schema = object(
         serde_json::json!({
             "path": { "type": "string", "description": "File path inside the workspace" },
             "content": { "type": "string", "description": "Complete new file content" },
         }),
         &["path", "content"],
-    )
+    );
+    // `write`/`edit` are `Exclusive` (`Tool::concurrency`), so two of them
+    // never run at once — the description must not claim otherwise. What it can
+    // honestly say is that they may share one model turn, which is where the
+    // actual saving is: one model round instead of one per file.
+    schema["description"] = serde_json::json!(
+        "Write a whole file inside the workspace. Several independent writes may \
+         be issued in one turn; they are applied in submission order, so do not \
+         rely on two of them observing each other's output."
+    );
+    schema
 }
 
 fn edit_schema() -> serde_json::Value {
-    object(
+    let mut schema = object(
         serde_json::json!({
             "path": { "type": "string", "description": "File path inside the workspace" },
             "old_string": { "type": "string", "description": "Exact text to replace" },
@@ -93,7 +103,13 @@ fn edit_schema() -> serde_json::Value {
             "replace_all": { "type": "boolean", "description": "Replace every occurrence" },
         }),
         &["path", "old_string", "new_string"],
-    )
+    );
+    schema["description"] = serde_json::json!(
+        "Replace an exact string in one file. Several independent edits may be \
+         issued in one turn; they are applied in submission order, so each \
+         `old_string` must match the file as the earlier edits left it."
+    );
+    schema
 }
 
 fn ls_schema() -> serde_json::Value {
@@ -149,14 +165,26 @@ fn grep_schema() -> serde_json::Value {
 }
 
 fn bash_schema() -> serde_json::Value {
-    object(
+    let mut schema = object(
         serde_json::json!({
             "command": { "type": "string", "description": "Shell command to run" },
             "timeout_ms": { "type": "integer", "minimum": 1, "description": "Hard timeout in milliseconds" },
             "cwd": { "type": "string", "description": "Working directory inside the workspace" },
         }),
         &["command"],
-    )
+    );
+    // `bash` is `Isolated`: every call owns its own process, so a round of
+    // them really does run at once. It was the only parallel-capable builtin
+    // with no description at all, which is why session audits show models
+    // chaining independent commands with `;`/`&&` inside one call (87% of
+    // single-`bash` rounds) instead of issuing them as separate calls.
+    schema["description"] = serde_json::json!(
+        "Run one POSIX shell command inside the workspace with a hard timeout \
+         (Git Bash on Windows). Parallel-safe: independent commands each own a \
+         process and run concurrently, so issue them as separate calls in the \
+         same turn rather than chaining them with `;` or `&&`."
+    );
+    schema
 }
 
 fn bash_session_schema() -> serde_json::Value {
@@ -291,6 +319,33 @@ mod tests {
     #[test]
     fn unknown_tool_has_no_schema() {
         assert!(schema_of("nope").is_none());
+    }
+
+    /// The model only learns a tool's concurrency by reading its description;
+    /// the harness cannot batch what the model never issues in one turn. A
+    /// parallel-capable tool must therefore say so, and an `Exclusive` one must
+    /// not (session audit: 87% of single-`bash` rounds chained independent
+    /// commands with `;`/`&&` while `bash` carried no description at all).
+    #[test]
+    fn descriptions_declare_the_concurrency_class_the_policy_applies() {
+        for name in ["read", "ls", "find", "grep", "bash"] {
+            let description = schema_of(name).unwrap()["description"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(
+                description.contains("Parallel-safe"),
+                "{name} is batchable and must say so: {description}"
+            );
+        }
+        for name in ["write", "edit"] {
+            let description = schema_of(name).unwrap()["description"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(
+                !description.contains("Parallel-safe"),
+                "{name} is Exclusive and must not claim parallel safety: {description}"
+            );
+        }
     }
 
     #[test]

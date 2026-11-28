@@ -28,6 +28,16 @@
   `write`/`edit` 与任何未声明工具为 `Exclusive`，逐调用独占一批。同资源的只读调用仍按资源串行；
   `bash_session` 在 agent 侧固定映射到 `shell_session` 资源，以串行保护共享 cwd，普通 `bash` 不互斥。
   声明只影响**能否并批**，不放宽沙箱权限——两个轴相互独立。所有输出走统一 UTF-8 安全截断。
+- 声明必须让模型看得见，否则并发链路空转：`Tool::concurrency()` 只决定 harness 怎么分批，
+  而批次形状完全取决于模型在同一条回复里发出几个调用。实测（本机 9 个会话、2528 个工具批）
+  94% 的工具批只含 1 个调用，且单 `bash` 批里 87% 的命令用 `;`/`&&` 把多件事串成一条——
+  模型自己把并行机会压成了串行流水线，harness 无批可并。因此每个内置 schema 的顶层
+  `description` 必须与它的并发声明同口径：`read`/`ls`/`find`/`grep`/`bash` 在描述里点明
+  "Parallel-safe … 独立调用应在同一轮并发出（勿用 `;`/`&&` 串联）"；`write`/`edit` 是 `Exclusive`，
+  描述只承诺"同一轮可发出、按提交顺序依次应用"，不得声称并行。回归断言
+  `schema::tests::descriptions_declare_the_concurrency_class_the_policy_applies` 与
+  `registry` 的 `schemas_use_the_uniform_function_shape` 钉住这条对应关系：
+  `Isolated`/`ReadOnly` 缺 "Parallel-safe" 或 `Exclusive` 冒充并行都会失败。
 - `edit` 的锚点匹配前把文件内容与 `old_string` 都归一到 LF，写入时再按文件原有行尾恢复
   （文件是 CRLF 就写回 CRLF，是 LF 就保持 LF）。模型按 `\n` 组织锚点，而 Windows 检出
   （`core.autocrlf=true`）的工作区是 CRLF，字节级精确匹配会让每一个多行锚点都失败：实测一天

@@ -420,9 +420,30 @@ mod tests {
             "schema must not leak to top level"
         );
         assert!(bash.get("properties").is_none());
-        // `description` is only emitted when the tool schema declares one;
-        // bash declares none, so the key must be absent rather than faked.
-        assert!(bash.get("description").is_none());
+        // `description` is only emitted when the tool schema declares one. Both keys
+        // now exist, and their content is the contract: a parallel-capable
+        // builtin must name its class, an `Exclusive` one must not claim it.
+        let description = bash
+            .get("description")
+            .and_then(|value| value.as_str())
+            .expect("bash declares a description");
+        assert!(
+            description.contains("Parallel-safe"),
+            "bash description must name its concurrency class: {description}"
+        );
+        let write = registry
+            .schemas()
+            .into_iter()
+            .find(|schema| schema["name"] == "write")
+            .expect("write schema");
+        assert!(write["description"].is_string());
+        assert!(
+            !write["description"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("Parallel-safe"),
+            "write is Exclusive and must not claim parallel safety"
+        );
     }
 
     #[test]
