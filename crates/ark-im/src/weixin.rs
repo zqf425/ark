@@ -53,7 +53,7 @@ fn transport_error(message: impl Into<String>) -> ArkError {
 fn base_info() -> serde_json::Value {
     serde_json::json!({
         "channel_version": "2.4.3",
-        "bot_agent": "ark/0.1.0",
+        "bot_agent": "ark/0.2.0",
     })
 }
 

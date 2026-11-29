@@ -49,7 +49,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "ark-agent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "ark-common"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "encoding_rs",
@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "ark-config"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -93,7 +93,7 @@ dependencies = [
 
 [[package]]
 name = "ark-contract"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "chrono",
@@ -105,7 +105,7 @@ dependencies = [
 
 [[package]]
 name = "ark-delegation"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -122,7 +122,7 @@ dependencies = [
 
 [[package]]
 name = "ark-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "log",
@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "ark-http"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -152,7 +152,7 @@ dependencies = [
 
 [[package]]
 name = "ark-im"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -172,7 +172,7 @@ dependencies = [
 
 [[package]]
 name = "ark-llm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "ark-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "ark-memory-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-http",
@@ -221,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "ark-obs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "ark-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "ark-ports"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "ark-provider"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -283,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "ark-schedule"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "ark-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-agent",
  "ark-common",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "ark-skills"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -338,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "ark-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "ark-studio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "ark-tool"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "ark-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "ark-workspace"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -406,7 +406,7 @@ dependencies = [
 
 [[package]]
 name = "arkd"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ark-agent",
  "ark-common",
