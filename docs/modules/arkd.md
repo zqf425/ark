@@ -282,6 +282,13 @@ IM 渠道编排（`ark_server::ImService`）走同一模式：`wiring/mod.rs` �
 执行直接复用注入的 `TurnRunner` 与 `start_turn` 校验路径(与自动 continuation 同一先例),
 不新建第二执行通道。见 [定时任务需求](../requirements/scheduled-tasks.md)。
 
+## 待审计划：token 优化装配
+
+见 [token 消耗优化需求](../requirements/token-optimization.md)。组合根负责提供静态前缀、带 kind/mandatory
+的 typed dynamic sections、工作区/prompt/tool catalog 的稳定缓存输入，并注入线程作用域的
+`ToolOutputReader`。动态预算选择与 plan 去重规则留在 `ark-agent`，cache 能力判断与协议映射留在
+`ark-llm`，读取业务规则不进入 `apps/arkd`。该计划尚未实现。
+
 ## 验证
 
 装配变更至少执行 `cargo check -p arkd`；涉及运行时、存储或并发时执行 workspace 测试，并验证启动/停机

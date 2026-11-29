@@ -67,6 +67,12 @@ re-export）与 `arkd`（子代理封顶）都从这里消费；任何一层不�
 `as_durable_str` 为事件日志中的稳定字符串，`from_durable` 做反分类（未知历史串一律不算进程原因）。
 取消路径不得再写裸字符串常量；对原因做语义分支（如抑制自动续跑、用户文案）必须走本枚举。
 
+## 待审计划：模型请求 ID
+
+见 [token 消耗优化需求](../requirements/token-optimization.md)。计划新增 `ModelRequestId` newtype，作为
+逻辑模型调用在 request started、retry、usage、失败与取消事件间的稳定关联键；HTTP retry 不创建新 id。
+该类型尚未实现，也不替代现有 `TurnId` 或 `ItemId`。
+
 ## 验证
 
 - ID 与 `Usage` 的 serde 往返测试。

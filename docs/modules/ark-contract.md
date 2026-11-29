@@ -118,6 +118,14 @@ PATCH 端校验与回合侧解析分别见 [ark-server](ark-server.md) 与 [arkd
 `DELETE /v1/threads?workspace=…` 的按项目批量删除响应，`skipped[].code` 直接复用 `ArkErrorCode`
 枚举（`conflict` 即运行中跳过），二者均已进 TS 生成 barrel。
 
+## 待审计划：模型请求归因 wire
+
+见 [token 消耗优化需求](../requirements/token-optimization.md)。计划新增 `ModelRequestStarted`，并为
+retry、`Usage`、模型失败/取消附加 request id；`LlmRound` 改为请求中心行，usage 与终态时间可空，失败和
+incomplete 不补零。provider/model cache capability 进入配置 wire。不保存原始 prompt、arguments、tool
+output、凭据或原始 provider 错误体。旧事件保持可读，新增字段需同步 `with_seq`、TS 生成根与 barrel。
+该计划尚未实现。
+
 ## 类型生成
 
 - Rust 类型派生 `serde` 与 `ts-rs`（JSON Schema 导出所需的 `schemars` 派生属计划，尚未引入）；

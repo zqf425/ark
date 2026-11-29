@@ -86,6 +86,14 @@ Messages 无 effort 旋钮，三档映射为固定 thinking 预算（2k/8k/16k�
   观察 429 频次；本层无取消令牌，退避期间不可中断（回合中断在 reactor 层生效）。
 - 纯函数（`delay`/`should_retry`/`parse_retry_after`/`jittered`）与 HTTP 循环分离，全部单测覆盖。
 
+## 待审计划：显式缓存控制
+
+见 [token 消耗优化需求](../requirements/token-optimization.md)。计划为 `ModelRequest` 增加语义化 cache
+hint，由各协议 mapper 按选定 model 的 capability 映射 `prompt_cache_key` 或显式 breakpoint；能力与
+endpoint format 不兼容时拒绝配置，未知不发送额外字段。Anthropic 需保留稳定 system block 边界。重试前
+增加有界 `ModelChunk::Retry`，供 agent 持久化 request id 关联，不暴露原始 provider 错误体。缓存命中仍只读
+原生 hit/miss，显式缓存不计入输入 token 削减。该计划尚未实现。
+
 ## 验证
 
 每个协议族以录制 SSE fixture 覆盖正常分块、畸形帧、断流、重试和 usage 缺失；模拟客户端用于

@@ -182,6 +182,13 @@
   `to_lowercase`，不受此取舍约束（长 needle 能命中 U+212A），因此"同一个 `k` 能否命中
   Kelvin 符号"取决于 needle 长度是否超过 32 字节——这是有意的边界，不是漂移。
 
+## 待审计划：工具输出重取
+
+见 [token 消耗优化需求](../requirements/token-optimization.md)。计划新增只读 `read_tool_output`，按唯一
+`ToolCall.item_id` 与 UTF-8 字节范围读取已有持久化 output；schema、参数校验、范围上限与实际
+`next_offset`/`truncated` 渲染由本模块负责，线程归属查询经 `ark-ports::ToolOutputReader` 注入。越界、
+非字符边界、跨线程、非终态与 legacy 歧义显式拒绝。该计划尚未实现。
+
 ## 验证
 
 内置工具覆盖权限拒绝、工作区越界、链接逃逸、截断、多字节文本、并发同路径写入和批准后执行。

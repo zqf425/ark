@@ -71,6 +71,13 @@ unknown 元数据。线程覆盖模型时经 `resolve_for_model` / `resolve_visi
 `compaction_threshold_tokens` 发布给渲染层（仅当完全无有效 provider 时字段缺省，界面隐藏水位）。
 运行时调优不再提供全局压缩阈值配置：上下文大小一律归属模型条目。
 
+## 待审计划：缓存能力解析
+
+见 [token 消耗优化需求](../requirements/token-optimization.md)。计划为 provider 默认模型与清单模型增加
+可选 prompt-cache capability，线程选定 model 后按“模型覆盖 → provider 默认 → automatic”解析，并与
+endpoint format 校验后写入 `ProviderConfig`。未知能力不发送显式 cache 字段，不按 provider 名称推断。
+该计划尚未实现。
+
 ## 验证
 
 覆盖 URL、模型 ID、温度、重复 ID、密钥掩码、探测超时、目录错误/大小边界、目录鉴权头、disabled 条目

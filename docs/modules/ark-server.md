@@ -364,6 +364,13 @@ generation，客户端必须丢弃 generation 已变的旧响应。
 `MemoryService`。服务未装配时返回 `runtime_unavailable`/503；输入和不存在 id 的错误保持端口的
 结构化错误码，handler 不复制持久化或校验规则。
 
+## 待审计划：请求构成诊断
+
+见 [token 消耗优化需求](../requirements/token-optimization.md)。计划让 `llm-rounds` 以 request id 关联
+agent 发射的 request started、retry、usage、模型失败/取消，输出分段估算、调用时 provider/model、cache
+hint 与终态；失败、取消、incomplete 的 usage 保持 `null`。旧日志继续从 `Usage` 生成兼容行并显示
+unknown，不读取当前线程设置回填。该计划尚未实现。
+
 ## 验证
 
 - `cargo test -p ark-server diagnostics::tests` 覆盖 usage 折叠、LLM round 诊断和 `ActiveClock` 的

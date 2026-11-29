@@ -154,6 +154,15 @@ HTTP 侧批准一条策略表明确拒绝的调用。
   reactor 覆盖不到的退出路径（panic、任务被丢弃、`prepare()` 之前的 runner 错误）由 server supervisor
   补齐：缺起始记录则先补写（保留 `auto_continuation` 标记），已有终态则不再重复写入。
 
+## 待审计划：token 归因与输出投影
+
+见 [token 消耗优化需求](../requirements/token-optimization.md)。计划把 `ModelSeed` 改为带 origin 的
+typed sections，由 agent 在逻辑模型调用前持久化 request id、实际 round、分段估算与调用时 provider/model；
+retry、`Usage`、模型失败/取消按 request id 关联，失败请求不补零用量。当前回合与跨回合重放共用工具输出
+投影，每次调用使用唯一 `ItemId`，完整 output 仍由 store 持久化并经端口按范围重取。动态 system 选择与
+现有确定性压缩共用一份预算账本，强制超限走 `ContextExhausted`；不引入总结模型，也不删除权威历史。
+上述能力尚未实现。
+
 ## 验证
 
 状态迁移和 policy 均应脱离 I/O 单测；取消、审批、工具失败、模型流失败和持久化失败须覆盖
