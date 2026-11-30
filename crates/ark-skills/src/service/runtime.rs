@@ -425,10 +425,16 @@ fn instruction_text(matched: &Match) -> Option<String> {
     } else {
         entry
     };
+    // 指令正文可能引用 skill 自身目录内的脚本/资产（如 `<SKILL_DIR>/scripts/...`），
+    // 缺少目录时模型只能全盘猜测路径，因此必须由运行时主动告知 root。
     let mut parts: Vec<String> = Vec::new();
     parts.push(format!(
         "Active Skill: {} ({})",
         matched.skill.name, matched.skill.id
+    ));
+    parts.push(format!(
+        "Skill directory: {}",
+        path_display(&matched.skill.root)
     ));
     parts.push(format!("Activation: {}", matched.reason));
     if let Some(description) = matched.skill.description.as_deref() {
@@ -807,6 +813,37 @@ mod tests {
         runtime.reload();
         let single = runtime.resolve_for_turn("/plain");
         assert_eq!(single.allowed_tool_names, None);
+    }
+
+    #[test]
+    fn injected_instruction_names_the_skill_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let package = dir.path().join("pdf");
+        write(
+            &package.join("skill.json"),
+            &manifest("PDF", "pdf", 0, "pdf"),
+        );
+        write(&package.join("SKILL.md"), "body\n");
+        let runtime = runtime_with(dir.path(), |_| {});
+        let resolution = runtime.resolve_for_turn("/pdf");
+        let injected = resolution.instructions.first().expect("injected header");
+        assert!(injected.contains("Skill directory:"), "{injected}");
+        let expected = path_display(&package);
+        // The directory line belongs to the header: it sits between the
+        // active-skill line and the activation reason, so the model reads it
+        // as metadata and not as part of the skill body.
+        let lines: Vec<&str> = injected.lines().collect();
+        let position = |prefix: &str| {
+            lines
+                .iter()
+                .position(|line| line.starts_with(prefix))
+                .unwrap_or_else(|| panic!("missing {prefix} line: {injected}"))
+        };
+        let active = position("Active Skill:");
+        let directory = position("Skill directory:");
+        let activation = position("Activation:");
+        assert_eq!(lines[directory], format!("Skill directory: {expected}"));
+        assert!(active < directory && directory < activation);
     }
 
     #[test]

@@ -17,7 +17,9 @@ const SECTION: &str = "### Available skills";
 
 const FOOTER: &str = "### How to use skills\n\
 - A skill activates automatically when the user mentions its id or trips one of \
-its triggers; its instructions are then injected for that turn.\n\
+its triggers; its instructions are then injected for that turn. The injected \
+header names the skill's directory; use it for any file references in the \
+instructions.\n\
 - Otherwise, if a request clearly matches a skill above, call the `load_skill` \
 tool with its id to pull the full instructions, then follow them.";
 
@@ -121,6 +123,10 @@ mod tests {
         assert!(text.contains("- Name pdf (pdf) - Read PDFs"));
         assert!(text.contains("- Name x (x)"));
         assert!(text.starts_with("## Skills"));
+        assert!(text.contains(
+            "The injected header names the skill's directory; \
+use it for any file references in the instructions."
+        ));
     }
 
     #[test]

@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 static LOAD_SKILL_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     json!({
         "type": "object",
-        "description": "Load the full instructions for one available skill.",
+        "description": "Load the full instructions for one available skill. \
+    The result is prefixed with the skill's on-disk directory line.",
         "properties": {
             "skill_id": {
                 "type": "string",
@@ -56,7 +57,21 @@ impl Tool for LoadSkillTool {
             ));
         };
         match self.skills.instruction(skill_id) {
-            Some(body) => Ok(ToolOutput::ok(body)),
+            Some(body) => {
+                // 正文可能引用 skill 自身目录内的脚本/资产；不带目录时模型只能
+                // 全盘猜测路径，因此命中时在正文前显式告知包 root。
+                let root = self
+                    .skills
+                    .summaries()
+                    .iter()
+                    .find(|summary| summary.id == skill_id)
+                    .map(|summary| summary.root.clone());
+                let text = match root {
+                    Some(root) => format!("Skill directory: {root}\n\n{body}"),
+                    None => body,
+                };
+                Ok(ToolOutput::ok(text))
+            }
             None => {
                 let available = self
                     .skills
@@ -141,7 +156,8 @@ mod tests {
     #[tokio::test]
     async fn load_skill_returns_the_instruction_body_for_a_known_id() {
         let workspace = tempfile::tempdir().expect("temp dir is creatable");
-        let tool = LoadSkillTool::new(runtime_with_skill());
+        let runtime = runtime_with_skill();
+        let tool = LoadSkillTool::new(Arc::clone(&runtime));
 
         let output = tool
             .execute(
@@ -152,7 +168,22 @@ mod tests {
             .unwrap();
 
         assert!(output.ok);
-        assert_eq!(output.content, "Read the repository first.");
+        // The directory line lets the model resolve `<SKILL_DIR>/...` style
+        // references inside the body without guessing or scanning the disk.
+        let root = runtime
+            .summaries()
+            .into_iter()
+            .find(|summary| summary.id == "inspect")
+            .map(|summary| summary.root)
+            .expect("the loaded skill has a summary");
+        assert!(
+            output
+                .content
+                .starts_with(&format!("Skill directory: {root}\n\n")),
+            "{}",
+            output.content
+        );
+        assert!(output.content.contains("Read the repository first."));
     }
 
     #[tokio::test]
