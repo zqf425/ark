@@ -201,7 +201,8 @@ web_fetch 失败后没有任何浏览器类兜底（实测一个调研回合 3 �
 浏览器工具就在父表里）；子表与父表共用同一沙箱与出口治理，并入该组不改变子代理"能做什么"，只消除"子代理
 是唯一看不见兜底工具的 agent"这一不对称。`delegate_task` 仍只注册在父表：`replace_group` 按组名保护，合并
 不会把 delegate 类工具带进子表。组合根还注册 `load_skill`：它读取 `SkillRuntime`
-的已扫描正文快照，避免 `ark-tool` 反向依赖 skills 实现。
+的已扫描正文快照，避免 `ark-tool` 反向依赖 skills 实现，并在返回正文前带一行
+`Skill directory:`（skill 包 root，与注入头部一致）。
 `request_user_input` 属于内置工具集，随 `ark_tool::builtins()` 在父/子两个注册表中可用；
 其执行由 `ark-agent` 的用户输入 gate 拦截，组合根不为它写任何特例。
 组合根只把 `ark_server::TodoWriteTool` 注册到父线程工具表；工具实现位于
