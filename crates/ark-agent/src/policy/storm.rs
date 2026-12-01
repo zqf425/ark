@@ -178,6 +178,20 @@ mod tests {
     }
 
     #[test]
+    fn the_largest_finite_limit_never_suppresses() {
+        // The config→runtime boundary turns `tuning.max_identical_calls = 0`
+        // ("disable the breaker") into `u32::MAX`; the breaker must treat that
+        // sentinel as an unreachable limit, not as "suppress everything".
+        let breaker = StormBreaker::new(u32::MAX);
+        let calls: Vec<ToolCallRequest> = (1..=4)
+            .map(|idx| call(&format!("c{idx}"), "read", "a"))
+            .collect();
+        let report = breaker.check(&calls, &[0, 1, 2, 3]);
+        assert!(report.suppressed.is_empty());
+        assert_eq!(report.allowed.len(), 4);
+    }
+
+    #[test]
     fn sleep_prefixed_bash_retries_share_one_limit() {
         // Byte-exact signatures differ; the normalized storm key must make
         // the breaker see one repeating call (the observed 60-minute

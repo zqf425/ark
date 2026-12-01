@@ -25,9 +25,9 @@ pub struct TuningConfig {
     pub max_rounds: u32,
     /// Maximum cumulative tokens in one turn. `0` means unlimited.
     pub max_tokens: u64,
-    /// Maximum tool calls in one turn.
+    /// Maximum tool calls in one turn. `0` means unlimited.
     pub max_tool_calls: u32,
-    /// A call whose signature repeats this often is suppressed.
+    /// Identical-call threshold of the storm breaker. `0` disables the breaker.
     pub max_identical_calls: u32,
     /// Messages kept verbatim when compacting.
     pub keep_recent_messages: usize,
@@ -68,16 +68,17 @@ impl Default for TuningConfig {
 impl TuningConfig {
     /// Clamp every field into a range that keeps the runtime usable.
     ///
-    /// `max_rounds` and `max_tokens` take `0` as the settings UI's
-    /// "unlimited" value, so their lower bound is `0`. The config→runtime
-    /// boundary (`arkd::wiring::limits_for_turn`) translates `0` into the
-    /// largest finite budget; validation must therefore leave `0` untouched
-    /// instead of clamping it back to a positive floor.
+    /// `max_rounds`, `max_tokens`, `max_tool_calls` and `max_identical_calls`
+    /// take `0` as the settings UI's "unlimited" value, so their lower bound is
+    /// `0`. The config→runtime boundary (`arkd::wiring::limits_for_turn`)
+    /// translates `0` into the largest finite budget; validation must
+    /// therefore leave `0` untouched instead of clamping it back to a positive
+    /// floor.
     pub fn sanitized(mut self) -> Self {
         self.max_rounds = self.max_rounds.clamp(0, 1_000);
         self.max_tokens = self.max_tokens.clamp(0, 100_000_000);
-        self.max_tool_calls = self.max_tool_calls.clamp(1, 5_000);
-        self.max_identical_calls = self.max_identical_calls.clamp(1, 100);
+        self.max_tool_calls = self.max_tool_calls.clamp(0, 5_000);
+        self.max_identical_calls = self.max_identical_calls.clamp(0, 100);
         self.keep_recent_messages = self.keep_recent_messages.clamp(1, 10_000);
         self.chunk_buffer = self.chunk_buffer.clamp(1, 4_096);
         self.sse_heartbeat_secs = self.sse_heartbeat_secs.clamp(0, 3_600);
@@ -465,16 +466,42 @@ mod tests {
         // `0` is a valid "unlimited" value and must survive sanitizing.
         config.tuning.max_rounds = 0;
         config.tuning.max_tokens = 0;
+        config.tuning.max_tool_calls = 0;
+        config.tuning.max_identical_calls = 0;
         assert!(config.validate().is_ok(), "0 is a valid unlimited value");
         let zeroed = config.tuning.clone().sanitized();
         assert_eq!(zeroed.max_rounds, 0);
         assert_eq!(zeroed.max_tokens, 0);
+        assert_eq!(zeroed.max_tool_calls, 0);
+        assert_eq!(zeroed.max_identical_calls, 0);
 
         // The new inclusive upper bounds must pass validation unchanged.
         config.tuning.max_rounds = 1_000;
         config.tuning.max_tokens = 100_000_000;
+        config.tuning.max_tool_calls = 5_000;
+        config.tuning.max_identical_calls = 100;
         assert!(config.validate().is_ok());
         assert_eq!(config.tuning.clone().sanitized(), config.tuning);
+    }
+
+    #[test]
+    fn a_zero_tool_budget_survives_the_config_patch_transaction() {
+        // The settings page submits the whole `tuning` block; a `0` must pass
+        // the transactional candidate check instead of being rejected as an
+        // out-of-range value.
+        let config = RuntimeConfig::default();
+        let patch = ConfigPatch {
+            tuning: Some(TuningSettings {
+                max_tool_calls: 0,
+                max_identical_calls: 0,
+                ..TuningSettings::default()
+            }),
+            ..ConfigPatch::default()
+        };
+        let (next, changed) = config.candidate(&patch).expect("0 is a valid value");
+        assert_eq!(changed, vec![FieldPath::new("tuning")]);
+        assert_eq!(next.tuning.max_tool_calls, 0);
+        assert_eq!(next.tuning.max_identical_calls, 0);
     }
 
     #[test]

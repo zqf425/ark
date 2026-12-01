@@ -93,6 +93,8 @@ JSON 里。消费方据此区分"用户发的消息"与"harness 重放的上一�
 
 `TuningSettings` 的首次启动默认值是 `max_rounds=1000`、`max_tokens=0`（不限）和
 `max_tool_calls=1000`；它是设置页面与运行时配置的共享 wire 基线，其余字段保持类型定义的默认值。
+`max_tool_calls` 与 `max_identical_calls` 同样以 0 表示"不限"（后者即关闭重复调用熔断），
+语义由 ark-config 的 sanitized 与组合根边界共同保证，wire 层只在字段注释中声明取值范围。
 
 `SubagentSettings.auto_continue` 的 serde default 为 `true`，默认及旧配置缺失值都会在后台 child 完成后
 启动父 continuation，无需用户再次输入；显式 `false` 保留仅通知模式。Rust 生成的 TypeScript 使用同名

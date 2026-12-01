@@ -26,6 +26,10 @@ HTTP 配置与子代理配置保存都回写该路径。`AppState::new` 默认�
 当前已应用快照，不会因“没有新字段”而再次跳过保存。已经运行的任务必须捕获并继续使用其创建时的
 策略；新任务读取最新快照。首次启动或 `tuning` 缺失字段使用的默认调优值为：`max_rounds=1000`、
 `max_tokens=0`（不限）、`max_tool_calls=1000`；其余调优字段沿用类型定义的默认值。
+`tuning.max_tool_calls` 与 `tuning.max_identical_calls` 的 0 是合法的"不限"取值：前者表示单回合
+工具调用数不设上限，后者表示关闭重复调用熔断；sanitized 校验对二者下界放行 0（上界仍为
+5000/100），组合根在 config→runtime 边界把 0 翻译为 `u32::MAX`（与 `max_rounds`/`max_tokens`
+同一模式），使 `counter >= limit` 与 `count > limit` 两种判定都永不触发。
 `tuning.model_phase_timeout_secs`（Hot，默认 0）是模型请求的阶段静默上限（等响应头、等一个完整
 SSE frame 各自适用，见 [ark-llm](ark-llm.md)）：0 表示沿用 ark-llm 内置 120 秒默认，正数在
 每回合重建模型客户端时传入 `with_timeout`，因此保存后下一回合即生效，无需重启。

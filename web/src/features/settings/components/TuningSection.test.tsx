@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
- * The two turn budgets are the only tuning fields whose lower bound is `0` and
- * whose `0` means "unlimited". Pin the rendered input bounds, the hint text,
- * and the behavioural contract: `0` is a valid, submittable value while the new
- * upper bounds reject anything above them.
+ * The turn budgets and the tool-protection limits are the tuning fields whose
+ * lower bound is `0` and whose `0` means "unlimited" (the identical-call
+ * threshold reads it as "disable the storm breaker"). Pin the rendered input
+ * bounds, the hint text, and the behavioural contract: `0` is a valid,
+ * submittable value while the upper bounds reject anything above them.
  */
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -87,6 +88,43 @@ describe('TuningSection turn budgets', () => {
     expect(tokens.min).toBe('0')
     expect(tokens.max).toBe('100000000')
     expect(harness.text()).toContain('0 表示不限制')
+  })
+
+  it('renders 0-5000 and 0-100 bounds for the tool-protection fields', async () => {
+    harness = await mountWithProviders(<TuningSection settings={settingsApi()} />)
+    await settle()
+
+    const toolCalls = harness.host.querySelector('#tuning-max_tool_calls') as HTMLInputElement
+    const identical = harness.host.querySelector('#tuning-max_identical_calls') as HTMLInputElement
+    expect(toolCalls.min).toBe('0')
+    expect(toolCalls.max).toBe('5000')
+    expect(identical.min).toBe('0')
+    expect(identical.max).toBe('100')
+    expect(harness.text()).toContain('0 表示关闭重复调用熔断')
+  })
+
+  it('accepts 0 for the tool-protection fields and submits it', async () => {
+    const save = vi.fn(async () => ({ ok: true as const, value: { result: 'applied' as const, version: 2, changed: [] } }))
+    harness = await mountWithProviders(<TuningSection settings={settingsApi({ save })} />)
+    await settle()
+
+    const toolCalls = harness.host.querySelector('#tuning-max_tool_calls') as HTMLInputElement
+    const identical = harness.host.querySelector('#tuning-max_identical_calls') as HTMLInputElement
+    await act(async () => {
+      setValue(toolCalls, '0')
+      setValue(identical, '0')
+    })
+    const button = saveButton(harness)!
+    expect(button.disabled).toBe(false)
+    await act(async () => {
+      button.click()
+    })
+    await settle()
+
+    expect(save).toHaveBeenCalledWith(
+      { tuning: expect.objectContaining({ max_tool_calls: 0, max_identical_calls: 0 }) },
+      'tuning'
+    )
   })
 
   it('accepts 0 as unlimited and submits it', async () => {

@@ -123,10 +123,12 @@ pub(crate) fn limits_for_turn(
     provider: Option<&ark_llm::ProviderConfig>,
 ) -> TurnLimits {
     let tuning = &snapshot.tuning;
-    // `0` is the settings UI's "unlimited" value for the two turn budgets.
-    // Translate it once here into the largest finite limit: the agent's
-    // budget policy keeps its plain `counter >= limit` semantics, and a real
-    // turn counter can never reach `u32::MAX` / `u64::MAX`.
+    // `0` is the settings UI's "unlimited" value for the turn budgets and the
+    // storm breaker. Translate it once here into the largest finite limit: the
+    // agent's budget policy keeps its plain `counter >= limit` semantics, and a
+    // real turn counter can never reach `u32::MAX` / `u64::MAX`. For the storm
+    // breaker (`count > limit`) that sentinel means the refusal never fires,
+    // which *is* "disable the breaker".
     TurnLimits {
         max_rounds: if tuning.max_rounds == 0 {
             u32::MAX
@@ -138,8 +140,16 @@ pub(crate) fn limits_for_turn(
         } else {
             tuning.max_tokens
         },
-        max_tool_calls: tuning.max_tool_calls.max(1),
-        max_identical_calls: tuning.max_identical_calls.max(1),
+        max_tool_calls: if tuning.max_tool_calls == 0 {
+            u32::MAX
+        } else {
+            tuning.max_tool_calls
+        },
+        max_identical_calls: if tuning.max_identical_calls == 0 {
+            u32::MAX
+        } else {
+            tuning.max_identical_calls
+        },
         context_limit_tokens: model::context_limit_tokens(provider),
         keep_recent_messages: tuning.keep_recent_messages.max(1),
         max_compactions: TurnLimits::default().max_compactions,

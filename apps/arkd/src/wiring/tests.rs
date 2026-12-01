@@ -805,6 +805,8 @@ fn zero_turn_budgets_map_to_unlimited_limits() {
         tuning: ark_config::TuningConfig {
             max_rounds: 0,
             max_tokens: 0,
+            max_tool_calls: 0,
+            max_identical_calls: 0,
             ..ark_config::TuningConfig::default()
         },
         ..RuntimeConfig::default()
@@ -812,6 +814,23 @@ fn zero_turn_budgets_map_to_unlimited_limits() {
     let limits = super::turn_common::limits_for_turn(&config, None);
     assert_eq!(limits.max_rounds, u32::MAX);
     assert_eq!(limits.max_tokens, u64::MAX);
+    assert_eq!(limits.max_tool_calls, u32::MAX);
+    assert_eq!(limits.max_identical_calls, u32::MAX);
+}
+
+#[test]
+fn positive_tool_budgets_are_passed_through_unchanged() {
+    let config = RuntimeConfig {
+        tuning: ark_config::TuningConfig {
+            max_tool_calls: 5_000,
+            max_identical_calls: 100,
+            ..ark_config::TuningConfig::default()
+        },
+        ..RuntimeConfig::default()
+    };
+    let limits = super::turn_common::limits_for_turn(&config, None);
+    assert_eq!(limits.max_tool_calls, 5_000);
+    assert_eq!(limits.max_identical_calls, 100);
 }
 
 #[test]

@@ -17,7 +17,19 @@ max_rounds: number,
  * Maximum cumulative tokens in one turn. `0` means unlimited; valid
  * values are `0..=100_000_000`.
  */
-max_tokens: number, max_tool_calls: number, max_identical_calls: number, keep_recent_messages: number, chunk_buffer: number, sse_heartbeat_secs: number, sse_idle_timeout_secs: number, 
+max_tokens: number, 
+/**
+ * Maximum tool calls in one turn. `0` means unlimited; valid values are
+ * `0..=5_000`. The config→runtime boundary translates `0` into the
+ * largest finite budget, mirroring `max_rounds`/`max_tokens`.
+ */
+max_tool_calls: number, 
+/**
+ * Identical-call threshold of the storm breaker. `0` disables the breaker;
+ * valid values are `0..=100`. The config→runtime boundary translates `0`
+ * into the largest finite budget so the counter never trips.
+ */
+max_identical_calls: number, keep_recent_messages: number, chunk_buffer: number, sse_heartbeat_secs: number, sse_idle_timeout_secs: number, 
 /**
  * Maximum silence, in seconds, between complete model SSE frames (and for
  * waiting on response headers). `0` falls back to the runtime default;

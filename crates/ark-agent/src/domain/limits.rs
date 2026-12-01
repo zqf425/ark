@@ -10,9 +10,13 @@ pub struct TurnLimits {
     pub max_rounds: u32,
     /// Maximum cumulative tokens (prompt + completion) in one turn.
     pub max_tokens: u64,
-    /// Maximum number of tool calls in one turn.
+    /// Maximum number of tool calls in one turn. `u32::MAX` is the boundary's
+    /// sentinel for "unlimited" (`tuning.max_tool_calls = 0`).
     pub max_tool_calls: u32,
     /// A call whose signature repeats at least this many times is suppressed.
+    /// `u32::MAX` is the boundary's sentinel for "unlimited" — with it the
+    /// refusal can never fire, which is how `tuning.max_identical_calls = 0`
+    /// disables the storm breaker.
     pub max_identical_calls: u32,
     /// Maximum folds per turn that *fail* to bring the prefix back under
     /// `context_limit_tokens`. Every fold that succeeds is unbounded: a single

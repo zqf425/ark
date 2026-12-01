@@ -41,8 +41,8 @@ const GROUPS: readonly TuningGroup[] = [
   {
     titleKey: 'settings.tuning.group.tools',
     fields: [
-      { key: 'max_tool_calls', labelKey: 'settings.tuning.field.maxToolCalls.label', hintKey: 'settings.tuning.field.maxToolCalls.hint', min: 1, max: 5_000 },
-      { key: 'max_identical_calls', labelKey: 'settings.tuning.field.maxIdenticalCalls.label', hintKey: 'settings.tuning.field.maxIdenticalCalls.hint', min: 1, max: 100 },
+      { key: 'max_tool_calls', labelKey: 'settings.tuning.field.maxToolCalls.label', hintKey: 'settings.tuning.field.maxToolCalls.hint', min: 0, max: 5_000 },
+      { key: 'max_identical_calls', labelKey: 'settings.tuning.field.maxIdenticalCalls.label', hintKey: 'settings.tuning.field.maxIdenticalCalls.hint', min: 0, max: 100 },
       { key: 'tool_storm_window_size', labelKey: 'settings.tuning.field.toolStormWindowSize.label', hintKey: 'settings.tuning.field.toolStormWindowSize.hint', min: 0, max: 128 },
       { key: 'max_parallel_tool_calls', labelKey: 'settings.tuning.field.maxParallelToolCalls.label', hintKey: 'settings.tuning.field.maxParallelToolCalls.hint', min: 0, max: 32 }
     ]

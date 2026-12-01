@@ -133,8 +133,14 @@ pub struct TuningSettings {
     /// values are `0..=100_000_000`.
     #[ts(as = "f64")]
     pub max_tokens: u64,
+    /// Maximum tool calls in one turn. `0` means unlimited; valid values are
+    /// `0..=5_000`. The config→runtime boundary translates `0` into the
+    /// largest finite budget, mirroring `max_rounds`/`max_tokens`.
     #[ts(as = "f64")]
     pub max_tool_calls: u32,
+    /// Identical-call threshold of the storm breaker. `0` disables the breaker;
+    /// valid values are `0..=100`. The config→runtime boundary translates `0`
+    /// into the largest finite budget so the counter never trips.
     #[ts(as = "f64")]
     pub max_identical_calls: u32,
     #[ts(as = "f64")]
