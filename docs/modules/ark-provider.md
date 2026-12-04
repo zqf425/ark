@@ -64,7 +64,8 @@ unknown 元数据。线程覆盖模型时经 `resolve_for_model` / `resolve_visi
 其余失败（具名 provider 不存在/无 key/模型不在清单）都是带诊断的 validation 错误。
 
 `headers`、`temperature`、`max_tokens` 不是仅供展示的字段：有效条目必须将它们映射到每个实际模型请求。
-目录已知的上下文窗口在回合内按 80% 比例推导压缩阈值，先预留模型输出空间；算术唯一实现为
+保存条目时，若默认模型或清单模型已声明上下文窗口，则拒绝 `max_tokens >= context_window_tokens`，
+避免输出预留吃掉全部输入空间；未知窗口仍允许保存，由运行时使用显式兜底。目录已知的上下文窗口在回合内按 80% 比例推导压缩阈值，先预留模型输出空间；算术唯一实现为
 `ark_common::compaction_threshold`（`ark_llm::COMPACTION_TRIGGER_RATIO` 仅保留为公开比例常量）。
 未声明窗口的条目按默认窗口 `ark_llm::DEFAULT_CONTEXT_WINDOW_TOKENS`（256K，与设置页模型清单的
 兜底一致）推导，压缩不被禁用。该阈值同时随 `GET /v1/runtime/providers` 的

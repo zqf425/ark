@@ -7,6 +7,7 @@
 use super::*;
 
 use crate::exec::ApprovalReply;
+use ark_common::Usage;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Sandbox double: `bash` always needs a human, everything else is read-only.

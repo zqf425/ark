@@ -27,6 +27,15 @@ pub fn step(state: TurnState, input: &TurnInput) -> Action {
         (TurnState::AwaitingModel, InputKind::ModelFailed { message }) => {
             finish(TurnOutcome::model_failed(message.clone()))
         }
+        (TurnState::AwaitingModel, InputKind::ContextOverflow { message }) => {
+            if TurnBudget::new(input.limits).compaction_available(&input.progress) {
+                Action::Compact {
+                    keep_recent: input.limits.keep_recent_messages,
+                }
+            } else {
+                finish(TurnOutcome::model_failed(message.clone()))
+            }
+        }
         (TurnState::DispatchingTools, InputKind::ToolsSettled { .. }) => after_tools(input),
         (TurnState::AwaitingApproval, InputKind::GateResolved { .. }) => gate_resolved(input),
         (TurnState::AwaitingUserInput, InputKind::UserInputResolved { .. }) => {
@@ -52,6 +61,7 @@ fn kind_name(kind: &InputKind) -> &'static str {
         InputKind::Start => "start",
         InputKind::ModelSettled { .. } => "model_settled",
         InputKind::ModelFailed { .. } => "model_failed",
+        InputKind::ContextOverflow { .. } => "context_overflow",
         InputKind::ToolsSettled { .. } => "tools_settled",
         InputKind::GateResolved { .. } => "gate_resolved",
         InputKind::UserInputResolved { .. } => "user_input_resolved",
@@ -651,6 +661,40 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn context_overflow_compacts_once_before_failing() {
+        let limits = TurnLimits {
+            max_compactions: 1,
+            ..TurnLimits::default()
+        };
+        let input = TurnInput::new(
+            limits,
+            Progress::default(),
+            InputKind::ContextOverflow {
+                message: "maximum context length exceeded".into(),
+            },
+        );
+        assert!(matches!(
+            step(TurnState::AwaitingModel, &input),
+            Action::Compact { .. }
+        ));
+
+        let spent = TurnInput::new(
+            limits,
+            Progress {
+                compactions: 1,
+                ..Progress::default()
+            },
+            InputKind::ContextOverflow {
+                message: "maximum context length exceeded".into(),
+            },
+        );
+        assert!(matches!(
+            step(TurnState::AwaitingModel, &spent),
+            Action::Finish { .. }
+        ));
     }
 
     #[test]

@@ -11,7 +11,7 @@ pub mod gate;
 pub mod journal;
 pub mod tool_runner;
 
-pub use events::TurnEvents;
+pub use events::{CompactionReport, TurnEvents};
 pub use gate::{
     AllowAllGates, ApprovalReply, ApprovalRequest, AutoDenyGates, DenyAllGates, GateBroker,
     GateFuture, UserInputRequest,

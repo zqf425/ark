@@ -98,6 +98,15 @@ pub(crate) fn governed_transport() -> reqwest::Client {
 /// the settings inventory applies), so compaction is never silently disabled
 /// and the prompt cannot grow unbounded.
 pub fn context_limit_tokens(provider: Option<&ProviderConfig>) -> u64 {
+    if let Some(provider) = provider {
+        if provider.context_window_tokens.is_none() {
+            tracing::warn!(
+                provider_id = %provider.provider_id,
+                model = %provider.model,
+                "provider did not declare a context window; using the 256K fallback"
+            );
+        }
+    }
     provider
         .and_then(ark_llm::ProviderConfig::compaction_threshold)
         .unwrap_or(

@@ -8,6 +8,18 @@ use ark_common::{AttachmentId, ItemId, ThreadId, TurnId, Usage};
 use ark_contract::{RuntimeEvent, ThreadItem, TurnAttachmentOutcome};
 use chrono::Utc;
 
+/// Diagnostics emitted when one compaction pass finishes.
+#[derive(Debug, Clone)]
+pub struct CompactionReport {
+    pub removed_items: u32,
+    pub checkpoint_chars: u32,
+    pub prompt_tokens_before: u64,
+    pub prompt_tokens_after: u64,
+    pub actual_prompt_tokens: Option<u64>,
+    pub token_scale: f64,
+    pub microcompacted_tool_outputs: u32,
+}
+
 /// Namespace of event constructors for one `(thread, turn)` pair.
 ///
 /// Carries the attachments the turn is allowed to reference so `turn_started`
@@ -329,14 +341,19 @@ impl TurnEvents {
         }
     }
 
-    pub fn compaction_completed(&self, removed_items: u32, checkpoint_chars: u32) -> RuntimeEvent {
+    pub fn compaction_completed(&self, report: CompactionReport) -> RuntimeEvent {
         RuntimeEvent::CompactionCompleted {
             seq: Self::UNASSIGNED,
             thread_id: self.thread_id,
             turn_id: self.turn_id,
             timestamp: Utc::now(),
-            removed_items,
-            checkpoint_chars,
+            removed_items: report.removed_items,
+            checkpoint_chars: report.checkpoint_chars,
+            prompt_tokens_before: report.prompt_tokens_before,
+            prompt_tokens_after: report.prompt_tokens_after,
+            actual_prompt_tokens: report.actual_prompt_tokens,
+            token_scale: report.token_scale,
+            microcompacted_tool_outputs: report.microcompacted_tool_outputs,
         }
     }
 
@@ -425,7 +442,17 @@ mod tests {
             EventKind::UserInputResolved
         );
         assert_eq!(
-            events.compaction_completed(2, 0).kind(),
+            events
+                .compaction_completed(CompactionReport {
+                    removed_items: 2,
+                    checkpoint_chars: 0,
+                    prompt_tokens_before: 100,
+                    prompt_tokens_after: 50,
+                    actual_prompt_tokens: Some(120),
+                    token_scale: 1.0,
+                    microcompacted_tool_outputs: 0,
+                })
+                .kind(),
             EventKind::CompactionCompleted
         );
     }

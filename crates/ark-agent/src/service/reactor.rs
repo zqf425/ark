@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use ark_common::{ArkError, AttachmentId, ItemId, Result, Usage};
+use ark_common::{ArkError, AttachmentId, ItemId, Result};
 use ark_contract::{item::ItemKind, ThreadItem, TurnAttachmentOutcome};
 use ark_ports::{
     CancelToken, ModelChunk, ModelClient, ModelImage, ModelMessage, ModelRequest, ModelResponse,
@@ -34,14 +34,20 @@ use crate::exec::events::TurnEvents;
 use crate::exec::gate::{ApprovalRequest, GateBroker, UserInputRequest};
 use crate::exec::journal::SessionWriter;
 use crate::exec::tool_runner::ToolRunner;
+use crate::exec::CompactionReport;
 use crate::policy::budget::{BudgetVerdict, TurnBudget};
 use crate::policy::parallel::ConcurrencyTable;
 use crate::service::machine::TurnMachine;
 use crate::service::step::step;
 
+mod accumulator;
 mod compaction;
 mod gate;
+mod stream_item;
 mod tool_batch;
+
+use accumulator::Accumulator;
+use stream_item::StreamItem;
 
 /// Tools that answer by asking a human, not by running.
 pub const USER_INPUT_TOOL: &str = "request_user_input";
@@ -169,6 +175,15 @@ pub struct Reactor {
     /// the turn's user items. Empty provider/model strings stay unlabeled
     /// rather than printing a misleading `:` separator.
     model_label: Option<String>,
+    /// Provider-calibrated multiplier for the shared token estimator.
+    token_scale: f64,
+    /// Estimate used for the most recent model request, retained so provider
+    /// usage can calibrate the next one and compaction can report both sides.
+    last_prompt_estimate: u64,
+    /// Latest positive provider prompt-token reading for this turn.
+    last_actual_prompt_tokens: Option<u64>,
+    /// A context-length rejection gets one forced compaction retry per turn.
+    context_overflow_retried: bool,
 }
 
 /// One correction staged for the in-flight model round. Images and delivery
@@ -179,6 +194,21 @@ struct StagedSteering {
     attachment_ids: Vec<AttachmentId>,
     images: Vec<ModelImage>,
     outcomes: Vec<TurnAttachmentOutcome>,
+}
+
+fn is_context_overflow_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "context length",
+        "context_length",
+        "maximum context",
+        "context window",
+        "too many tokens",
+        "prompt is too long",
+        "request too large",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
 }
 
 /// `provider:model` of the client this turn will call. The label is a
@@ -245,6 +275,10 @@ impl Reactor {
             turn_started_written: false,
             terminal_outcome: None,
             gate_seq: 0,
+            token_scale: 1.0,
+            last_prompt_estimate: 0,
+            last_actual_prompt_tokens: None,
+            context_overflow_retried: false,
         }
     }
 
@@ -421,7 +455,7 @@ impl Reactor {
         // just-persisted user message here, otherwise an oversized initial
         // prompt bypasses compaction until after it has already reached the
         // provider.
-        let estimate = TokenEstimator::new().estimate_request(&self.request());
+        let estimate = self.estimator().estimate_request(&self.request());
         self.machine.set_prompt_estimate(estimate);
         Ok(())
     }
@@ -471,9 +505,33 @@ impl Reactor {
         }
     }
 
+    fn estimator(&self) -> TokenEstimator {
+        TokenEstimator::new().with_scale(self.token_scale)
+    }
+
     fn refresh_prompt_estimate(&mut self) {
-        let estimate = TokenEstimator::new().estimate_request(&self.request());
+        let estimate = self.estimator().estimate_request(&self.request());
         self.machine.set_prompt_estimate(estimate);
+    }
+
+    /// Fold one provider prompt-token reading into the turn-local calibration.
+    /// Tiny requests are ignored so mock providers and one-token probes cannot
+    /// dominate the multiplier.
+    fn calibrate_token_estimate(&mut self, actual_prompt_tokens: u64) {
+        if actual_prompt_tokens == 0 {
+            return;
+        }
+        self.last_actual_prompt_tokens = Some(actual_prompt_tokens);
+        let estimated = self.last_prompt_estimate;
+        if estimated < 1_024 {
+            return;
+        }
+        let ratio = actual_prompt_tokens as f64 / estimated as f64;
+        if !ratio.is_finite() {
+            return;
+        }
+        let calibrated = self.token_scale * (0.75 + 0.25 * ratio);
+        self.token_scale = self.estimator().with_scale(calibrated).scale();
     }
 
     fn input_of(&self, kind: InputKind) -> TurnInput {
@@ -504,7 +562,16 @@ impl Reactor {
             }
             Round::Failed(message) => {
                 self.commit_steering().await?;
-                Ok(self.input_of(InputKind::ModelFailed { message }))
+                if !self.context_overflow_retried
+                    && is_context_overflow_error(&message)
+                    && TurnBudget::new(self.machine.limits())
+                        .compaction_available(&self.machine.progress())
+                {
+                    self.context_overflow_retried = true;
+                    Ok(self.input_of(InputKind::ContextOverflow { message }))
+                } else {
+                    Ok(self.input_of(InputKind::ModelFailed { message }))
+                }
             }
             Round::Aborted => {
                 self.restore_steering();
@@ -625,7 +692,9 @@ impl Reactor {
         let (sender, mut receiver) = mpsc::channel(self.chunk_buffer.max(1));
         // Clone the Arc so the stream borrows a local, not `self`.
         let model = Arc::clone(&self.model);
-        let stream = model.stream(self.request(), sender);
+        let request = self.request();
+        self.last_prompt_estimate = self.estimator().estimate_request(&request);
+        let stream = model.stream(request, sender);
         tokio::pin!(stream);
         let started = tokio::time::Instant::now();
         let mut acc = Accumulator::default();
@@ -775,6 +844,7 @@ impl Reactor {
     ) -> Result<TurnInput> {
         let mut usage = response.usage.clone();
         usage.duration_ms = duration_ms;
+        self.calibrate_token_estimate(usage.prompt_tokens);
         let mut calls = Vec::new();
         let mut user_inputs = Vec::new();
         for (call_id, tool, arguments) in response.tool_calls.clone() {
@@ -878,23 +948,6 @@ impl Reactor {
     }
 }
 
-/// A streamed render item kept until its model round reaches a terminal edge.
-struct StreamItem {
-    item_id: ItemId,
-    kind: ItemKind,
-    text: String,
-}
-
-impl From<ThreadItem> for StreamItem {
-    fn from(item: ThreadItem) -> Self {
-        Self {
-            item_id: item.item_id,
-            kind: item.kind,
-            text: item.text.unwrap_or_default(),
-        }
-    }
-}
-
 /// Render a call for the approval prompt.
 fn summarize(call: &ToolCallRequest) -> String {
     let arguments = call.arguments.to_string();
@@ -930,35 +983,6 @@ pub(crate) fn execution_of(
             execution
         }
         Err(err) => ToolExecution::failed(call, err.to_string(), duration_ms),
-    }
-}
-
-/// Streamed state folded into a final response.
-#[derive(Debug, Default)]
-struct Accumulator {
-    text: String,
-    calls: Vec<ToolCallRequest>,
-    usage: Option<Usage>,
-}
-
-impl Accumulator {
-    fn finish(self, mut response: ModelResponse) -> ModelResponse {
-        if response.text.is_empty() {
-            response.text = self.text;
-        }
-        if response.tool_calls.is_empty() {
-            response.tool_calls = self
-                .calls
-                .into_iter()
-                .map(|call| (call.call_id, call.tool, call.arguments))
-                .collect();
-        }
-        if let Some(usage) = self.usage {
-            if response.usage.total_tokens == 0 {
-                response.usage = usage;
-            }
-        }
-        response
     }
 }
 

@@ -82,6 +82,9 @@ pub enum InputKind {
     },
     /// The model stream failed. Retries happen inside the adapter (§7.2).
     ModelFailed { message: String },
+    /// The provider rejected the request as too large. The reactor allows one
+    /// forced compaction retry before this becomes a normal model failure.
+    ContextOverflow { message: String },
     /// Tools finished (real executions plus refused calls).
     ToolsSettled { executions: Vec<ToolExecution> },
     /// One gate was resolved. The rest of the gate chain travels with it so the

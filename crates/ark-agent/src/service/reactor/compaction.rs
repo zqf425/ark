@@ -2,7 +2,7 @@
 //! note while keeping the system prefix and the recent tail verbatim.
 
 use super::*;
-use crate::context::checkpoint::retained_tail_fingerprint;
+use crate::context::checkpoint::{is_failure_line, retained_tail_fingerprint};
 
 /// Prefix of the in-memory plan restate row pushed by `compact_history`.
 /// Marker identity for the retain that deduplicates restates across repeated
@@ -21,32 +21,49 @@ impl Reactor {
     /// the next turn (`arkd::wiring::history::conversation_history`).
     pub(super) async fn compact(&mut self, keep_recent: usize) -> Result<TurnInput> {
         self.writer.append(self.events.compaction_started()).await?;
-        let (removed, checkpoint) = self.compact_history(keep_recent);
+        let estimator = self.estimator();
+        let prompt_tokens_before = estimator.estimate_request(&self.request());
+        let microcompacted_tool_outputs = self.microcompact_tool_outputs();
+        let after_micro = estimator.estimate_request(&self.request());
+        let (removed, checkpoint) = if microcompacted_tool_outputs > 0
+            && after_micro < self.machine.limits().context_limit_tokens
+        {
+            (0, None)
+        } else {
+            self.compact_history(keep_recent)
+        };
         // Measure the *shortened* history so the budget can decide whether one
         // more compaction is needed. Only a fold that left the prefix above the
         // threshold spends the retry budget: that is the case that can loop
         // (nothing foldable is left, or the kept tail alone overflows), while a
         // fold that brought the prefix back under the limit is the threshold
         // working as designed and may repeat as the turn grows.
-        let estimator = TokenEstimator::new();
+        let estimator = self.estimator();
         let estimate = estimator.estimate_request(&self.request());
         self.machine.set_prompt_estimate(estimate);
         if estimate >= self.machine.limits().context_limit_tokens {
             self.machine.note_compaction(removed);
         }
-        if removed == 0 {
-            return Ok(self.input_of(InputKind::CompactionSettled { removed_items: 0 }));
-        }
         let checkpoint_chars = checkpoint
             .as_ref()
             .map_or(0, |text| text.chars().count() as u32);
-        let item = ThreadItem::new(self.events.turn_id, ItemKind::Notice)
-            .with_text(checkpoint.expect("removed context has a checkpoint"))
-            .with_marker(ark_contract::item::ItemMarker::ContextCheckpoint)
-            .completed();
-        self.writer.append(self.events.item_created(item)).await?;
+        if removed > 0 {
+            let item = ThreadItem::new(self.events.turn_id, ItemKind::Notice)
+                .with_text(checkpoint.expect("removed context has a checkpoint"))
+                .with_marker(ark_contract::item::ItemMarker::ContextCheckpoint)
+                .completed();
+            self.writer.append(self.events.item_created(item)).await?;
+        }
         self.writer
-            .append(self.events.compaction_completed(removed, checkpoint_chars))
+            .append(self.events.compaction_completed(CompactionReport {
+                removed_items: removed,
+                checkpoint_chars,
+                prompt_tokens_before,
+                prompt_tokens_after: estimate,
+                actual_prompt_tokens: self.last_actual_prompt_tokens,
+                token_scale: estimator.scale(),
+                microcompacted_tool_outputs,
+            }))
             .await?;
         Ok(self.input_of(InputKind::CompactionSettled {
             removed_items: removed,
@@ -63,7 +80,7 @@ impl Reactor {
         }
         let checkpoint = crate::context::ContextCheckpoint::from_compaction_history(&self.history);
         let plan = checkpoint.plan_restate();
-        let estimator = TokenEstimator::new();
+        let estimator = self.estimator();
         let mut fixed_tokens = estimator.estimate_request(&self.fixed_request(&parts.protected));
         if let Some(plan) = &plan {
             fixed_tokens += estimator.estimate_message(&ModelMessage::system(plan.clone()));
@@ -79,7 +96,8 @@ impl Reactor {
             0,
         ));
         let checkpoint_budget = target.saturating_sub(fixed_tokens + note_reserve + 4);
-        let checkpoint_text = checkpoint.render_with_token_limit(checkpoint_budget);
+        let checkpoint_text =
+            checkpoint.render_with_token_limit_and_estimator(checkpoint_budget, &estimator);
         let checkpoint_cost = estimator.estimate_message(&ModelMessage::system(format!(
             "{checkpoint_text}\n{}",
             checkpoint_bookkeeping(parts.foldable.len(), parts.foldable.len(), 0)
@@ -115,6 +133,44 @@ impl Reactor {
         request.messages = protected.to_vec();
         request.messages.extend(staged);
         request
+    }
+
+    /// Shorten stale successful tool results before paying for a full
+    /// checkpoint. Recent results and every failure stay verbatim; the
+    /// authoritative journal keeps the complete output for later retrieval.
+    fn microcompact_tool_outputs(&mut self) -> u32 {
+        const KEEP_RECENT_TOOL_RESULTS: usize = 3;
+        const MAX_TOOL_RESULT_CHARS: usize = 512;
+        const MARKER: &str = "[tool output microcompacted; original remains in thread events]";
+
+        let tool_indices: Vec<usize> = self
+            .history
+            .iter()
+            .enumerate()
+            .filter_map(|(index, message)| (message.role == ModelRole::Tool).then_some(index))
+            .collect();
+        let stale = tool_indices.len().saturating_sub(KEEP_RECENT_TOOL_RESULTS);
+        let mut changed = 0;
+        for index in tool_indices.into_iter().take(stale) {
+            let message = &mut self.history[index];
+            if message.content.chars().count() <= MAX_TOOL_RESULT_CHARS
+                || message.content.lines().any(is_failure_line)
+                || message.content.contains(MARKER)
+            {
+                continue;
+            }
+            let chars: Vec<char> = message.content.chars().collect();
+            let head: String = chars.iter().take(MAX_TOOL_RESULT_CHARS / 2).collect();
+            let tail: String = chars
+                .iter()
+                .rev()
+                .take(MAX_TOOL_RESULT_CHARS / 2)
+                .rev()
+                .collect();
+            message.content = format!("{head}\n[... truncated ...]\n{tail}\n{MARKER}");
+            changed += 1;
+        }
+        changed
     }
 }
 
