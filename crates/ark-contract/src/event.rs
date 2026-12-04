@@ -666,7 +666,31 @@ pub enum RuntimeEvent {
         #[serde(default)]
         #[ts(as = "f64")]
         checkpoint_chars: u32,
+        /// Calibrated request estimate immediately before this compaction.
+        #[serde(default)]
+        #[ts(as = "f64")]
+        prompt_tokens_before: u64,
+        /// Calibrated request estimate immediately after this compaction.
+        #[serde(default)]
+        #[ts(as = "f64")]
+        prompt_tokens_after: u64,
+        /// Latest positive provider reading observed by the turn, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(as = "Option<f64>")]
+        actual_prompt_tokens: Option<u64>,
+        /// Multiplier applied by the turn-local token estimator.
+        #[serde(default = "default_token_scale")]
+        #[ts(as = "f64")]
+        token_scale: f64,
+        /// Successful tool results shortened before the full checkpoint pass.
+        #[serde(default)]
+        #[ts(as = "f64")]
+        microcompacted_tool_outputs: u32,
     },
+}
+
+fn default_token_scale() -> f64 {
+    1.0
 }
 
 mod accessors;
@@ -771,6 +795,11 @@ mod tests {
             timestamp,
             removed_items: 3,
             checkpoint_chars: 42,
+            prompt_tokens_before: 0,
+            prompt_tokens_after: 0,
+            actual_prompt_tokens: None,
+            token_scale: 1.0,
+            microcompacted_tool_outputs: 0,
         })
         .expect("compaction event serializes");
         old_event
@@ -789,6 +818,7 @@ mod tests {
                 timestamp: parsed_timestamp,
                 removed_items: 3,
                 checkpoint_chars: 0,
+                ..
             } if parsed_thread_id == thread_id && parsed_turn_id == turn_id && parsed_timestamp == timestamp
         ));
     }

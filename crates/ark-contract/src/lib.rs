@@ -34,7 +34,7 @@ pub use base::{
     CreateMemoryRequest, HookAuditView, McpServerEntry, McpServerListResponse,
     McpServerTestResponse, McpServerView, McpTransportKind, MemoryDiagnosticsResponse, MemoryEntry,
     MemoryListResponse, PluginDiagnosticView, PluginEnableRequest, PluginEntry, PluginHostReport,
-    PluginInstallRequest, PluginProvisionView, ProviderEntry, ProviderListResponse,
+    PluginProvisionView, ProviderContextWindow, ProviderEntry, ProviderListResponse,
     ProviderModelCatalogConnection, ProviderModelCatalogRequest, ProviderModelCatalogResponse,
     ProviderModelInventoryItem, ProviderModelSummary, ProviderTestRequest, ProviderTestResponse,
     ProviderView, SkillActivation, SkillDiagnostics, SkillLoadWarning, SkillManifest, SkillSource,

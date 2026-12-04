@@ -57,6 +57,10 @@ gated 在 `Notice` kind 上）。取消原因词表与自治权词表不在本 c
 不再实现或镜像哈希算法。字段带 serde default 且空值省略，旧日志缺少时由存储投影按原 namespace
 回退生成，保持历史回放兼容。
 
+`CompactionCompleted` 在原有 `removed_items`/`checkpoint_chars` 之外记录 `prompt_tokens_before`、
+`prompt_tokens_after`、可选 `actual_prompt_tokens`、`token_scale` 与 `microcompacted_tool_outputs`。
+新字段均带 serde default，旧日志读为 0/1.0/None；它们用于诊断估算校准与渐进式压缩效果，不参与前端运行时决策。
+
 `ToolStormSuppressed` 除 `tool`/`count` 外还携带 `arguments`（serde default，旧行省略时读为 null）：
 被熔断抑制的调用必须留下"重复的是什么"的原始参数记录，且不要求审计方把抑制事件与配对的
 `ToolCallStarted` 做跨事件 join。`with_seq` 的逐变体重写集中在 `event/with_seq.rs`；每行拼写一个

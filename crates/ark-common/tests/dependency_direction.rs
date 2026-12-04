@@ -79,6 +79,10 @@ fn allowed_dependencies() -> BTreeMap<&'static str, &'static [&'static str]> {
                 "ark-im",
             ],
         ),
+        (
+            "ark-memory-plugin",
+            &["ark-common", "ark-ports", "ark-mcp", "ark-plugin"],
+        ),
         ("arkd", &["*"]),
         ("ark-desktop", &[]),
     ])

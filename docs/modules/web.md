@@ -419,7 +419,10 @@
   面板承载。上下文环弹层展示工具、系统提示、技能、消息、思考、检查点、其他的**结构占比**（渲染行数
   与字符数）；总量取最近一次权威 `usage` 事件中 `prompt_tokens > 0` 的读数，全零样本照常
   计入调用数与累计 token，但不覆盖最近一次有效上下文占用；环分母取所选模型真实 context window，
-  压缩 threshold 只作环内刻度。token 估算的唯一宿主仍是 `ark-agent::TokenEstimator`，前端不重算
+  压缩 threshold 只作环内刻度。分母经 `use-context-limit` 从
+  `GET /v1/runtime/providers/context-window` 按**生效模型**（线程/新任务页覆盖对，缺省即默认供应商 +
+  pin/存储模型）取数，缓存键是 `(provider_id, model)` 对；不再读 `GET /v1/runtime/providers` 的默认
+  条目级窗口，切换模型后分母立即跟随（该接口返回的 `context_window_tokens` 仅作设置页展示）。token 估算的唯一宿主仍是 `ark-agent::TokenEstimator`，前端不重算
   token。弹层内「压缩上下文」直接调用
   `POST /v1/threads/{id}/compact`。共享 `ModelProviderMenu` 提供「供应商 → 模型」二级菜单与搜索，
   会话输入框用 `variant="flyout"`：供应商列表常驻、hover/focus 浮出独立滚动的模型卡，避免长模型

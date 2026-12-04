@@ -144,8 +144,12 @@ per-thread supervisor；lag 时扫描线程并由持久 inbox 去重恢复。启
 回合的 compaction threshold 完全由模型上下文窗口推导，不再是可调配置：`wiring::limits_for_turn`
 按 `ark_llm::COMPACTION_TRIGGER_RATIO`（80%，与渲染层上下文环的警示水位一致）乘以窗口并预留条目
 `max_tokens`；未声明窗口的模型按默认窗口 `ark_llm::DEFAULT_CONTEXT_WINDOW_TOKENS`（256K，与设置页
-模型清单的兜底一致）推导，压缩不被禁用。已运行回合继续使用创建时快照；阈值始终存在，防止 prompt
-无界增长。
+模型清单的兜底一致）推导，压缩不被禁用；运行时在 provider 未声明窗口时记录告警，提示用户补配真实上限。
+已运行回合继续使用创建时快照；阈值始终存在，防止 prompt 无界增长。
+
+`ProviderAdapter` 转发端口方法 `context_window_for(id, model)` 到
+`ProviderStore` 的同名实现，供 `GET /v1/runtime/providers/context-window` 会话水位端点与 MCP 工具
+`provider_context_window` 使用；适配器保持机械转发，不复制窗口选取规则。
 
 会话标题不再经模型生成：首轮启动时由 `ark-server` 从首条消息开头截断命名（见 [ark-server](ark-server.md)），
 组合根不装配任何标题模型端口（`TitleModel` 已从 `BaseServices` 移除）。

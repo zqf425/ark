@@ -155,6 +155,24 @@ pub fn validate_context_window_tokens(value: Option<u64>) -> Result<Option<u64>>
     }
 }
 
+/// Reject an output reserve that leaves no usable input window. Unknown
+/// context windows remain allowed because standard `/models` endpoints often
+/// publish only ids; the runtime keeps its explicit fallback for those.
+fn validate_output_reserve(
+    context_window_tokens: Option<u64>,
+    max_tokens: Option<u32>,
+    model: &str,
+) -> Result<()> {
+    if let (Some(window), Some(output)) = (context_window_tokens, max_tokens) {
+        if u64::from(output) >= window {
+            return Err(ArkError::validation(format!(
+                "max_tokens must be smaller than the context window for model `{model}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Validate and canonicalize a whole entry.
 ///
 /// The returned entry has trimmed fields and a canonical `endpoint_format`
@@ -169,6 +187,7 @@ pub fn normalize_entry(entry: ProviderEntry) -> Result<ProviderEntry> {
     let temperature = validate_temperature(entry.temperature)?;
     let max_tokens = validate_max_tokens(entry.max_tokens)?;
     let context_window_tokens = validate_context_window_tokens(entry.context_window_tokens)?;
+    validate_output_reserve(context_window_tokens, max_tokens, &model)?;
     let label = entry
         .label
         .map(|text| text.trim().to_string())
@@ -179,7 +198,7 @@ pub fn normalize_entry(entry: ProviderEntry) -> Result<ProviderEntry> {
         .filter(|text| !text.is_empty());
     let models = match entry.models {
         None => None,
-        Some(list) => Some(normalize_models(&model, list)?),
+        Some(list) => Some(normalize_models(&model, list, max_tokens)?),
     };
     Ok(ProviderEntry {
         id,
@@ -206,6 +225,7 @@ pub fn normalize_entry(entry: ProviderEntry) -> Result<ProviderEntry> {
 fn normalize_models(
     model: &str,
     models: Vec<ProviderModelInventoryItem>,
+    max_tokens: Option<u32>,
 ) -> Result<Vec<ProviderModelInventoryItem>> {
     let mut out: Vec<ProviderModelInventoryItem> = Vec::new();
     for raw in models {
@@ -214,6 +234,7 @@ fn normalize_models(
             continue;
         }
         let context_window_tokens = validate_context_window_tokens(raw.context_window_tokens)?;
+        validate_output_reserve(context_window_tokens, max_tokens, id)?;
         out.push(ProviderModelInventoryItem {
             id: id.to_string(),
             context_window_tokens,
@@ -410,6 +431,14 @@ mod tests {
                 err.message
             );
         }
+    }
+
+    #[test]
+    fn output_reserve_must_leave_input_headroom() {
+        assert!(validate_output_reserve(Some(32_768), Some(32_768), "m").is_err());
+        assert!(validate_output_reserve(Some(32_768), Some(40_960), "m").is_err());
+        assert!(validate_output_reserve(Some(32_768), Some(8_192), "m").is_ok());
+        assert!(validate_output_reserve(None, Some(8_192), "m").is_ok());
     }
 
     #[test]

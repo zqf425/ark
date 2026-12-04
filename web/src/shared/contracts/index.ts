@@ -58,6 +58,7 @@ export type {
   MemoryDiagnosticsResponse,
   MemoryEntry,
   MemoryListResponse,
+  ProviderContextWindow,
   ProviderEntry,
   ProviderListResponse,
   ProviderModelCatalogConnection,

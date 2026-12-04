@@ -12,10 +12,11 @@ use ark_common::Result;
 use ark_contract::{
     CreateMemoryRequest, McpServerEntry, McpServerListResponse, McpServerTestResponse,
     MemoryDiagnosticsResponse, MemoryEntry, MemoryListResponse, PluginEnableRequest,
-    PluginHostReport, PluginProvisionView, ProviderEntry, ProviderListResponse,
-    ProviderModelCatalogRequest, ProviderModelCatalogResponse, ProviderTestRequest,
-    ProviderTestResponse, SkillDiagnostics, SkillTurnResolution, ThreadSkillsResponse,
-    UpdateMemoryRequest, WorkspaceDiff, WorkspaceFilePreview, WorkspaceStatus, WorkspaceView,
+    PluginHostReport, PluginProvisionView, ProviderContextWindow, ProviderEntry,
+    ProviderListResponse, ProviderModelCatalogRequest, ProviderModelCatalogResponse,
+    ProviderTestRequest, ProviderTestResponse, SkillDiagnostics, SkillTurnResolution,
+    ThreadSkillsResponse, UpdateMemoryRequest, WorkspaceDiff, WorkspaceFilePreview,
+    WorkspaceStatus, WorkspaceView,
 };
 use async_trait::async_trait;
 use std::path::{Path, PathBuf};
@@ -75,6 +76,19 @@ pub trait ProviderService: Send + Sync {
     /// Resolve the endpoint a turn should use. `None` when nothing usable is
     /// configured, so `arkd` can fall back deliberately instead of guessing.
     fn resolve_endpoint(&self, id: Option<&str>) -> Option<ModelEndpoint>;
+
+    /// Context limits of one *effective model* (design §7.2).
+    ///
+    /// Parameter: `id` selects the provider (`None` = the default); `model` is
+    /// the session's override (`None` = the pinned default model, else the
+    /// stored `model`). Returns the window and compaction threshold the turn's
+    /// compaction actually derives, or `None` when the provider does not
+    /// resolve to a usable config — the renderer then hides the meter.
+    fn context_window_for(
+        &self,
+        id: Option<&str>,
+        model: Option<&str>,
+    ) -> Option<ProviderContextWindow>;
 }
 
 /// Skill discovery and activation (design §7.14).

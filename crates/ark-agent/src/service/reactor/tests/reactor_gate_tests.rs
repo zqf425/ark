@@ -6,6 +6,7 @@
 use super::*;
 
 use crate::exec::{ApprovalReply, MapToolRunner};
+use ark_common::Usage;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// Gate double that tracks its live registrations, mirroring what an HTTP

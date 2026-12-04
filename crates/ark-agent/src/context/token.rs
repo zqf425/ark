@@ -29,13 +29,36 @@ const WIDE_CHARS_PER_TOKEN: u64 = 1;
 /// without fabricating a per-pixel model.
 const IMAGE_PART_TOKENS: u64 = 1_600;
 
-/// Stateless estimator. All call sites must come through here.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct TokenEstimator;
+/// The one request-token estimator. `scale` is calibrated from provider usage
+/// inside a turn; the default remains the historical heuristic for replay,
+/// manual compaction and tests.
+#[derive(Debug, Clone, Copy)]
+pub struct TokenEstimator {
+    scale: f64,
+}
+
+impl Default for TokenEstimator {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl TokenEstimator {
     pub fn new() -> Self {
-        Self
+        Self { scale: 1.0 }
+    }
+
+    /// Apply a provider-calibrated multiplier. Non-finite values are ignored so
+    /// a malformed usage sample cannot disable the context gate.
+    pub fn with_scale(mut self, scale: f64) -> Self {
+        if scale.is_finite() {
+            self.scale = scale.clamp(0.25, 4.0);
+        }
+        self
+    }
+
+    pub fn scale(&self) -> f64 {
+        self.scale
     }
 
     /// Estimate tokens for one string.
@@ -51,7 +74,14 @@ impl TokenEstimator {
         }
         let ascii_tokens = ascii.div_ceil(ASCII_CHARS_PER_TOKEN);
         let wide_tokens = wide.div_ceil(WIDE_CHARS_PER_TOKEN);
-        ascii_tokens + wide_tokens
+        self.scale_tokens(ascii_tokens + wide_tokens)
+    }
+
+    fn scale_tokens(&self, tokens: u64) -> u64 {
+        if tokens == 0 {
+            return 0;
+        }
+        ((tokens as f64) * self.scale).ceil().max(1.0) as u64
     }
 
     /// Estimate tokens for one message, including framing.
@@ -132,6 +162,14 @@ mod tests {
 
     fn user(text: &str) -> ModelMessage {
         ModelMessage::user(text)
+    }
+
+    #[test]
+    fn calibrated_scale_changes_text_estimates_but_not_empty_text() {
+        let estimator = TokenEstimator::new().with_scale(1.5);
+        assert_eq!(estimator.estimate_text(""), 0);
+        assert_eq!(estimator.estimate_text("abcd"), 2);
+        assert_eq!(TokenEstimator::new().with_scale(f64::NAN).scale(), 1.0);
     }
 
     #[test]

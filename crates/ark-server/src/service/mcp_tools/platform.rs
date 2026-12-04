@@ -27,6 +27,17 @@ fn providers(tools: &mut Vec<McpToolDoc>) {
             &[],
         ),
         tool(
+            "provider_context_window",
+            "Context window and compaction threshold of one effective model (the session meter's numbers). Omit both query keys for the default provider and its pinned/stored model.",
+            "GET",
+            "/v1/runtime/providers/context-window",
+            json!({
+                "provider_id": { "type": "string", "description": "Optional query parameter: provider id; omit for the default." },
+                "model": { "type": "string", "description": "Optional query parameter: model override; omit for the pinned or stored model." }
+            }),
+            &[],
+        ),
+        tool(
             "provider_upsert",
             "Insert or update a provider (empty api key/header keeps the stored secret); make_default=true also selects it as default.",
             "POST",

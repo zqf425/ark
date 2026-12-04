@@ -578,6 +578,11 @@ export function applyEvent(state: ItemsSnapshot, event: RuntimeEvent): ItemsSnap
       const notice: CompactionNotice = {
         removedItems: event.removed_items,
         checkpointChars: event.checkpoint_chars,
+        promptTokensBefore: event.prompt_tokens_before ?? 0,
+        promptTokensAfter: event.prompt_tokens_after ?? 0,
+        actualPromptTokens: event.actual_prompt_tokens ?? null,
+        tokenScale: event.token_scale ?? 1,
+        microcompactedToolOutputs: event.microcompacted_tool_outputs ?? 0,
         seq: event.seq
       }
       draft.lastCompaction = notice

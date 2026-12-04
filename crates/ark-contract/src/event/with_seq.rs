@@ -209,6 +209,11 @@ impl RuntimeEvent {
                 timestamp,
                 removed_items,
                 checkpoint_chars,
+                prompt_tokens_before,
+                prompt_tokens_after,
+                actual_prompt_tokens,
+                token_scale,
+                microcompacted_tool_outputs,
             },
             // ---- progress and telemetry ----
             Usage {

@@ -85,6 +85,7 @@ ark-skills     → ark-common, ark-contract, ark-ports
 ark-workspace  → ark-common, ark-contract
 ark-obs        → ark-common, ark-contract
 ark-server     → ark-common, ark-contract, ark-ports, ark-agent, ark-store, ark-config, ark-obs, ark-schedule, ark-im
+ark-memory-plugin → ark-common, ark-ports, ark-plugin, ark-mcp
 ark-schedule   → ark-common, ark-contract, ark-ports
 ark-im         → ark-common, ark-contract, ark-ports
 ark-studio     → ark-common, ark-contract, ark-ports

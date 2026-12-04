@@ -37,7 +37,7 @@ use crate::{
     LlmRoundsResponse, McpServerEntry, McpServerListResponse, McpServerTestResponse, McpServerView,
     McpTransportKind, MemoryDiagnosticsResponse, MemoryEntry, MemoryListResponse, PanelEntry,
     PendingApprovalView, PendingUserInputView, PlanView, PluginDiagnosticView, PluginEnableRequest,
-    PluginEntry, PluginHostReport, PluginInstallRequest, PluginProvisionView, ProviderEntry,
+    PluginEntry, PluginHostReport, PluginProvisionView, ProviderContextWindow, ProviderEntry,
     ProviderListResponse, ProviderModelCatalogConnection, ProviderModelCatalogRequest,
     ProviderModelCatalogResponse, ProviderModelInventoryItem, ProviderModelSummary,
     ProviderTestRequest, ProviderTestResponse, ProviderView, ResolveApprovalRequest,
@@ -187,6 +187,7 @@ fn export_roots(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     ProviderEntry::export_all_to(dir)?;
     ProviderView::export_all_to(dir)?;
     ProviderListResponse::export_all_to(dir)?;
+    ProviderContextWindow::export_all_to(dir)?;
     ProviderModelCatalogConnection::export_all_to(dir)?;
     ProviderModelCatalogRequest::export_all_to(dir)?;
     ProviderModelInventoryItem::export_all_to(dir)?;
@@ -214,7 +215,6 @@ fn export_roots(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     PluginProvisionView::export_all_to(dir)?;
     PluginEnableRequest::export_all_to(dir)?;
     PluginHostReport::export_all_to(dir)?;
-    PluginInstallRequest::export_all_to(dir)?;
 
     // ---- scheduled tasks ----
     ScheduleKind::export_all_to(dir)?;
@@ -386,6 +386,7 @@ const ROOT_NAMES: &[&str] = &[
     "ProviderEntry",
     "ProviderView",
     "ProviderListResponse",
+    "ProviderContextWindow",
     "ProviderModelCatalogConnection",
     "ProviderModelCatalogRequest",
     "ProviderModelInventoryItem",
@@ -406,7 +407,6 @@ const ROOT_NAMES: &[&str] = &[
     "PluginProvisionView",
     "PluginEnableRequest",
     "PluginHostReport",
-    "PluginInstallRequest",
     "SkillSummary",
     "SkillSource",
     "SkillLoadWarning",

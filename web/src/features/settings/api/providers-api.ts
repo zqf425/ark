@@ -5,6 +5,7 @@
  * the new `default_provider_id` / `active_provider_id`.
  */
 import type {
+  ProviderContextWindow,
   ProviderEntry,
   ProviderListResponse,
   ProviderModelCatalogRequest,
@@ -18,6 +19,23 @@ import { del, get, post } from '../../../shared/api/client'
 /** `GET /v1/runtime/providers`. */
 export function listProviders(signal?: AbortSignal): Promise<ProviderListResponse> {
   return get<ProviderListResponse>('/v1/runtime/providers', signal ? { signal } : {})
+}
+
+/**
+ * `GET /v1/runtime/providers/context-window` — the context meter's numbers for
+ * one *effective model*. The query mirrors a turn's `resolve_for_model`:
+ * omit both keys for the default provider and its pinned/stored model, or pass
+ * the thread's override pair verbatim. `null` provider/model mean unset.
+ */
+export function getProviderContextWindow(
+  providerId: string | null,
+  model: string | null,
+  signal?: AbortSignal
+): Promise<ProviderContextWindow> {
+  return get<ProviderContextWindow>('/v1/runtime/providers/context-window', {
+    query: { provider_id: providerId, model },
+    ...(signal ? { signal } : {})
+  })
 }
 
 /** `GET /v1/runtime/providers/{id}` — full editable entry, including the stored key. */

@@ -105,6 +105,11 @@ export type RoundTiming = {
 export type CompactionNotice = {
   removedItems: number
   checkpointChars: number
+  promptTokensBefore: number
+  promptTokensAfter: number
+  actualPromptTokens: number | null
+  tokenScale: number
+  microcompactedToolOutputs: number
   seq: number
 }
 

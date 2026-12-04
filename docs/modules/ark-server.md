@@ -22,6 +22,10 @@
   `GET /v1/runtime/providers/{id}` 为设置编辑返回完整 `ProviderEntry`，包括已存 API key。两者都位于
   protected router，配置 bearer token 时必须认证；未配置 token 时依赖仅监听 loopback 的本地授权边界。
   该边界不隔离不可信本地进程，完整条目不得进入列表、诊断、日志或错误。
+- `GET /v1/runtime/providers/context-window`（handler `providers_context_window`）是会话上下文环的
+  取数端点：查询键 `provider_id`/`model` 均可省略（省略即默认供应商 + pin/存储模型），返回
+  `ProviderContextWindow`（生效模型 id + 窗口 + 压缩阈值）；provider 完全不可用时 404，渲染层据此
+  隐藏水位。MCP 目录以 `provider_context_window` 同步暴露。
 - SSE 订阅调用 `SessionStore::subscribe`，取得同一临界区内的 backlog、水位和 live receiver。
 - 首帧：`GET /v1/threads/{id}/events` 在 backlog 为空时立即发送一个 `heartbeat` 控制帧，`seq` 取该次订阅的
   watermark。它不新增 wire 类型，也不写入 store：既不能声称 writer 尚未发放的序号，也不能让重连的

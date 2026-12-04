@@ -79,6 +79,113 @@ fn compaction_budget_includes_tools_dynamic_context_and_staged_steering() {
 }
 
 #[test]
+fn provider_usage_calibrates_the_turn_token_estimator() {
+    let mut reactor = reactor(Arc::new(MemoryWriter::new()));
+    reactor.last_prompt_estimate = 2_000;
+
+    reactor.calibrate_token_estimate(3_000);
+
+    assert_eq!(reactor.last_actual_prompt_tokens, Some(3_000));
+    assert!((reactor.token_scale - 1.125).abs() < f64::EPSILON);
+}
+
+#[tokio::test]
+async fn microcompaction_shortens_stale_successful_tool_outputs_only() {
+    let writer = Arc::new(MemoryWriter::new());
+    let mut reactor = reactor(writer);
+    reactor.machine = TurnMachine::new(crate::domain::TurnLimits {
+        context_limit_tokens: 2_000,
+        ..crate::domain::TurnLimits::tiny()
+    });
+    let call = |id: &str| {
+        ModelMessage::assistant_with_tool_calls(
+            "",
+            vec![ToolCallRef {
+                call_id: id.into(),
+                name: "bash".into(),
+                arguments: serde_json::json!({ "command": "run" }),
+            }],
+        )
+    };
+    reactor.history = vec![
+        call("c1"),
+        tool_message("c1", "bash", &"old-success ".repeat(2_000)),
+        call("c2"),
+        tool_message("c2", "bash", &"recent-success ".repeat(2_000)),
+        call("c3"),
+        tool_message("c3", "bash", &"newest-success ".repeat(2_000)),
+        call("c4"),
+        tool_message("c4", "bash", &"newest-failure ".repeat(2_000)),
+    ];
+
+    reactor.compact(1).await.unwrap();
+
+    assert!(reactor.history[1].content.contains("microcompacted"));
+    assert!(!reactor.history[3].content.contains("microcompacted"));
+    assert!(!reactor.history[5].content.contains("microcompacted"));
+    assert!(!reactor.history[7].content.contains("microcompacted"));
+    assert!(HistoryHygiene::new().is_legal(&reactor.history));
+}
+
+#[tokio::test]
+async fn microcompaction_that_recovers_headroom_skips_full_checkpoint() {
+    let writer = Arc::new(MemoryWriter::new());
+    let mut reactor = reactor(writer.clone());
+    reactor.machine = TurnMachine::new(crate::domain::TurnLimits {
+        context_limit_tokens: 20_000,
+        ..crate::domain::TurnLimits::tiny()
+    });
+    for index in 0..4 {
+        reactor
+            .history
+            .push(ModelMessage::assistant_with_tool_calls(
+                "",
+                vec![ToolCallRef {
+                    call_id: format!("c{index}"),
+                    name: "bash".into(),
+                    arguments: serde_json::json!({ "command": "run" }),
+                }],
+            ));
+        reactor.history.push(tool_message(
+            &format!("c{index}"),
+            "bash",
+            &"payload ".repeat(3_000),
+        ));
+    }
+    assert!(TokenEstimator::new().estimate_request(&reactor.request()) > 20_000);
+
+    reactor.compact(1).await.unwrap();
+
+    assert!(!reactor
+        .history
+        .iter()
+        .any(|message| message.content.starts_with("[context checkpoint")));
+    assert!(reactor.history[1].content.contains("microcompacted"));
+    let completed = writer
+        .recorded()
+        .into_iter()
+        .find_map(|event| match event {
+            ark_contract::RuntimeEvent::CompactionCompleted {
+                removed_items,
+                microcompacted_tool_outputs,
+                prompt_tokens_after,
+                ..
+            } => Some((
+                removed_items,
+                microcompacted_tool_outputs,
+                prompt_tokens_after,
+            )),
+            _ => None,
+        })
+        .expect("compaction completion");
+    assert_eq!(
+        completed,
+        (0, 1, reactor.machine().progress().prompt_estimate)
+    );
+    assert!(completed.2 < 20_000);
+}
+
+#[test]
 fn checkpoint_chain_counts_only_new_failure_occurrences() {
     let mut reactor = reactor(Arc::new(MemoryWriter::new()));
     reactor.history = vec![

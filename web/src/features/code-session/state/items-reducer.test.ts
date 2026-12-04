@@ -385,10 +385,24 @@ describe('items reducer usage and compaction', () => {
       turn_id: TURN_ID,
       timestamp: '2026-11-02T00:00:00Z',
       removed_items: 12,
-      checkpoint_chars: 4800
+      checkpoint_chars: 4800,
+      prompt_tokens_before: 180000,
+      prompt_tokens_after: 42000,
+      actual_prompt_tokens: 175000,
+      token_scale: 1.08,
+      microcompacted_tool_outputs: 4
     })
 
-    expect(state.lastCompaction).toEqual({ removedItems: 12, checkpointChars: 4800, seq: 5 })
+    expect(state.lastCompaction).toEqual({
+      removedItems: 12,
+      checkpointChars: 4800,
+      promptTokensBefore: 180000,
+      promptTokensAfter: 42000,
+      actualPromptTokens: 175000,
+      tokenScale: 1.08,
+      microcompactedToolOutputs: 4,
+      seq: 5
+    })
   })
 
   it('seedUsage 用服务端历史替换实时聚合，并按请求水位避免重复计数', () => {

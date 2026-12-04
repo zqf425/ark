@@ -104,6 +104,7 @@ export type { TuningSettings } from "./TuningSettings";
 export type { ProviderEntry } from "./ProviderEntry";
 export type { ProviderView } from "./ProviderView";
 export type { ProviderListResponse } from "./ProviderListResponse";
+export type { ProviderContextWindow } from "./ProviderContextWindow";
 export type { ProviderModelCatalogConnection } from "./ProviderModelCatalogConnection";
 export type { ProviderModelCatalogRequest } from "./ProviderModelCatalogRequest";
 export type { ProviderModelInventoryItem } from "./ProviderModelInventoryItem";

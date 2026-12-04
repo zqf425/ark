@@ -368,6 +368,28 @@ pub struct ProviderListResponse {
     pub context_window_tokens: Option<u64>,
 }
 
+/// `GET /v1/runtime/providers/context-window`.
+///
+/// The context limits of one *effective model*: the session meter divides by
+/// these numbers, so they must come from the same selection the turn's
+/// compaction uses (an override's inventory row, the pinned default model's
+/// row, else the entry-level window), never from a hand-merged default.
+/// `context_window_tokens` is the declared window or the shared 256K default;
+/// `compaction_threshold_tokens` is the 80% compaction point with the entry's
+/// output reserve applied.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
+pub struct ProviderContextWindow {
+    /// The model id the window belongs to (override, pinned or stored).
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub context_window_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub compaction_threshold_tokens: Option<u64>,
+}
+
 /// `POST /v1/runtime/model-providers/test`.
 ///
 /// Either reference a saved provider by id, or test an unsaved draft. Testing a

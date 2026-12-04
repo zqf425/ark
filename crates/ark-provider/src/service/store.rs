@@ -22,8 +22,10 @@ use ark_contract::{
     ProviderModelCatalogRequest, ProviderModelCatalogResponse, ProviderTestRequest,
     ProviderTestResponse,
 };
-use ark_llm::{ModelCatalogClient, ProviderConfig};
+use ark_llm::{ModelCatalogClient, ProviderConfig, DEFAULT_CONTEXT_WINDOW_TOKENS};
 use tracing::warn;
+
+use ark_contract::ProviderContextWindow;
 
 use crate::config::providers_path;
 use crate::domain::{
@@ -103,27 +105,45 @@ impl ProviderStore {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The redacted list view. Never contains a plaintext key.
+    /// Redacted list view of the *default* provider's limits. Never contains
+    /// a plaintext key.
     ///
     /// `compaction_threshold_tokens` reports the threshold the runtime derives
     /// for the effective provider: 80% of that provider's context window minus
     /// its reserved output. `context_window_tokens` reports the window the
-    /// threshold divides — the declared window or the 256K default
-    /// (`ark_llm::DEFAULT_CONTEXT_WINDOW_TOKENS`), the same fallback the
-    /// settings inventory applies. `None` only when no provider resolves at
-    /// all — the renderer then hides the context meter instead of guessing a
-    /// denominator.
+    /// threshold divides: the pinned default model's inventory window when a
+    /// pin is valid, else the entry-level declared window, else the 256K
+    /// default (`ark_llm::DEFAULT_CONTEXT_WINDOW_TOKENS`). The selection
+    /// mirrors [`Self::resolve`], so the meter and the first turn always divide
+    /// by the same number. `None` only when no provider resolves at all — the
+    /// renderer then hides the context meter instead of guessing a denominator.
     pub fn list(&self) -> ProviderListResponse {
         let document = self.lock();
         let providers = document.views();
         let default_provider_id = document.effective_default().map(str::to_string);
         let default_model = document.effective_default_model();
         // The process binds to the default entry through `resolve(None)`, so the
-        // active id is exactly the default that can actually serve a request.
+        // active id is exactly the default that can actually serve a request. A
+        // pinned default model replaces the stored model and reads its own
+        // inventory window, exactly like `resolve` — metadata belongs to the
+        // model id, never to the entry that happens to be default.
         let resolved = document
             .effective_default()
             .and_then(|id| document.get(id))
-            .and_then(config_from_entry);
+            .and_then(config_from_entry)
+            .map(|mut config| {
+                if let Some(model) = default_model.as_deref() {
+                    if let Some(window) = context_window_for_model(
+                        document
+                            .get(config.provider_id.as_str())
+                            .expect("entry checked above"),
+                        model,
+                    ) {
+                        config.context_window_tokens = Some(window);
+                    }
+                }
+                config
+            });
         let active_provider_id = resolved.as_ref().map(|config| config.provider_id.clone());
         let threshold = resolved
             .as_ref()
@@ -140,6 +160,47 @@ impl ProviderStore {
             compaction_threshold_tokens: threshold,
             context_window_tokens: window,
         }
+    }
+
+    /// Context limits of one *effective model* (the session meter's numbers).
+    ///
+    /// Session compaction follows `resolve_for_model` — an override reads its
+    /// own inventory row — so the renderer must ask with the same
+    /// `(provider, model)` pair instead of dividing by the default entry's
+    /// window. `None` only when the provider does not resolve to a usable
+    /// config at all; a model without any declared window reports the same 256K
+    /// default the runtime compacts against, never `None`.
+    pub fn context_window_for(
+        &self,
+        id: Option<&str>,
+        model: Option<&str>,
+    ) -> Option<ProviderContextWindow> {
+        let document = self.lock();
+        let (target, pinned) = resolve_from_document(&document, id)?;
+        let config = config_from_entry(target)?;
+        let effective = model
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .or(pinned)
+            .unwrap_or_else(|| config.model.clone());
+        // Same selection as `resolve_for_model`: the stored model reads the
+        // entry-level field (whose `effective_context_window` already includes
+        // the 256K default), any other model reads its inventory row and falls
+        // back to the shared default when that row declares none.
+        let window = if effective == config.model {
+            config.effective_context_window()
+        } else {
+            context_window_for_model(target, &effective).unwrap_or(DEFAULT_CONTEXT_WINDOW_TOKENS)
+        };
+        Some(ProviderContextWindow {
+            model: effective,
+            context_window_tokens: Some(window),
+            compaction_threshold_tokens: Some(ark_common::compaction_threshold(
+                window,
+                u64::from(config.max_tokens.unwrap_or(0)),
+            )),
+        })
     }
 
     /// Full entry for the settings edit form, including the stored api key.

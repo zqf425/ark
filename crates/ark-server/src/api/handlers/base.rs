@@ -13,7 +13,7 @@ use serde::Deserialize;
 
 use ark_contract::{
     FolderPickResponse, McpServerEntry, McpServerListResponse, McpServerTestResponse,
-    PluginEnableRequest, PluginHostReport, PluginInstallRequest, PluginProvisionView,
+    PluginEnableRequest, PluginHostReport, PluginProvisionView, ProviderContextWindow,
     ProviderEntry, ProviderListResponse, ProviderModelCatalogRequest, ProviderModelCatalogResponse,
     ProviderTestRequest, ProviderTestResponse, SkillDiagnostics, SwitchWorkspaceRequest,
     ThreadSkillsResponse, WorkspaceDiff, WorkspaceFilePreview, WorkspaceStatus,
@@ -45,6 +45,49 @@ pub async fn providers_list(
         .as_ref()
         .ok_or_else(|| missing("provider"))?;
     Ok(Json(service.list()))
+}
+
+/// Query parameters of `GET /v1/runtime/providers/context-window`.
+///
+/// Both are optional and blank-means-unset, so the renderer can pass the
+/// thread's runtime settings verbatim: no provider id resolves the default,
+/// no model resolves the pinned default model.
+#[derive(Debug, Default, Deserialize)]
+pub struct ProviderContextWindowQuery {
+    pub provider_id: Option<String>,
+    pub model: Option<String>,
+}
+
+/// `GET /v1/runtime/providers/context-window`.
+///
+/// The session context meter's denominator: the window and compaction
+/// threshold of one effective model, selected exactly like a turn's
+/// `resolve_for_model`. `None` is a structured `NotFound`, so the renderer
+/// hides the meter instead of dividing by a guessed denominator.
+pub async fn providers_context_window(
+    State(state): State<AppState>,
+    Query(query): Query<ProviderContextWindowQuery>,
+) -> Result<Json<ProviderContextWindow>, ApiError> {
+    let service = state
+        .base
+        .providers
+        .as_ref()
+        .ok_or_else(|| missing("provider"))?;
+    fn trim(value: &Option<String>) -> Option<&str> {
+        value
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    }
+    service
+        .context_window_for(trim(&query.provider_id), trim(&query.model))
+        .map(Json)
+        .ok_or_else(|| {
+            ApiError::new(
+                ark_common::ArkErrorCode::NotFound,
+                "no usable provider resolves for this model",
+            )
+        })
 }
 
 /// `GET /v1/runtime/providers/{id}` — the full editable entry, including the
@@ -515,78 +558,6 @@ pub async fn plugins_report(
         .as_ref()
         .ok_or_else(|| missing("plugin"))?;
     Ok(Json(service.report()))
-}
-
-/// `POST /v1/runtime/plugins/install` — copy a plugin directory into the
-/// plugin root and load it now (requirements/plugin-installation.md).
-pub async fn plugin_install(
-    State(state): State<AppState>,
-    Json(request): Json<PluginInstallRequest>,
-) -> Result<Json<PluginHostReport>, ApiError> {
-    let service = state
-        .base
-        .plugins
-        .as_ref()
-        .ok_or_else(|| missing("plugin"))?;
-    Ok(Json(
-        service.install(std::path::Path::new(&request.source_path))?,
-    ))
-}
-
-/// `DELETE /v1/runtime/plugins/{id}` — unregister and delete the directory.
-pub async fn plugin_uninstall(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<PluginHostReport>, ApiError> {
-    let service = state
-        .base
-        .plugins
-        .as_ref()
-        .ok_or_else(|| missing("plugin"))?;
-    Ok(Json(service.uninstall(&id)?))
-}
-
-/// `POST /v1/runtime/plugins/{id}/reload` — re-read the directory.
-pub async fn plugin_reload(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<PluginHostReport>, ApiError> {
-    let service = state
-        .base
-        .plugins
-        .as_ref()
-        .ok_or_else(|| missing("plugin"))?;
-    Ok(Json(service.reload(&id)?))
-}
-
-/// `POST /v1/runtime/plugins/{id}/activate` — clear the disabled marker.
-///
-/// Named `activate` rather than `enable` because `/enable` is taken by the
-/// provision flow, which installs an *external MCP server* for a plugin. This
-/// one only flips the plugin itself on or off.
-pub async fn plugin_activate(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<PluginHostReport>, ApiError> {
-    let service = state
-        .base
-        .plugins
-        .as_ref()
-        .ok_or_else(|| missing("plugin"))?;
-    Ok(Json(service.activate(&id)?))
-}
-
-/// `POST /v1/runtime/plugins/{id}/deactivate` — write the disabled marker.
-pub async fn plugin_deactivate(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<PluginHostReport>, ApiError> {
-    let service = state
-        .base
-        .plugins
-        .as_ref()
-        .ok_or_else(|| missing("plugin"))?;
-    Ok(Json(service.deactivate(&id)?))
 }
 
 /// `GET /v1/runtime/plugins/{id}/provision` — enable-flow state of one plugin.
