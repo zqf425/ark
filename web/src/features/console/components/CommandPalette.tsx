@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../../shared/i18n'
-import { Icon } from '../../../shared/ui'
+import { BrandMark, Icon } from '../../../shared/ui'
 import { useCodeSessionStore } from '../../code-session/state/store'
 import { useViewStore } from '../../workbench/state/view-slice'
 
@@ -170,7 +170,10 @@ export function CommandPalette(): JSX.Element | null {
           })}
 
           {total === 0 ? (
-            <div className="console-palette__empty">{t('console.palette.empty')}</div>
+            <div className="console-palette__empty">
+              <BrandMark size={28} variant="glyph" />
+              <span>{t('console.palette.empty')}</span>
+            </div>
           ) : null}
         </div>
 

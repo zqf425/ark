@@ -17,7 +17,7 @@ import { useRef, useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
 import { useI18n } from '../../../shared/i18n'
-import { Icon, useToast } from '../../../shared/ui'
+import { BrandMark, Icon, useToast } from '../../../shared/ui'
 import type { ThreadRuntimeSettings } from '../../../shared/contracts'
 import { createThread, updateThread } from '../../code-session/api/threads-api'
 import { startTurn } from '../../code-session/api/turns-api'
@@ -96,7 +96,7 @@ export function NewTaskPage(_props: { meta?: ConsoleMeta }): JSX.Element {
     <section className="console-new" aria-label={t('console.new.title')}>
       <div className="console-new__wrap">
         <div className="console-new__kicker">
-          <span className="console-mark console-mark--sm" aria-hidden="true">A</span>
+          <BrandMark size={18} />
           {t('console.new.kicker')}
         </div>
         <h2>{t('console.new.title')}</h2>

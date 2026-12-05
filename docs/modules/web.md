@@ -331,9 +331,14 @@
   选择；`commandOpen` 控制 ⌘K 命令面板。设置场景的返回不依赖记忆 ⌘K：顶栏右侧齿轮按钮按场景
   变义——工作台下是「设置」入口，settings 场景下变为「返回工作台」（`console.top.backToWorkbench`，
   undo 图标）；设置页自身 hero 行右缘还有常驻「返回工作台」按钮（`settings.backToWorkbench`，
-  所有 section 可见），两处都直接 `setView('code')`。顶栏左侧品牌区是单个绿底 “Ark”
-  词标（`.console-mark--word`），它同时是 home 控件：任意场景下点击都 `setView('code')`
-  回到会话列表工作台（复用 `console.top.backToWorkbench` 作为可访问名）。`new` 场景（新任务页）的输入区**就是会话
+  所有 section 可见），两处都直接 `setView('code')`。顶栏左侧品牌区是 `BrandMark`（22px 强调色方块 +
+  反白 A 字形）加右侧 13px 半粗 "Ark" 字标（`.console-brand`），它同时是 home 控件：任意场景下点击都
+  `setView('code')` 回到会话列表工作台（复用 `console.top.backToWorkbench` 作为可访问名）。
+  此前把三个字母塞进 22px 方块（`.console-mark--word`）导致字形拥挤，已随 `BrandMark` 移除。
+  `BrandMark` 由 `shared/ui` 独占：`variant="tile"` 用于顶栏与新任务页 kicker，`variant="glyph"`
+  （无底板线性版）用于命令面板空态与助手头像等小尺寸位置；它不带用户可见文案（svg 为 `aria-hidden`），
+  调用方自带可访问名。顶栏上沿有一条贯穿全宽的 2px 强调线（`box-shadow: inset 0 2px 0 var(--ark-accent)`，
+  不占布局高度），是全局唯一的品牌识别元素。`new` 场景（新任务页）的输入区**就是会话
   输入框本体**（`Composer`，`threadId = null` + `onPendingStart`）：工作空间 / 模型 / 权限 /
   推理强度 pill、附件与技能提及在会话存在前全部可用——pill 的选择写入页面的暂存覆盖
   （`stagedRuntime` / `onStagedChange`），附件仍走 `/v1/attachments` 上传，草稿存于 store 的
@@ -369,8 +374,8 @@
   `--ark-shadow-1` 与 `--ark-shadow-2` 是仍在使用的旧别名。ARK Console 语言是扁平、高对比的开发者控制台：
   无渐变玻璃、无氛围光晕、无浮动大圆角输入框；1px 硬边框定义层级，实心主行动按钮，用户消息是左对齐
   引用卡而非右对齐气泡。shell 专用的 `--console-*` 令牌与 diff 语法色 `--tk-*` 同样在 tokens/theme 两侧定义。顶栏的工作区与 Git 信息使用无边框紧凑
-  记录，运行态只保留状态点与文字；状态栏用间距分隔连接、工作区、变更、版本与命令入口，不再串联
-  点号。会话列按项目 ledger 分组：项目标题只显示名称、计数与 hover/focus 动作，完整路径留在 title；
+  记录，运行态只保留状态点与文字；状态栏分两组（连接/工作区/变更 一组，版本/命令入口 另一组，
+  组间用 1px 竖线分隔），不再串联点号。会话列按项目 ledger 分组：项目标题只显示名称、计数与 hover/focus 动作，完整路径留在 title；
   会话选中态复用执行时间线的左侧 2px 状态轨，不使用绿色标题、ring 或阴影；行内 seq 不进入视觉层，
   fork/归档保留紧凑标记，kebab 仅在 hover/focus/选中时显现（无 hover 设备常显）。设置页当前实现使用带图标的分组分类导航（基础/能力/自动化）与同样的左侧选中轨；内容区是 max 940px，
   hero 下方有只读运行时概览条；「通用」页按默认模型、工作区、外观与语言三张卡片顺序展示，随后保留运行时信息与日志级别卡片，

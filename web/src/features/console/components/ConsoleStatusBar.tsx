@@ -32,41 +32,45 @@ export function ConsoleStatusBar({ meta }: { meta: ConsoleMeta }): JSX.Element {
 
   return (
     <footer className="console-status">
-      <button
-        type="button"
-        className="console-status__button console-status__ok"
-        onClick={() => void refresh()}
-        title={refreshLabel}
-        aria-label={refreshLabel}
-      >
-        <span className={`console-dot ${dotClass}`} aria-hidden="true" />
-        {onlineLabelText}
-      </button>
+      <div className="console-status__group">
+        <button
+          type="button"
+          className="console-status__button console-status__ok"
+          onClick={() => void refresh()}
+          title={refreshLabel}
+          aria-label={refreshLabel}
+        >
+          <span className={`console-dot ${dotClass}`} aria-hidden="true" />
+          {onlineLabelText}
+        </button>
 
-      <span className="console-status__item console-status__item--ellipsis" title={meta.workspacePath ?? ''}>
-        <b>{meta.workspacePath ?? t('console.top.workspace')}</b>
-      </span>
+        <span className="console-status__item console-status__item--ellipsis" title={meta.workspacePath ?? ''}>
+          <b>{meta.workspacePath ?? t('console.top.workspace')}</b>
+        </span>
 
-      <span className="console-status__item">
-        {meta.changeCount > 0
-          ? t('console.status.changes', { count: meta.changeCount })
-          : t('console.status.changesClean')}
-      </span>
+        <span className="console-status__item">
+          {meta.changeCount > 0
+            ? t('console.status.changes', { count: meta.changeCount })
+            : t('console.status.changesClean')}
+        </span>
+      </div>
 
       <span className="console-status__grow" />
 
-      <span className="console-status__item console-status__version">{version ?? '—'}</span>
+      <div className="console-status__group console-status__group--right">
+        <span className="console-status__item console-status__version">{version ?? '—'}</span>
 
-      <button
-        type="button"
-        className="console-status__button console-status__command"
-        onClick={() => setCommandOpen(true)}
-        title={t('console.status.commandHint')}
-        aria-label={t('console.status.commandHint')}
-      >
-        <kbd className="console-kbd">⌘K</kbd>
-        <span>{t('console.status.commandHint')}</span>
-      </button>
+        <button
+          type="button"
+          className="console-status__button console-status__command"
+          onClick={() => setCommandOpen(true)}
+          title={t('console.status.commandHint')}
+          aria-label={t('console.status.commandHint')}
+        >
+          <kbd className="console-kbd">⌘K</kbd>
+          <span>{t('console.status.commandHint')}</span>
+        </button>
+      </div>
     </footer>
   )
 }
