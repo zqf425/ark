@@ -308,7 +308,7 @@
 
 .ark-jumprail {
   position: absolute;
-  right: 6px;
+  right: 16px;
   top: 130px;
   bottom: 160px;
   display: flex;
@@ -321,6 +321,7 @@
 }
 
 .ark-jumprail button {
+  position: relative;
   flex: none;
   width: 16px;
   height: 3px;
@@ -332,9 +333,47 @@
   transition: background 120ms ease, width 120ms ease;
 }
 
+/* The newest turn is the one being read: longer and accent-coloured, so the
+   rail answers "where am I" without hovering. */
+.ark-jumprail button.is-current {
+  width: 26px;
+  background: var(--ark-accent);
+}
+
 .ark-jumprail button:hover {
   background: var(--ark-accent);
   width: 22px;
+}
+
+.ark-jumprail button.is-current:hover {
+  width: 26px;
+}
+
+/* Hover preview: the turn's own label, shown to the left of the dash. */
+.ark-jumprail__preview {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 220px;
+  padding: 3px 8px;
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius-sm);
+  background: var(--ark-card-strong);
+  box-shadow: var(--ark-shadow-card);
+  color: var(--ark-text-dim);
+  font-size: var(--ark-fs-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.ark-jumprail button:hover .ark-jumprail__preview,
+.ark-jumprail button:focus-visible .ark-jumprail__preview {
+  opacity: 1;
 }
 
 /* ---------- live activity row: the newest streaming item, mirrored at the

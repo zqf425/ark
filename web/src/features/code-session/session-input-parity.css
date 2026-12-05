@@ -24,6 +24,30 @@
   scrollbar-width: thin;
 }
 
+/* The collapsed summary is the only interactive part of the strip. */
+.ark-stats-bar__summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ark-stats-bar__chevron {
+  font-size: var(--ark-fs-micro);
+  color: var(--ark-text-faint);
+  transition: transform 120ms ease;
+}
+
+.ark-stats-bar__summary[aria-expanded='true'] .ark-stats-bar__chevron {
+  transform: rotate(90deg);
+}
+
 .ark-stats-bar__item {
   flex: none;
   font-variant-numeric: tabular-nums;

@@ -312,7 +312,7 @@ button.console-chip:hover {
 
 .console-col--center {
   flex: 1;
-  min-width: 320px;
+  min-width: 480px;
   background: var(--ark-bg);
   position: relative;
 }

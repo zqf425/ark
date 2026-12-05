@@ -97,4 +97,34 @@ describe('WorkbenchLayout 布局交互', () => {
     )
     expect(harness.host.querySelector('.console-inspector-resizer')).toBeNull()
   })
+
+  it('窄窗口进入时自动收起左列，用户手动展开后不再被自动收起', async () => {
+    // installBrowserStubs 的 matchMedia 恒为 matches:false；这里换成"已经窄"。
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false
+    })) as unknown as typeof window.matchMedia
+
+    harness = await mountWithProviders(
+      <WorkbenchLayout left={<div />} center={<div />} right={<div />} />
+    )
+
+    expect(useCodeSessionStore.getState().leftCollapsed).toBe(true)
+    expect(harness.host.querySelector('.console-col--left')).toBeNull()
+
+    // 用户在窄窗口里重新展开：自动收起只在"进入窄区间"时发生一次，不得把
+    // 用户的显式选择再压回去。
+    const tab = harness.host.querySelector<HTMLButtonElement>('.console-sidebar-tab')!
+    await act(async () => {
+      tab.click()
+    })
+    expect(useCodeSessionStore.getState().leftCollapsed).toBe(false)
+    expect(harness.host.querySelector('.console-col--left')).not.toBeNull()
+  })
 })

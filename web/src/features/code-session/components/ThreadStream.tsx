@@ -350,10 +350,15 @@ export function ThreadStream({
             <button
               key={group.turnId}
               type="button"
+              className={index === groups.length - 1 ? 'is-current' : undefined}
               title={turnLabel(index)}
               aria-label={turnLabel(index)}
               onClick={() => jumpToTurn(group.turnId)}
-            />
+            >
+              <span className="ark-jumprail__preview" aria-hidden="true">
+                {turnLabel(index)}
+              </span>
+            </button>
           ))}
         </nav>
       ) : null}

@@ -12,8 +12,35 @@
   min-height: 0;
 }
 
-.ark-panelslot .ark-tabs {
+/* Two labelled groups on one rule: the slot owns the bottom hairline, so each
+   group's Tabs must not draw its own. */
+.ark-panelslot__tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ark-space-3);
   padding: 10px 10px 0;
+  border-bottom: 1px solid var(--ark-border-muted);
+  flex: none;
+  overflow-x: auto;
+}
+
+.ark-panelslot__tabgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: none;
+}
+
+.ark-panelslot__tabgroup-label {
+  padding-left: 10px;
+  color: var(--ark-text-faint);
+  font-size: var(--ark-fs-micro);
+  letter-spacing: 0.02em;
+}
+
+.ark-panelslot__tabs .ark-tabs {
+  padding: 0;
+  border-bottom: 0;
 }
 
 .ark-panelslot__body {
