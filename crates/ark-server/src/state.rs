@@ -396,8 +396,8 @@ impl AppState {
     ///
     /// Replay-then-append keeps this idempotent: a turn the reactor already
     /// closed, or one that already has a start record, is never duplicated.
-    /// Errors leave the registry entry unsettled rather than claiming a durable
-    /// terminal state that a restart would replay as active.
+    /// An error leaves the log ending at `turn_started`; the caller decides what
+    /// that costs, because the registry cannot repair a record it never wrote.
     pub async fn record_turn_terminal(
         &self,
         thread_id: ThreadId,
@@ -433,6 +433,11 @@ impl AppState {
             };
             self.store.append_event(thread_id, started).await?;
         }
+        tracing::warn!(
+            thread = %thread_id,
+            turn = %turn_id,
+            "the supervisor is closing a turn the reactor left open"
+        );
         let event = terminal_event(thread_id, turn_id, end);
         self.store.append_event(thread_id, event).await?;
         Ok(())
