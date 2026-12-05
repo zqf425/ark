@@ -102,6 +102,41 @@ fn json_tool_evidence_keeps_summary_fields() {
 }
 
 #[test]
+fn a_diagnostic_inside_a_successful_result_keeps_the_evidence() {
+    // A search result quoting source lines that start with `error` is a
+    // successful call: only the leading line decides whether the output is a
+    // diagnostic, otherwise the evidence row the next model needs disappears.
+    let checkpoint = ContextCheckpoint::from_messages(&[ModelMessage {
+        role: ark_ports::ModelRole::Tool,
+        images: Vec::new(),
+        content: "3 matches\nerror: mismatched types in src/a.rs\nsrc/b.rs:40: ok".into(),
+        tool_call_id: Some("call-grep".into()),
+        name: Some("grep".into()),
+        tool_calls: Vec::new(),
+    }]);
+
+    let rendered = checkpoint.render();
+    assert!(rendered.contains("grep result:"), "{rendered}");
+}
+
+#[test]
+fn a_json_array_result_keeps_its_shape() {
+    let checkpoint = ContextCheckpoint::from_messages(&[ModelMessage {
+        role: ark_ports::ModelRole::Tool,
+        images: Vec::new(),
+        content: r#"[{"path":"src/main.rs","status":"ok"},{"path":"src/lib.rs","status":"ok"}]"#
+            .into(),
+        tool_call_id: Some("call-list".into()),
+        name: Some("search".into()),
+        tool_calls: Vec::new(),
+    }]);
+
+    let rendered = checkpoint.render();
+    assert!(rendered.contains("json array of 2 items"), "{rendered}");
+    assert!(rendered.contains("path=src/main.rs"), "{rendered}");
+}
+
+#[test]
 fn successful_tool_call_marks_matching_failure_resolved() {
     let call = |id: &str| {
         ModelMessage::assistant_with_tool_calls(

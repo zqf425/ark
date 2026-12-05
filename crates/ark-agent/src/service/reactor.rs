@@ -196,16 +196,33 @@ struct StagedSteering {
     outcomes: Vec<TurnAttachmentOutcome>,
 }
 
+/// Does this provider error say the prompt did not fit the window?
+///
+/// The error reaches the reactor as a rendered string, so this stays a needle
+/// match — but only over phrasings that name the context window itself.
+/// `request too large` is deliberately absent: gateways also answer HTTP 413
+/// with it for body size (a base64 image, not history), and folding history for
+/// that is an irreversible loss that buys nothing.
 fn is_context_overflow_error(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     [
+        // OpenAI / DeepSeek / vLLM family.
         "context length",
         "context_length",
         "maximum context",
         "context window",
+        // Anthropic: "input length and `max_tokens` exceed context limit: …".
+        "context limit",
+        "input length and",
         "too many tokens",
         "prompt is too long",
-        "request too large",
+        "prompt too long",
+        "reduce the length",
+        // Chinese gateways.
+        "上下文长度",
+        "上下文窗口",
+        "上下文上限",
+        "输入长度",
     ]
     .iter()
     .any(|needle| lower.contains(needle))
@@ -515,8 +532,13 @@ impl Reactor {
     }
 
     /// Fold one provider prompt-token reading into the turn-local calibration.
-    /// Tiny requests are ignored so mock providers and one-token probes cannot
-    /// dominate the multiplier.
+    ///
+    /// The heuristic error is systematic (characters per token), not random, so
+    /// one reading of a large prompt already pins the multiplier. Smoothing it
+    /// left a quarter of the error per round, which a two- or three-round turn
+    /// never converges — the gate kept deciding on an estimate the provider had
+    /// already contradicted. Tiny requests are still ignored so mock providers
+    /// and one-token probes cannot dominate the multiplier.
     fn calibrate_token_estimate(&mut self, actual_prompt_tokens: u64) {
         if actual_prompt_tokens == 0 {
             return;
@@ -526,11 +548,29 @@ impl Reactor {
         if estimated < 1_024 {
             return;
         }
-        let ratio = actual_prompt_tokens as f64 / estimated as f64;
-        if !ratio.is_finite() {
+        // `estimated` already carries the current multiplier, so the measured
+        // ratio is applied to it instead of replacing it.
+        let calibrated = self.token_scale * actual_prompt_tokens as f64 / estimated as f64;
+        if !calibrated.is_finite() {
             return;
         }
-        let calibrated = self.token_scale * (0.75 + 0.25 * ratio);
+        self.token_scale = self.estimator().with_scale(calibrated).scale();
+    }
+
+    /// A context-length rejection is a lower bound on the real prompt size: the
+    /// request we estimated below the threshold did not fit. Raise the
+    /// multiplier until the estimate reaches the threshold, so the next gate
+    /// sees the overflow instead of sending the same oversized request again.
+    fn note_context_overflow(&mut self) {
+        let estimated = self.last_prompt_estimate;
+        let limit = self.machine.limits().context_limit_tokens;
+        if estimated == 0 || estimated >= limit {
+            return;
+        }
+        let calibrated = self.token_scale * limit as f64 / estimated as f64;
+        if !calibrated.is_finite() {
+            return;
+        }
         self.token_scale = self.estimator().with_scale(calibrated).scale();
     }
 
@@ -568,6 +608,7 @@ impl Reactor {
                         .compaction_available(&self.machine.progress())
                 {
                     self.context_overflow_retried = true;
+                    self.note_context_overflow();
                     Ok(self.input_of(InputKind::ContextOverflow { message }))
                 } else {
                     Ok(self.input_of(InputKind::ModelFailed { message }))

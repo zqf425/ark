@@ -410,7 +410,7 @@ fn compaction_keeps_recent_messages_verbatim() {
         ModelMessage::assistant("recent assistant message"),
     ];
 
-    let (removed, _) = reactor.compact_history(2);
+    let (removed, _, _) = reactor.compact_history(2);
 
     assert_eq!(removed, 2);
     assert_eq!(
@@ -504,7 +504,7 @@ fn compaction_restates_the_plan_at_the_history_tail() {
         ModelMessage::assistant("recent assistant message"),
     ];
 
-    let (removed, _) = reactor.compact_history(2);
+    let (removed, _, _) = reactor.compact_history(2);
 
     assert_eq!(removed, 2);
     let last = reactor.history.last().expect("history keeps rows");
@@ -533,7 +533,7 @@ fn compaction_skips_the_plan_restate_without_plan_facts() {
         ModelMessage::assistant("recent assistant message"),
     ];
 
-    let (removed, _) = reactor.compact_history(2);
+    let (removed, _, _) = reactor.compact_history(2);
 
     assert_eq!(removed, 2);
     assert_eq!(
@@ -753,7 +753,7 @@ fn compaction_never_starts_the_kept_tail_with_a_tool_result() {
     ];
 
     // keep=1 would start the tail at the `c2` result.
-    let (removed, _) = reactor.compact_history(1);
+    let (removed, _, _) = reactor.compact_history(1);
 
     assert_eq!(removed, 4);
     assert_eq!(reactor.history[2].role, ModelRole::Assistant);
@@ -791,7 +791,7 @@ fn compaction_reports_a_noop_when_the_prefix_is_one_call_run() {
     ];
     let before = reactor.history.clone();
 
-    let (removed, checkpoint) = reactor.compact_history(1);
+    let (removed, checkpoint, _) = reactor.compact_history(1);
 
     assert_eq!(removed, 0);
     assert!(checkpoint.is_none());

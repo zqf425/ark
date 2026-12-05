@@ -64,7 +64,7 @@ fn compaction_budget_includes_tools_dynamic_context_and_staged_steering() {
         ModelMessage::assistant("latest answer"),
     ];
 
-    let (removed, _) = reactor.compact_history(2);
+    let (removed, _, _) = reactor.compact_history(2);
 
     assert!(removed > 0);
     assert!(!reactor
@@ -86,15 +86,33 @@ fn provider_usage_calibrates_the_turn_token_estimator() {
     reactor.calibrate_token_estimate(3_000);
 
     assert_eq!(reactor.last_actual_prompt_tokens, Some(3_000));
-    assert!((reactor.token_scale - 1.125).abs() < f64::EPSILON);
+    // One reading of a large prompt pins the multiplier: the heuristic error is
+    // systematic, so smoothing it would leave the gate deciding on an estimate
+    // the provider has already contradicted.
+    assert!((reactor.token_scale - 1.5).abs() < f64::EPSILON);
 }
 
-#[tokio::test]
-async fn microcompaction_shortens_stale_successful_tool_outputs_only() {
-    let writer = Arc::new(MemoryWriter::new());
-    let mut reactor = reactor(writer);
+#[test]
+fn context_overflow_raises_the_multiplier_to_the_threshold() {
+    let mut reactor = reactor(Arc::new(MemoryWriter::new()));
     reactor.machine = TurnMachine::new(crate::domain::TurnLimits {
-        context_limit_tokens: 2_000,
+        context_limit_tokens: 4_000,
+        ..crate::domain::TurnLimits::tiny()
+    });
+    reactor.last_prompt_estimate = 2_000;
+
+    reactor.note_context_overflow();
+
+    // A rejection is a lower bound on the real size: the estimate that was
+    // below the trigger point must now read as at-or-over it.
+    assert!((reactor.token_scale - 2.0).abs() < f64::EPSILON);
+}
+
+#[test]
+fn stale_tool_output_is_shortened_only_when_the_tail_does_not_fit() {
+    let mut reactor = reactor(Arc::new(MemoryWriter::new()));
+    reactor.machine = TurnMachine::new(crate::domain::TurnLimits {
+        context_limit_tokens: 20_000,
         ..crate::domain::TurnLimits::tiny()
     });
     let call = |id: &str| {
@@ -107,35 +125,90 @@ async fn microcompaction_shortens_stale_successful_tool_outputs_only() {
             }],
         )
     };
-    reactor.history = vec![
-        call("c1"),
-        tool_message("c1", "bash", &"old-success ".repeat(2_000)),
-        call("c2"),
-        tool_message("c2", "bash", &"recent-success ".repeat(2_000)),
-        call("c3"),
-        tool_message("c3", "bash", &"newest-success ".repeat(2_000)),
-        call("c4"),
-        tool_message("c4", "bash", &"newest-failure ".repeat(2_000)),
-    ];
+    let oversized = "x".repeat(40_000);
+    for index in 0..6 {
+        reactor.history.push(call(&format!("c{index}")));
+        let output = if index < 3 {
+            oversized.clone()
+        } else {
+            "ok".to_string()
+        };
+        reactor
+            .history
+            .push(tool_message(&format!("c{index}"), "bash", &output));
+    }
 
-    reactor.compact(1).await.unwrap();
+    let (removed, _, microcompacted) = reactor.compact_history(12);
 
-    assert!(reactor.history[1].content.contains("microcompacted"));
-    assert!(!reactor.history[3].content.contains("microcompacted"));
-    assert!(!reactor.history[5].content.contains("microcompacted"));
-    assert!(!reactor.history[7].content.contains("microcompacted"));
+    assert_eq!(microcompacted, 3, "only the stale results are shortened");
+    // Shortening bought two more verbatim rows than folding them would have.
+    assert_eq!(removed, 2);
+    let tool_rows: Vec<&ModelMessage> = reactor
+        .history
+        .iter()
+        .filter(|message| message.role == ModelRole::Tool)
+        .collect();
+    // The oldest shortened result is folded away with its call row; the other
+    // two stay in the tail, which is exactly the point of shortening them.
+    assert_eq!(
+        tool_rows
+            .iter()
+            .filter(|message| message.content.contains("microcompacted"))
+            .count(),
+        2
+    );
+    assert!(tool_rows
+        .iter()
+        .rev()
+        .take(3)
+        .all(|message| message.content == "ok"));
     assert!(HistoryHygiene::new().is_legal(&reactor.history));
 }
 
+#[test]
+fn a_tail_that_fits_keeps_every_tool_result_verbatim() {
+    let mut reactor = reactor(Arc::new(MemoryWriter::new()));
+    reactor.machine = TurnMachine::new(crate::domain::TurnLimits {
+        context_limit_tokens: 20_000,
+        ..crate::domain::TurnLimits::tiny()
+    });
+    let call = |id: &str| {
+        ModelMessage::assistant_with_tool_calls(
+            "",
+            vec![ToolCallRef {
+                call_id: id.into(),
+                name: "bash".into(),
+                arguments: serde_json::json!({ "command": "run" }),
+            }],
+        )
+    };
+    for index in 0..6 {
+        reactor.history.push(call(&format!("c{index}")));
+        reactor.history.push(tool_message(
+            &format!("c{index}"),
+            "bash",
+            &"x".repeat(40_000),
+        ));
+    }
+
+    let (_, _, microcompacted) = reactor.compact_history(2);
+
+    assert_eq!(microcompacted, 0);
+    assert!(!reactor
+        .history
+        .iter()
+        .any(|message| message.content.contains("microcompacted")));
+}
+
 #[tokio::test]
-async fn microcompaction_that_recovers_headroom_skips_full_checkpoint() {
+async fn microcompaction_still_writes_a_durable_boundary() {
     let writer = Arc::new(MemoryWriter::new());
     let mut reactor = reactor(writer.clone());
     reactor.machine = TurnMachine::new(crate::domain::TurnLimits {
         context_limit_tokens: 20_000,
         ..crate::domain::TurnLimits::tiny()
     });
-    for index in 0..4 {
+    for index in 0..6 {
         reactor
             .history
             .push(ModelMessage::assistant_with_tool_calls(
@@ -149,18 +222,14 @@ async fn microcompaction_that_recovers_headroom_skips_full_checkpoint() {
         reactor.history.push(tool_message(
             &format!("c{index}"),
             "bash",
-            &"payload ".repeat(3_000),
+            &"payload ".repeat(5_000),
         ));
     }
-    assert!(TokenEstimator::new().estimate_request(&reactor.request()) > 20_000);
 
-    reactor.compact(1).await.unwrap();
+    reactor.compact(12).await.unwrap();
 
-    assert!(!reactor
-        .history
-        .iter()
-        .any(|message| message.content.starts_with("[context checkpoint")));
-    assert!(reactor.history[1].content.contains("microcompacted"));
+    // Shortening never replaces the boundary: without a checkpoint the next turn
+    // replays every oversized result and repeats the whole compaction.
     let completed = writer
         .recorded()
         .into_iter()
@@ -168,21 +237,17 @@ async fn microcompaction_that_recovers_headroom_skips_full_checkpoint() {
             ark_contract::RuntimeEvent::CompactionCompleted {
                 removed_items,
                 microcompacted_tool_outputs,
-                prompt_tokens_after,
                 ..
-            } => Some((
-                removed_items,
-                microcompacted_tool_outputs,
-                prompt_tokens_after,
-            )),
+            } => Some((removed_items, microcompacted_tool_outputs)),
             _ => None,
         })
         .expect("compaction completion");
-    assert_eq!(
-        completed,
-        (0, 1, reactor.machine().progress().prompt_estimate)
-    );
-    assert!(completed.2 < 20_000);
+    assert!(completed.0 > 0, "the fold must persist a boundary");
+    assert_eq!(completed.1, 3);
+    assert!(reactor
+        .history
+        .iter()
+        .any(|message| message.content.starts_with("[context checkpoint")));
 }
 
 #[test]

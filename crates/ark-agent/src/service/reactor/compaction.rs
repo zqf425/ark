@@ -21,17 +21,8 @@ impl Reactor {
     /// the next turn (`arkd::wiring::history::conversation_history`).
     pub(super) async fn compact(&mut self, keep_recent: usize) -> Result<TurnInput> {
         self.writer.append(self.events.compaction_started()).await?;
-        let estimator = self.estimator();
-        let prompt_tokens_before = estimator.estimate_request(&self.request());
-        let microcompacted_tool_outputs = self.microcompact_tool_outputs();
-        let after_micro = estimator.estimate_request(&self.request());
-        let (removed, checkpoint) = if microcompacted_tool_outputs > 0
-            && after_micro < self.machine.limits().context_limit_tokens
-        {
-            (0, None)
-        } else {
-            self.compact_history(keep_recent)
-        };
+        let prompt_tokens_before = self.estimator().estimate_request(&self.request());
+        let (removed, checkpoint, microcompacted_tool_outputs) = self.compact_history(keep_recent);
         // Measure the *shortened* history so the budget can decide whether one
         // more compaction is needed. Only a fold that left the prefix above the
         // threshold spends the retry budget: that is the case that can loop
@@ -73,11 +64,17 @@ impl Reactor {
     /// Keep every non-generated system row, then fold the oldest dialogue under
     /// a complete request budget. The durable checkpoint includes the retained
     /// tail because the next turn replays only rows after its boundary.
-    pub(super) fn compact_history(&mut self, keep_recent: usize) -> (u32, Option<String>) {
-        let parts = partition_history(&self.history);
+    ///
+    /// Returns `(removed, checkpoint, microcompacted tool results)`.
+    pub(super) fn compact_history(&mut self, keep_recent: usize) -> (u32, Option<String>, u32) {
+        let mut parts = partition_history(&self.history);
         if parts.foldable.len() < 2 {
-            return (0, None);
+            return (0, None, 0);
         }
+        // Extraction reads the untouched history on purpose: the retained-tail
+        // fingerprint it records must match what the next boundary sees, and its
+        // typed evidence must describe the original tool output rather than a
+        // truncation marker. Shortening stale output first breaks both.
         let checkpoint = crate::context::ContextCheckpoint::from_compaction_history(&self.history);
         let plan = checkpoint.plan_restate();
         let estimator = self.estimator();
@@ -103,10 +100,19 @@ impl Reactor {
             checkpoint_bookkeeping(parts.foldable.len(), parts.foldable.len(), 0)
         )));
         let tail_budget = target.saturating_sub(fixed_tokens + checkpoint_cost);
-        let Some(retained) =
-            legal_tail_count(&parts.foldable, keep_recent.max(1), tail_budget, &estimator)
-        else {
-            return (0, None);
+        let requested = keep_recent.max(1);
+        let maximum = max_tail_count(&parts.foldable, requested);
+        let mut retained = legal_tail_count(&parts.foldable, requested, tail_budget, &estimator);
+        let mut microcompacted = 0;
+        if !matches!(retained, Some(count) if count >= maximum) {
+            // The budget cannot hold the tail the caller asked for. Shortening
+            // stale tool output keeps more rows verbatim than folding them into
+            // the checkpoint would, and the journal still holds every byte.
+            microcompacted = microcompact_tool_outputs(&mut parts.foldable);
+            retained = legal_tail_count(&parts.foldable, requested, tail_budget, &estimator);
+        }
+        let Some(retained) = retained else {
+            return (0, None, 0);
         };
         let removed = parts.foldable.len() - retained;
         let rendered = format!(
@@ -124,7 +130,7 @@ impl Reactor {
         if let Some(plan) = plan {
             self.history.push(ModelMessage::system(plan));
         }
-        (removed as u32, Some(rendered))
+        (removed as u32, Some(rendered), microcompacted)
     }
 
     fn fixed_request(&self, protected: &[ModelMessage]) -> ModelRequest {
@@ -134,44 +140,48 @@ impl Reactor {
         request.messages.extend(staged);
         request
     }
+}
 
-    /// Shorten stale successful tool results before paying for a full
-    /// checkpoint. Recent results and every failure stay verbatim; the
-    /// authoritative journal keeps the complete output for later retrieval.
-    fn microcompact_tool_outputs(&mut self) -> u32 {
-        const KEEP_RECENT_TOOL_RESULTS: usize = 3;
-        const MAX_TOOL_RESULT_CHARS: usize = 512;
-        const MARKER: &str = "[tool output microcompacted; original remains in thread events]";
+/// Shorten stale successful tool results in place.
+///
+/// Only called when the budget cannot hold the tail the caller asked for, so
+/// output the budget would have kept anyway is never truncated. The newest
+/// results stay verbatim: they are what the model is reasoning about right now,
+/// and that bound is independent of `keep_recent`, which counts messages rather
+/// than evidence. Failures stay verbatim too — a diagnostic is the one output a
+/// later round must not have to reconstruct.
+fn microcompact_tool_outputs(messages: &mut [ModelMessage]) -> u32 {
+    const KEEP_RECENT_TOOL_RESULTS: usize = 3;
+    const MAX_TOOL_RESULT_CHARS: usize = 512;
+    const MARKER: &str = "[tool output microcompacted; original remains in thread events]";
 
-        let tool_indices: Vec<usize> = self
-            .history
-            .iter()
-            .enumerate()
-            .filter_map(|(index, message)| (message.role == ModelRole::Tool).then_some(index))
-            .collect();
-        let stale = tool_indices.len().saturating_sub(KEEP_RECENT_TOOL_RESULTS);
-        let mut changed = 0;
-        for index in tool_indices.into_iter().take(stale) {
-            let message = &mut self.history[index];
-            if message.content.chars().count() <= MAX_TOOL_RESULT_CHARS
-                || message.content.lines().any(is_failure_line)
-                || message.content.contains(MARKER)
-            {
-                continue;
-            }
-            let chars: Vec<char> = message.content.chars().collect();
-            let head: String = chars.iter().take(MAX_TOOL_RESULT_CHARS / 2).collect();
-            let tail: String = chars
-                .iter()
-                .rev()
-                .take(MAX_TOOL_RESULT_CHARS / 2)
-                .rev()
-                .collect();
-            message.content = format!("{head}\n[... truncated ...]\n{tail}\n{MARKER}");
-            changed += 1;
+    let tool_indices: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter_map(|(index, message)| (message.role == ModelRole::Tool).then_some(index))
+        .collect();
+    let stale = tool_indices.len().saturating_sub(KEEP_RECENT_TOOL_RESULTS);
+    let mut changed = 0;
+    for index in tool_indices.into_iter().take(stale) {
+        let message = &mut messages[index];
+        if message.content.chars().count() <= MAX_TOOL_RESULT_CHARS
+            || message.content.lines().any(is_failure_line)
+            || message.content.contains(MARKER)
+        {
+            continue;
         }
-        changed
+        let chars: Vec<char> = message.content.chars().collect();
+        let head: String = chars.iter().take(MAX_TOOL_RESULT_CHARS / 2).collect();
+        let tail: String = chars
+            .iter()
+            .rev()
+            .take(MAX_TOOL_RESULT_CHARS / 2)
+            .rev()
+            .collect();
+        message.content = format!("{head}\n[... truncated ...]\n{tail}\n{MARKER}");
+        changed += 1;
     }
+    changed
 }
 
 const COMPACTION_SAFETY_TOKENS: u64 = 1_024;
@@ -219,13 +229,19 @@ fn partition_history(history: &[ModelMessage]) -> CompactionParts {
     parts
 }
 
+/// Upper bound on the retained tail: the requested count, never the whole
+/// foldable region — a fold that removes nothing is not a fold.
+fn max_tail_count(messages: &[ModelMessage], requested: usize) -> usize {
+    requested.min(messages.len().saturating_sub(1))
+}
+
 fn legal_tail_count(
     messages: &[ModelMessage],
     requested: usize,
     budget: u64,
     estimator: &TokenEstimator,
 ) -> Option<usize> {
-    let maximum = requested.min(messages.len().saturating_sub(1));
+    let maximum = max_tail_count(messages, requested);
     for count in (1..=maximum).rev() {
         let mut start = messages.len() - count;
         while start > 0 && messages[start].role == ModelRole::Tool {
