@@ -522,8 +522,11 @@
   上传失败走命令错误提示，已传 id 可在发送前移除（服务端无删除路由，孤儿附件由运行时清理策略负责）。
 - 附件可视化预览由 `AttachmentThumb`（缩略图）与 `AttachmentLightbox`（全屏查看器）统一提供，消息画布
   与输入框复用同一组件，不得各自实现第二套预览。字节经 `GET /v1/attachments/{id}/content` 的认证 fetch
-  取回并转 `blob:` URL（api 层按附件 id 缓存，`exportThread` 同款模式）——运行时所有路由在 Bearer
+  取回并转 `blob:` URL（`exportThread` 同款模式）——运行时所有路由在 Bearer
   Token 之后，`<img>` 的裸 URL 无法通过认证，且生产 CSP 允许 `blob:` 不允许跨源运行时 URL 进 `img-src`。
+  请求在 effect 里发起（缩略图行会随每个流式 token 重渲染，从 render 里发请求会重复拉取并遗留 blob
+  URL），api 层按附件 id 合并并发请求、引用计数，最后一个持有者释放时 `revokeObjectURL` 并清空缓存项；
+  失败的加载不留在缓存里，下一个持有者会重试。
   图片渲染为可点击缩略图（cursor zoom-in），点击打开灯箱（scrim/×/Esc 关闭，z-index 在 toast 之下）；
   非图片与加载失败的记录回落为文件名 pill，不阻塞渲染。图片性判定在 `attachment-preview-model.ts`：
   画布按投递通道推断（只有图片形文件会走 `image`/`degraded`/`skipped`），输入框用 `File.type`，两者都
