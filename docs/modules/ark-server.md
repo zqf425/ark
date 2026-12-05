@@ -75,6 +75,8 @@
   在日志上可区分。inbox 为空时不打日志，避免每个普通回合结束都留下噪声。
 - 回合因模型请求失败（`model_request_failed`，网关抖动/断流/流超时）终结时，`service::recovery`
   调度自动恢复：以同一请求文本（`TurnSource::AutoRecovery`）重开回合，退避 5s/10s/20s，最多 3 次；
+  上下文窗口拒绝（`ark-agent` 在压缩预算耗尽后以 `model_request_failed = false` 终结）不属于模型请求
+  失败，不进入自动恢复——重发同一前缀只会再压一次历史。
   失败回合的 lifecycle epoch 由 supervisor 在释放槽位前持有并传入恢复任务，退避后及 `workspace_gate`
   注册临界区内再次核对；期间任何新回合都会使旧恢复以 `conflict` 失效，不能越过用户的新输入继续执行。失败回合已授权的附件 id
   随恢复作业保留，并在注册前重新经过 `authorize_turn_attachments`，不能凭旧授权直接复用。

@@ -374,3 +374,71 @@ fn replayed_suffix_is_not_skipped_by_the_previous_tail_fingerprint() {
     assert!(checkpoint.content.contains("Error: exit status 101"));
     assert!(!checkpoint.content.contains("(repeated x2)"));
 }
+
+#[test]
+fn only_a_window_answer_counts_as_a_context_overflow() {
+    // Quota and field-length answers talk about size too; folding history for
+    // either is an irreversible loss that buys nothing.
+    assert!(!is_context_overflow_error(
+        "429 Too Many Requests: too many tokens per minute"
+    ));
+    assert!(!is_context_overflow_error(
+        "field 输入长度 exceeds the maximum length"
+    ));
+    assert!(!is_context_overflow_error(
+        "please reduce the length of the completion"
+    ));
+    // A message that names the window is a window answer.
+    assert!(is_context_overflow_error(
+        "This model's maximum context length is 128000 tokens"
+    ));
+    assert!(is_context_overflow_error(
+        "input length and `max_tokens` exceed context limit: 199398 + 8192 > 200000"
+    ));
+    assert!(is_context_overflow_error(
+        "prompt is too long: 250000 tokens > 200000 maximum"
+    ));
+    assert!(is_context_overflow_error("输入长度超过最大上下文"));
+}
+
+#[test]
+fn a_rejection_the_clamp_cannot_reach_still_reaches_the_gate() {
+    let mut reactor = reactor(Arc::new(MemoryWriter::new()));
+    reactor.machine = TurnMachine::new(crate::domain::TurnLimits {
+        context_limit_tokens: 40_000,
+        ..crate::domain::TurnLimits::tiny()
+    });
+    // A 20x under-report: the multiplier clamp cannot close that gap on its own.
+    reactor.last_prompt_estimate = 2_000;
+
+    reactor.note_context_overflow();
+
+    assert!(
+        reactor.machine.progress().prompt_estimate >= 40_000,
+        "the provider already rejected this prefix, so the gate must see it"
+    );
+}
+
+#[tokio::test]
+async fn a_fold_that_removed_context_allows_another_overflow_retry() {
+    let mut reactor = reactor(Arc::new(MemoryWriter::new()));
+    reactor.machine = TurnMachine::new(crate::domain::TurnLimits {
+        context_limit_tokens: 3_000,
+        ..crate::domain::TurnLimits::tiny()
+    });
+    reactor.history = vec![
+        ModelMessage::system("static prefix"),
+        ModelMessage::user("old request"),
+        ModelMessage::assistant("old answer ".repeat(200)),
+        ModelMessage::user("recent request"),
+        ModelMessage::assistant("recent answer"),
+    ];
+    reactor.context_overflow_retried = true;
+
+    reactor.compact(2).await.expect("compaction");
+
+    assert!(
+        !reactor.context_overflow_retried,
+        "the retry this flag guards was spent by the fold that just removed context"
+    );
+}

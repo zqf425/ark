@@ -23,6 +23,12 @@ impl Reactor {
         self.writer.append(self.events.compaction_started()).await?;
         let prompt_tokens_before = self.estimator().estimate_request(&self.request());
         let (removed, checkpoint, microcompacted_tool_outputs) = self.compact_history(keep_recent);
+        if removed > 0 {
+            // The forced retry this flag guards is spent by the fold that just
+            // removed context: a later rejection in the same turn is a new
+            // overflow and must get its own retry.
+            self.context_overflow_retried = false;
+        }
         // Measure the *shortened* history so the budget can decide whether one
         // more compaction is needed. Only a fold that left the prefix above the
         // threshold spends the retry budget: that is the case that can loop

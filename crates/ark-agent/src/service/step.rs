@@ -33,7 +33,10 @@ pub fn step(state: TurnState, input: &TurnInput) -> Action {
                     keep_recent: input.limits.keep_recent_messages,
                 }
             } else {
-                finish(TurnOutcome::model_failed(message.clone()))
+                // Not a provider outage: the prefix itself does not fit, so a
+                // retry would resend it and fold history again. Reporting a
+                // model-request failure here would schedule exactly that.
+                finish(TurnOutcome::failed(message.clone()))
             }
         }
         (TurnState::DispatchingTools, InputKind::ToolsSettled { .. }) => after_tools(input),
@@ -691,10 +694,17 @@ mod tests {
                 message: "maximum context length exceeded".into(),
             },
         );
-        assert!(matches!(
+        assert_eq!(
             step(TurnState::AwaitingModel, &spent),
-            Action::Finish { .. }
-        ));
+            Action::Finish {
+                outcome: TurnOutcome::Failed {
+                    message: "maximum context length exceeded".into(),
+                    // A window rejection must not look like a transient outage:
+                    // the recovery path would resend the same oversized prefix.
+                    model_request_failed: false,
+                }
+            }
+        );
     }
 
     #[test]
