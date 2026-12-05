@@ -100,7 +100,7 @@ type Harness = {
   done: Promise<void>
 }
 
-function start(): Harness {
+function start(options: { turnActive?: boolean } = {}): Harness {
   const controller = new AbortController()
   const statuses: StreamStatus[] = []
   const events: unknown[] = []
@@ -108,6 +108,7 @@ function start(): Harness {
   const done = subscribeThreadEvents({
     threadId: THREAD_ID,
     sinceSeq: SINCE_SEQ,
+    ...options,
     signal: controller.signal,
     onEvent: (event) => events.push(event),
     onStatus: (status) => statuses.push(status),
@@ -318,6 +319,34 @@ describe('subscribeThreadEvents data-frame watchdog', () => {
 
     expect(fetchStub.calls).toHaveLength(2)
     expect(fetchStub.calls[1]).toContain(`since_seq=${SINCE_SEQ + 2}`)
+    expect(harness.statuses).toContain('reconnecting')
+
+    await stop(harness)
+  })
+
+  it('arms for a turn that was already running when the subscription opened', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    const fetchStub = stubSseFetch()
+    // A mid-turn mount resumes from the detail watermark, so that turn's
+    // `turn_started` sits below `sinceSeq` and never arrives here.
+    const harness = start({ turnActive: true })
+    await flush()
+
+    fetchStub.latest()?.push(heartbeatFrame(SINCE_SEQ))
+    await flush()
+    for (let round = 0; round < 2; round += 1) {
+      fetchStub.latest()?.push(commentChunk())
+      await flush()
+      await vi.advanceTimersByTimeAsync(KEEP_ALIVE_INTERVAL_MS)
+      await flush()
+      expect(fetchStub.calls).toHaveLength(1)
+    }
+    await vi.advanceTimersByTimeAsync(DATA_WATCHDOG_MS)
+    await flush()
+    await vi.advanceTimersByTimeAsync(2_000)
+    await flush()
+
+    expect(fetchStub.calls).toHaveLength(2)
     expect(harness.statuses).toContain('reconnecting')
 
     await stop(harness)

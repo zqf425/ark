@@ -132,6 +132,10 @@ export function useThreadStream(threadId: ThreadId | null): void {
         await subscribeThreadEvents({
           threadId,
           sinceSeq: watermark,
+          // The detail snapshot knows whether a turn is already in flight; a
+          // mid-turn mount never sees that turn's `turn_started`, so without
+          // this the data-frame watchdog stays disarmed for the whole turn.
+          turnActive: detail.runtime_snapshot.active_turn != null,
           signal: controller.signal,
           onEvent: (event) => {
             if (cancelled) return
