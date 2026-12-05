@@ -4,6 +4,13 @@
  * crisp hairlines, solid primary action; colors come from design tokens.
  */
 
+/* ---------- brand mark ---------- */
+
+.ark-brandmark {
+  display: block;
+  flex: none;
+}
+
 /* ---------- buttons ---------- */
 
 .ark-btn {

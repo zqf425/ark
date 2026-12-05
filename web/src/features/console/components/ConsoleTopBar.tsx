@@ -14,7 +14,7 @@
  * button is always an exit, never a no-op self-link.
  */
 import { useI18n } from '../../../shared/i18n'
-import { Icon } from '../../../shared/ui'
+import { BrandMark, Icon } from '../../../shared/ui'
 import { useCodeSessionStore } from '../../code-session/state/store'
 import { useViewStore } from '../../workbench/state/view-slice'
 import type { ConsoleMeta } from '../hooks/use-console-meta'
@@ -48,12 +48,13 @@ export function ConsoleTopBar({ meta }: { meta: ConsoleMeta }): JSX.Element {
             on the session list no matter which full-screen scene is shown. */}
         <button
           type="button"
-          className="console-mark console-mark--word console-mark--home"
+          className="console-brand"
           onClick={() => setView('code')}
           aria-label={t('console.top.backToWorkbench')}
           title={t('console.top.backToWorkbench')}
         >
-          Ark
+          <BrandMark size={22} />
+          <span className="console-brand__word">Ark</span>
         </button>
       </div>
 
