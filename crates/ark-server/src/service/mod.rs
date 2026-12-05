@@ -30,4 +30,6 @@ pub use thread_titles::name_thread_on_first_turn;
 pub use threads::{create_thread, delete_settled_by_workspace, summary_of};
 pub use todo_tool::TodoWriteTool;
 pub use turns::{spawn_turn, start_turn, start_turn_as};
-pub use workbench::{plan, todo_marker, validate_todos, MAX_TODO_TITLE_CHARS};
+pub use workbench::{
+    plan, todo_marker, validate_todos, MAX_TODO_TITLE_CHARS, PLAN_EVENT_KINDS, TOOL_EVENT_KINDS,
+};

@@ -76,12 +76,12 @@ async fn rebuild_checkpoint(
 }
 
 fn manual_compaction_threshold(state: &AppState, runtime: &ThreadRuntimeSettings) -> u64 {
-    const DEFAULT_WINDOW: u64 = 256_000;
+    let default_window = ark_common::DEFAULT_CONTEXT_WINDOW_TOKENS;
     let Some(providers) = &state.base.providers else {
-        return ark_common::compaction_threshold(DEFAULT_WINDOW, 0);
+        return ark_common::compaction_threshold(default_window, 0);
     };
     let Some(endpoint) = providers.resolve_endpoint(runtime.provider_id.as_deref()) else {
-        return ark_common::compaction_threshold(DEFAULT_WINDOW, 0);
+        return ark_common::compaction_threshold(default_window, 0);
     };
     let model = runtime.model.as_deref().unwrap_or(&endpoint.model);
     let provider = providers
@@ -99,6 +99,6 @@ fn manual_compaction_threshold(state: &AppState, runtime: &ThreadRuntimeSettings
                 .and_then(|entry| entry.context_window_tokens)
                 .or(provider.context_window_tokens)
         })
-        .unwrap_or(DEFAULT_WINDOW);
+        .unwrap_or(default_window);
     ark_common::compaction_threshold(window, u64::from(endpoint.max_tokens.unwrap_or(0)))
 }

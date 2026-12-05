@@ -11,15 +11,33 @@ use ark_contract::{
 
 use crate::api::error::ApiError;
 use crate::api::handlers::threads::parse_thread;
-use crate::service::workbench;
+use crate::service::workbench::{self, PLAN_EVENT_KINDS, TOOL_EVENT_KINDS};
 use crate::state::AppState;
 
-async fn events(
+/// Durable rows the plan projection folds, read through the bounded vocabulary.
+async fn plan_events(
     state: &AppState,
     thread: ark_common::ThreadId,
 ) -> Result<Vec<RuntimeEvent>, ApiError> {
     state.store.get_thread(thread).await?;
-    Ok(state.store.replay_events(thread, 0).await?)
+    Ok(state
+        .store
+        .replay_events_of_kinds(thread, PLAN_EVENT_KINDS)
+        .await?
+        .events)
+}
+
+/// Durable tool-call rows the changes, terminal and file projections fold.
+async fn tool_events(
+    state: &AppState,
+    thread: ark_common::ThreadId,
+) -> Result<Vec<RuntimeEvent>, ApiError> {
+    state.store.get_thread(thread).await?;
+    Ok(state
+        .store
+        .replay_events_of_kinds(thread, TOOL_EVENT_KINDS)
+        .await?
+        .events)
 }
 
 /// `GET /v1/threads/{id}/plan` and the legacy plan read routes.
@@ -28,7 +46,7 @@ pub async fn plan(
     Path(id): Path<String>,
 ) -> Result<Json<PlanView>, ApiError> {
     let thread = parse_thread(&id)?;
-    Ok(Json(workbench::plan(&events(&state, thread).await?)))
+    Ok(Json(workbench::plan(&plan_events(&state, thread).await?)))
 }
 
 /// `POST /v1/threads/{id}/goal`.
@@ -58,7 +76,7 @@ pub async fn update_goal(
             },
         )
         .await?;
-    Ok(Json(workbench::plan(&events(&state, thread).await?)))
+    Ok(Json(workbench::plan(&plan_events(&state, thread).await?)))
 }
 
 /// `DELETE /v1/threads/{id}/goal`.
@@ -79,7 +97,7 @@ pub async fn clear_goal(
             },
         )
         .await?;
-    Ok(Json(workbench::plan(&events(&state, thread).await?)))
+    Ok(Json(workbench::plan(&plan_events(&state, thread).await?)))
 }
 
 /// `POST /v1/threads/{id}/todos`.
@@ -105,7 +123,7 @@ pub async fn update_todos(
             },
         )
         .await?;
-    Ok(Json(workbench::plan(&events(&state, thread).await?)))
+    Ok(Json(workbench::plan(&plan_events(&state, thread).await?)))
 }
 
 /// `DELETE /v1/threads/{id}/todos`.
@@ -126,7 +144,7 @@ pub async fn clear_todos(
             },
         )
         .await?;
-    Ok(Json(workbench::plan(&events(&state, thread).await?)))
+    Ok(Json(workbench::plan(&plan_events(&state, thread).await?)))
 }
 
 /// `GET /v1/threads/{id}/changes`.
@@ -135,7 +153,9 @@ pub async fn changes(
     Path(id): Path<String>,
 ) -> Result<Json<WorkspaceChangesResponse>, ApiError> {
     let thread = parse_thread(&id)?;
-    Ok(Json(workbench::changes(&events(&state, thread).await?)))
+    Ok(Json(workbench::changes(
+        &tool_events(&state, thread).await?,
+    )))
 }
 
 #[derive(Debug, Deserialize)]
@@ -157,7 +177,7 @@ pub async fn file(
             "file path must not be empty",
         ));
     }
-    workbench::file_preview(&events(&state, thread).await?, path)
+    workbench::file_preview(&tool_events(&state, thread).await?, path)
         .map(Json)
         .ok_or_else(|| {
             ApiError::new(
@@ -173,5 +193,7 @@ pub async fn terminal(
     Path(id): Path<String>,
 ) -> Result<Json<TerminalEntriesResponse>, ApiError> {
     let thread = parse_thread(&id)?;
-    Ok(Json(workbench::terminal(&events(&state, thread).await?)))
+    Ok(Json(workbench::terminal(
+        &tool_events(&state, thread).await?,
+    )))
 }

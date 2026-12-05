@@ -27,6 +27,9 @@
 - `context::compaction_threshold` 是 provider 压缩阈值算术的唯一宿主：先以饱和减法预留
   `max_output_tokens`，再按 80% 计算，极小窗口至少返回 1。`ark-llm` 与 `ark-server` 手动压缩
   都调用它，不得在调用方复制比例公式。
+- `context::DEFAULT_CONTEXT_WINDOW_TOKENS`（256K）是"provider 未声明窗口"兜底窗口的唯一宿主；
+  `ark-llm` 以 `ark_llm::DEFAULT_CONTEXT_WINDOW_TOKENS` 再导出同一常量，任何调用方都不得重新写死
+  256K 或自行用比例常量换算兜底阈值。
 - `ArkErrorCode` 是错误码的唯一枚举，`http_status` 紧跟枚举定义，使得新增一个 code 时必须同时决定
   它的传输状态码，不可能只加变体不加状态：`ValidationError` 400、`Unauthorized` 401、`NotFound` 404、
   `Conflict` 409、`ModelRequestFailed` 502、`ToolExecutionFailed` 500、`RuntimeUnavailable` 503、

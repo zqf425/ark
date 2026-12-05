@@ -258,7 +258,8 @@ skill tail 之前）。不进入静态前缀（工作区相关文本会破坏 pr
 出现在 child seed 中，因此既保持 prompt-cache 字节稳定，也不会诱导没有 `delegate_task` 的 child 再次委派。
 
 持久计划（goal + todos）同样走动态尾部：`run_turn` 每回合从线程事件流重投影 `PlanView`
-（`ark_server::plan`），经 `history::plan_seed_message` 以
+（`ark_server::plan`，只回放 `ark_server::PLAN_EVENT_KINDS` 这一有界词汇，不克隆整份历史），经
+`history::plan_seed_message` 以
 `[thread plan - current objective and progress]` system 消息注入 seed 末尾（最贴近新用户消息）。
 todo 行使用共享的 `[ ]`/`[~]`/`[x]` 词汇（`ark_server::todo_marker`），与 `todo_write` 工具的
 回显一致。这使计划面板内容对上下文压缩免疫：压缩只折叠历史消息，seed 每回合从事件流重建，

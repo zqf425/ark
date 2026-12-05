@@ -51,7 +51,9 @@ pub use services::{
     ConfigView, CredentialService, FileService, KvService, LogService, MetricService,
     NotifyService, TraceService,
 };
-pub use store::{latest_child_runs, ChildRunRecord, SessionStore, SubscribeTicket, ThreadMeta};
+pub use store::{
+    latest_child_runs, ChildRunRecord, ProjectionReplay, SessionStore, SubscribeTicket, ThreadMeta,
+};
 pub use subagent::{
     stop_reason, SubagentOutcome, SubagentPolicy, SubagentPolicySource, SubagentRegistry,
     SubagentRequest, SubagentRunner,

@@ -136,6 +136,14 @@ impl SessionStore for GatedStore {
         self.inner.replay_attachment_events(thread).await
     }
 
+    async fn replay_events_of_kinds(
+        &self,
+        thread: ThreadId,
+        kinds: &[ark_contract::EventKind],
+    ) -> Result<ark_ports::ProjectionReplay> {
+        self.inner.replay_events_of_kinds(thread, kinds).await
+    }
+
     async fn highest_seq(&self, thread: ThreadId) -> Result<u64> {
         self.inner.highest_seq(thread).await
     }
