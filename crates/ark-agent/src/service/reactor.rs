@@ -202,10 +202,13 @@ struct StagedSteering {
 /// match — but only over phrasings that name the context window itself.
 /// `request too large` is deliberately absent: gateways also answer HTTP 413
 /// with it for body size (a base64 image, not history), and folding history for
-/// that is an irreversible loss that buys nothing.
+/// that is an irreversible loss that buys nothing. Bare size phrasings
+/// (`too many tokens`, `reduce the length`, `输入长度`) answer field-length and
+/// TPM questions just as well, so they only count next to a window word, and a
+/// quota answer never counts at all.
 fn is_context_overflow_error(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
-    [
+    if [
         // OpenAI / DeepSeek / vLLM family.
         "context length",
         "context_length",
@@ -213,19 +216,42 @@ fn is_context_overflow_error(message: &str) -> bool {
         "context window",
         // Anthropic: "input length and `max_tokens` exceed context limit: …".
         "context limit",
-        "input length and",
-        "too many tokens",
-        "prompt is too long",
-        "prompt too long",
-        "reduce the length",
         // Chinese gateways.
         "上下文长度",
         "上下文窗口",
         "上下文上限",
-        "输入长度",
     ]
     .iter()
     .any(|needle| lower.contains(needle))
+    {
+        return true;
+    }
+    // Only ever means the prompt itself did not fit.
+    if lower.contains("prompt is too long") || lower.contains("prompt too long") {
+        return true;
+    }
+    if [
+        "429",
+        "rate limit",
+        "rate_limit",
+        "tokens per minute",
+        "quota",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+    {
+        return false;
+    }
+    let names_context = lower.contains("context") || lower.contains("上下文");
+    names_context
+        && [
+            "input length and",
+            "too many tokens",
+            "reduce the length",
+            "输入长度",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
 }
 
 /// `provider:model` of the client this turn will call. The label is a
@@ -561,6 +587,10 @@ impl Reactor {
     /// request we estimated below the threshold did not fit. Raise the
     /// multiplier until the estimate reaches the threshold, so the next gate
     /// sees the overflow instead of sending the same oversized request again.
+    ///
+    /// The multiplier is clamped, so a heuristic that under-reports by more than
+    /// the clamp allows cannot reach the threshold on its own; the provider
+    /// already rejected this prefix, so the gate is told that directly.
     fn note_context_overflow(&mut self) {
         let estimated = self.last_prompt_estimate;
         let limit = self.machine.limits().context_limit_tokens;
@@ -572,6 +602,8 @@ impl Reactor {
             return;
         }
         self.token_scale = self.estimator().with_scale(calibrated).scale();
+        let recalculated = self.estimator().estimate_request(&self.request());
+        self.machine.set_prompt_estimate(recalculated.max(limit));
     }
 
     fn input_of(&self, kind: InputKind) -> TurnInput {

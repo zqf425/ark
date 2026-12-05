@@ -162,6 +162,9 @@ impl Reactor {
         self.append_tool_history(&call, &execution);
         self.machine.note_tool_calls(1);
         self.machine.record_calls(std::slice::from_ref(&call));
+        // Same reason as `dispatch`: the answer is in the history now, and the
+        // step checks the compaction threshold on the input returned below.
+        self.refresh_prompt_estimate();
         self.writer
             .append(self.events.tool_call_finished(
                 &call.call_id,

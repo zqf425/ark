@@ -117,16 +117,25 @@ HTTP 侧批准一条策略表明确拒绝的调用。
   每轮直接取 `实际 prompt_tokens / 估算值`（估算值已含当前倍率），忽略小于 1024 token 的样本，倍率钳制在
   `0.25..=4.0`；不做指数平滑——启发式误差是系统性的而非随机的，一次大 prompt 读数即可定标，平滑只会让
   两三轮的回合永远收敛不到实测值。provider 明确返回上下文超限错误时，倍率至少抬到"估算达到触发阈值"，
-  因为被拒请求的真实体积下界就是窗口本身。校准只影响后续请求，不回写 provider 配置。
+  因为被拒请求的真实体积下界就是窗口本身；倍率钳制抬不到阈值时（低估超过 4 倍）直接把门禁估算钉在
+  阈值上，被拒过的前缀不能继续按"未超限"判定。校准只影响后续请求，不回写 provider 配置。
 - 压缩检查发生在**每个**模型轮次之前，不只在 `Preparing`：`step` 的 `compact_or_call` 是唯一入口，
   `begin`、`after_tools`、`after_user_input`、`after_compaction` 都经它决定先折叠还是调用模型
   （`gate_resolved` 只派发工具，其结果回到 `after_tools` 时同样过这道门）。
   回合内工具循环会持续增长前缀，只在回合开始检查会让单个回合在阈值之上继续增长。
   `dispatch` 在本轮结果进入历史后重新估算 `prompt_estimate`，否则 `ToolsSettled` 上的判定
-  会滞后一轮（用的是本轮输出产生之前的数字）。判定用 `>=`：配置值本身就是触发点。
+  会滞后一轮（用的是本轮输出产生之前的数字）；`ask_user` 的答案进入历史后同样重估。
+  判定用 `>=`：配置值本身就是触发点。
 - `max_compactions` 只约束**未能把前缀压回阈值以下**的压缩（无可折叠项，或保留尾部本身就超阈值），
   用于阻断死循环；压回阈值以下的压缩不计入，因此长回合可以随自身增长反复折叠，不会在阈值处被预算判死。
-  provider 明确返回上下文超限错误时，reactor 每回合最多强制压缩重试一次；第二次同类错误直接按模型失败终结。
+  provider 明确返回上下文超限错误时，reactor 强制压缩重试；真正移除了上下文的折叠会重置该重试标记，
+  因此同一回合后续再次超限仍可重试（次数仍受 `max_compactions` 约束）。压缩预算耗尽后按
+  `TurnOutcome::failed`（`model_request_failed = false`）终结：窗口拒绝不是网关抖动，重发同一前缀只会
+  再压一次历史，自动恢复不得为它重开回合。
+- 超限判定只认点名窗口的措辞（`context length`/`maximum context`/`context window`/`context limit`/
+  `上下文长度|窗口|上限` 与 `prompt is too long`）；`too many tokens`、`reduce the length`、`输入长度`
+  这类只谈体积的措辞必须与 context/上下文共现才算，429、rate limit、TPM 与 quota 一律不算——为它们
+  折叠历史是不可逆的损失且毫无收益。
 - 压缩按完整请求估算分配预算：静态 system 前缀、动态保护上下文、工具 schema、staged steering、
   checkpoint、计划重述、最近尾部、消息/请求 framing 和 1024 token 安全余量都计入同一阈值。
 - 最近尾部同时受 `keep_recent_messages` 与剩余 token 预算约束，在预算内选择最大合法后缀；不能以
