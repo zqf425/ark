@@ -1,8 +1,7 @@
 /**
- * Message rows, ported from mainstream agent canvases: the user speaks in a
- * whale-tinted card hugging the right edge; ark answers in prose on the canvas
- * with a small identity avatar on the meta row. The turn's settled final reply
- * is framed as its own answer card (`ark-reply`).
+ * Message rows: the user speaks in a left-aligned quote card, ark answers in
+ * prose on the canvas with a small identity mark on the meta row. The turn's
+ * settled final reply is framed as its own answer card (`ark-reply`).
  *
  * Part of the Code screen stylesheet; split to stay under the 1000-line
  * per-file limit (design §7.10.2). Code-session.css is the entry. Colors come
@@ -30,9 +29,9 @@
   color: var(--ark-text-faint);
 }
 
-/* Small round identity glyph: the assistant is a hairline-ringed disc with
-   the wordmark inside — no bitmaps, pure CSS. The user bubble carries no
-   avatar: the right-aligned card already says who is speaking. */
+/* Small round identity slot: the assistant is a hairline-ringed disc holding
+   the linear brand glyph — no bitmaps, no wordmark. The user card carries no
+   mark: its left rule already says who is speaking. */
 .ark-msg__avatar {
   display: inline-flex;
   align-items: center;
@@ -41,29 +40,28 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  font-size: var(--ark-fs-micro);
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: 0.02em;
 }
 
 .ark-msg__avatar--assistant {
   background: var(--ark-bg-inset);
   border: 1px solid var(--ark-border-muted);
   color: var(--ark-text-dim);
-  font-size: var(--ark-fs-micro);
 }
 
-/* User bubble: right-aligned, asymmetric radius with the "direction" corner,
-   whale-light blue wash and matching hairline. */
+/* User request card: left-aligned quote card, not a right-aligned bubble.
+   The design language is "1px hairlines define hierarchy" and the assistant
+   prose already hangs off a 25px vertical rail — a right-aligned bubble broke
+   that rail and used a 14px radius the 5/7/10/12 scale does not contain. The
+   2px left rule carries "this is the user's request" without a second colour. */
 .ark-msg--user {
-  align-self: flex-end;
-  align-items: flex-end;
-  max-width: min(100%, 72%);
+  align-self: stretch;
+  align-items: flex-start;
+  max-width: 100%;
   border: 1px solid var(--ark-user-border);
-  border-radius: 14px 14px 4px 14px;
+  border-left: 2px solid var(--ark-user-border);
+  border-radius: var(--ark-radius);
   background: var(--ark-user-message);
-  box-shadow: var(--ark-shadow-ctl);
+  box-shadow: none;
   padding: var(--ark-space-3) var(--ark-space-4);
 }
 
@@ -147,8 +145,9 @@
 }
 
 .ark-msg--user .ark-msg__head {
-  /* The meta row follows the payload as a quiet footer line. */
-  padding-right: 2px;
+  /* The meta row follows the payload as a quiet footer line, now left-aligned
+     with the card's text column. */
+  padding-right: 0;
 }
 
 .ark-msg__author {
@@ -329,17 +328,37 @@
   word-break: break-word;
 }
 
-/* ---------- checkpoint: collapsed compaction handoff ---------- */
+/* ---------- fold summary language ---------- */
 
-/* Summary mirrors `.ark-reasoning`: quiet, accent-ruled, clearly not an error.
-   The body is model-facing handoff prose shown verbatim, preformatted. */
-.ark-checkpoint {
-  border-left: 2px solid var(--ark-accent-soft);
-  padding-left: 12px;
+/*
+ * One shape for every collapsed secondary row: reasoning, checkpoint, answered
+ * gate and folded earlier steps. They used to be three different treatments (a
+ * 2px accent rule, a dashed box at one radius, a dashed box at another), so
+ * "this is folded, not broken" had to be re-learned per row. A dashed border is
+ * now reserved for inherited/external rows (`ark-stream__inherited`).
+ */
+.ark-checkpoint,
+.ark-reasoning,
+.ark-answeredgate {
+  border: 1px solid var(--ark-border-muted);
+  border-radius: var(--ark-radius);
+  background: transparent;
   color: var(--ark-text-dim);
+  font-size: var(--ark-fs-ui);
   max-width: 100%;
+  padding: 6px 10px;
 }
 
+.ark-checkpoint:hover,
+.ark-reasoning:hover,
+.ark-answeredgate:hover {
+  border-color: var(--ark-border);
+  background: var(--ark-bg-hover);
+}
+
+/* ---------- checkpoint: collapsed compaction handoff ---------- */
+
+/* The body is model-facing handoff prose shown verbatim, preformatted. */
 .ark-checkpoint__summary {
   cursor: pointer;
   font-size: var(--ark-fs-ui);
@@ -382,14 +401,7 @@
   font-family: var(--ark-mono);
 }
 
-/* ---------- reasoning: quiet, accent-ruled aside ---------- */
-
-.ark-reasoning {
-  border-left: 2px solid var(--ark-accent-soft);
-  padding-left: 12px;
-  color: var(--ark-text-dim);
-  max-width: 100%;
-}
+/* ---------- reasoning ---------- */
 
 .ark-reasoning__summary {
   cursor: pointer;
@@ -470,10 +482,16 @@
 }
 
 /* Inside the process card the reasoning block is a timeline entry: the rail
-   replaces the accent rule, the spark node replaces the chevron. */
+   replaces the fold box, the spark node replaces the chevron. */
 .ark-process .ark-reasoning {
-  border-left: 0;
-  padding-left: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.ark-process .ark-reasoning:hover {
+  background: transparent;
 }
 
 .ark-process .ark-reasoning__summary {
@@ -632,21 +650,15 @@
 /*
  * One collapsed line per answered user-input gate, anchored into its turn
  * (see AnsweredGateRow). Quiet by design: the settled Q&A is history, so the
- * row borrows the folded-summary language of ark-foldedtools rather than the
- * live gate card's attention-drawing shell. Expansion reveals the verbatim
- * prompt and answer.
+ * row uses the shared fold language rather than the live gate card's
+ * attention-drawing shell. Expansion reveals the verbatim prompt and answer.
+ * Border/radius/background come from the fold group above.
  */
 .ark-answeredgate {
-  border: 1px dashed var(--ark-border-muted);
-  border-radius: var(--ark-radius);
-  background: var(--ark-card-soft);
-  font-size: var(--ark-fs-ui);
   transition: border-color 120ms ease;
 }
 
-.ark-answeredgate:hover,
 .ark-answeredgate[open] {
-  border-style: solid;
   border-color: var(--ark-border);
 }
 
@@ -654,7 +666,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 10px;
+  padding: 0;
   cursor: pointer;
   color: var(--ark-text-dim);
   list-style: none;
@@ -693,7 +705,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 2px 12px 10px;
+  padding: 6px 0 0;
 }
 
 .ark-answeredgate__question,
