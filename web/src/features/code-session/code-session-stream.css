@@ -1,6 +1,12 @@
 /**
  * Stream surface: canvas column, turns, jump pill, usage footer and notices.
  *
+ * ARK // APEX: the canvas is a telemetry strip, not a chat column. Structure is
+ * carried by 1px hairlines and the vertical timeline rail; nothing here paints
+ * an opaque plate over `.ark-stream__scroll` / `.ark-stream__content`, so the
+ * chat backdrop (user image or accent skin) keeps reading through the cards.
+ * The accent appears only where a row is live or selected.
+ *
  * Part of the Code screen stylesheet; split to stay under the 1000-line
  * per-file limit (design §7.10.2). Code-session.css is the entry; the thread
  * rail lives in code-session-threads.css and message bubbles in
@@ -33,9 +39,9 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  /* Turn-to-turn breathing room, a 1.25rem timeline gap. */
-  gap: 20px;
-  padding: 26px max(24px, calc((100% - var(--ark-canvas-width)) / 2)) 16px;
+  /* Turn-to-turn rhythm: tight enough that two turns read as one run. */
+  gap: 16px;
+  padding: 20px max(24px, calc((100% - var(--ark-canvas-width)) / 2)) 14px;
 }
 
 /*
@@ -49,23 +55,30 @@
   gap: inherit;
 }
 
-/* Disclosure control for a fork's inherited transcript prefix. */
+/* Disclosure control for a fork's inherited transcript prefix. The dashed
+   hairline is reserved for this "not mine, inherited" case. */
 .ark-stream__inherited {
   align-self: flex-start;
-  border: 1px dashed var(--ark-border-muted);
+  border: 1px dashed var(--ark-border);
   border-radius: var(--ark-radius-sm);
   background: transparent;
   color: var(--ark-text-faint);
   font: inherit;
   font-size: var(--ark-fs-ui);
-  padding: 6px 10px;
+  padding: 4px 10px;
   cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.ark-stream__inherited:hover {
+  border-color: var(--ark-border-strong);
+  color: var(--ark-text-dim);
 }
 
 .ark-turn {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .ark-stream__hint {
@@ -88,33 +101,35 @@
 }
 
 .ark-stream__emptykicker {
-  margin: 0 0 6px;
-  color: var(--ark-accent);
-  font-size: var(--ark-fs-ui);
-  font-weight: 600;
-  letter-spacing: 0.14em;
+  margin: 0 0 4px;
+  color: var(--ark-text-faint);
+  font-family: var(--ark-display);
+  font-size: var(--ark-fs-meta);
+  font-weight: 700;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
 .ark-stream__emptycall .ark-empty {
-  gap: 8px;
+  gap: 6px;
   padding: 0;
 }
 
 .ark-stream__emptycall .ark-empty__title {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-display);
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 700;
+  letter-spacing: 0.01em;
 }
 
 .ark-stream__emptycall .ark-empty__hint {
   max-width: 42ch;
   font-size: var(--ark-fs-body);
-  line-height: 1.7;
+  line-height: 1.6;
 }
 
 .ark-stream__emptycall .ark-empty__action {
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 /* ---------- jump pill ---------- */
@@ -123,16 +138,18 @@
   position: absolute;
   right: 24px;
   bottom: 128px;
-  border: 1px solid var(--ark-border-muted);
-  background: var(--ark-card-ghost);
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius-sm);
+  background: color-mix(in srgb, var(--ark-bg-raised) 88%, transparent);
   backdrop-filter: blur(10px) saturate(1.1);
   color: var(--ark-text-dim);
-  border-radius: 999px;
-  padding: 6px 14px;
+  padding: 5px 12px;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 550;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   cursor: pointer;
-  box-shadow: var(--ark-shadow-ctl);
+  transition: border-color 120ms ease, color 120ms ease;
 }
 
 .ark-stream__jump:hover {
@@ -142,11 +159,12 @@
 
 /* ---------- turn process card (work card) ---------- */
 
+/* The card is a translucent plate on hairlines: the backdrop reads through it,
+   and the only shadow in the canvas is the one a floating layer needs. */
 .ark-process {
   border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius-lg);
-  background: var(--ark-card-soft);
-  box-shadow: var(--ark-shadow-ctl);
+  border-radius: var(--ark-radius);
+  background: color-mix(in srgb, var(--ark-bg-raised) 88%, transparent);
   overflow: hidden;
   max-width: 100%;
   transition: border-color 120ms ease;
@@ -156,24 +174,42 @@
   border-color: var(--ark-border);
 }
 
+/* Live is a state, so it earns both the accent hairline and the signature
+   chamfer: the card that is currently running is the one cut corner in view. */
 .ark-process.is-live {
   border-color: var(--ark-accent-dim);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--ark-chamfer-sm)) 0,
+    100% var(--ark-chamfer-sm),
+    100% 100%,
+    0 100%
+  );
 }
 
 .ark-process__head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
+  padding: 6px 12px;
   cursor: pointer;
   list-style: none;
   font-size: var(--ark-fs-ui);
   color: var(--ark-text-dim);
   user-select: none;
+  transition: background 120ms ease;
 }
 
 .ark-process__head:hover {
   background: var(--ark-bg-hover);
+}
+
+.ark-process.is-live .ark-process__head {
+  background: color-mix(in srgb, var(--ark-accent) 8%, transparent);
+}
+
+.ark-process.is-live .ark-process__head:hover {
+  background: color-mix(in srgb, var(--ark-accent) 13%, transparent);
 }
 
 .ark-process__head::-webkit-details-marker {
@@ -193,7 +229,9 @@
 }
 
 .ark-process__title {
-  font-weight: 600;
+  font-family: var(--ark-display);
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--ark-text);
   flex: none;
   white-space: nowrap;
@@ -203,10 +241,14 @@
   color: var(--ark-accent);
 }
 
+/* Step count: a metric, so it takes the display face and tabular figures. */
 .ark-process__meta {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   color: var(--ark-text-faint);
-  font-family: var(--ark-mono);
   flex: none;
   white-space: nowrap;
 }
@@ -215,9 +257,12 @@
    the header's summary line, so it takes no auto margin. The chevron's own
    `margin-left: auto` keeps pushing itself to the row's right edge. */
 .ark-process__duration {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   color: var(--ark-text-dim);
-  font-family: var(--ark-mono);
   flex: none;
   white-space: nowrap;
 }
@@ -226,11 +271,10 @@
   border-top: 1px solid var(--ark-border-muted);
   /* Left padding places the 16px status nodes' center on the rail (20px + 1px
      half-width): rows read as one vertical timeline, Qoder-style. */
-  padding: 8px 12px 10px 13px;
+  padding: 6px 12px 8px 13px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  background: var(--ark-bg-raised);
+  gap: 1px;
   position: relative;
 }
 
@@ -242,10 +286,9 @@
   content: '';
   position: absolute;
   left: 20px;
-  top: 14px;
-  bottom: 14px;
-  width: 2px;
-  border-radius: 999px;
+  top: 12px;
+  bottom: 12px;
+  width: 1px;
   background: var(--ark-border);
 }
 
@@ -260,21 +303,22 @@
 }
 
 /* Folded earlier-steps summary row inside the process card: the shared fold
-   language (1px solid hairline, 7px radius), aligned to the same grid so
+   language (1px solid hairline, small radius), aligned to the same grid so
    expanding swaps it for real rows. */
 .ark-foldedtools {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 6px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   background: transparent;
   color: var(--ark-text-dim);
   font-size: var(--ark-fs-ui);
   cursor: pointer;
   text-align: left;
+  transition: border-color 120ms ease, background 120ms ease;
 }
 
 .ark-foldedtools:hover {
@@ -291,17 +335,11 @@
   color: var(--ark-text-faint);
 }
 
-/* Live status dot, shared by the process card and the header pill. */
+/* Live status dot, shared by the process card and the header pill. A static
+   accent ring: the live state is a colour, not a looping animation. */
 .ark-dot--live {
   background: var(--ark-accent);
   box-shadow: 0 0 0 2px var(--ark-accent-soft);
-  animation: ark-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes ark-pulse {
-  50% {
-    opacity: 0.45;
-  }
 }
 
 /* ---------- jump rail: one dash per turn on the right edge ---------- */
@@ -314,7 +352,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   z-index: 3;
   overflow-y: auto;
   padding: 4px 2px;
@@ -323,11 +361,11 @@
 .ark-jumprail button {
   position: relative;
   flex: none;
-  width: 16px;
-  height: 3px;
+  width: 14px;
+  height: 2px;
   border: 0;
   padding: 0;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--ark-scrollbar-thumb);
   cursor: pointer;
   transition: background 120ms ease, width 120ms ease;
@@ -336,17 +374,17 @@
 /* The newest turn is the one being read: longer and accent-coloured, so the
    rail answers "where am I" without hovering. */
 .ark-jumprail button.is-current {
-  width: 26px;
+  width: 24px;
   background: var(--ark-accent);
 }
 
 .ark-jumprail button:hover {
   background: var(--ark-accent);
-  width: 22px;
+  width: 20px;
 }
 
 .ark-jumprail button.is-current:hover {
-  width: 26px;
+  width: 24px;
 }
 
 /* Hover preview: the turn's own label, shown to the left of the dash. */
@@ -356,13 +394,17 @@
   top: 50%;
   transform: translateY(-50%);
   max-width: 220px;
-  padding: 3px 8px;
+  padding: 2px 8px;
   border: 1px solid var(--ark-border);
   border-radius: var(--ark-radius-sm);
   background: var(--ark-card-strong);
   box-shadow: var(--ark-shadow-card);
   color: var(--ark-text-dim);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -386,7 +428,7 @@
   align-items: baseline;
   gap: 8px;
   max-width: 100%;
-  padding: 2px 2px;
+  padding: 2px;
   font-size: var(--ark-fs-ui);
   color: var(--ark-text-dim);
 }
@@ -397,15 +439,20 @@
 
 .ark-liveactivity__label {
   flex: none;
-  font-weight: 600;
+  font-family: var(--ark-display);
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--ark-accent);
 }
 
 .ark-liveactivity__meta {
   flex: none;
   white-space: nowrap;
-  font-family: var(--ark-mono);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   color: var(--ark-text-faint);
 }
 
@@ -415,16 +462,6 @@
   white-space: nowrap;
   color: var(--ark-text-faint);
   font-size: var(--ark-fs-ui);
-  animation: ark-trail-in 400ms ease;
-}
-
-@keyframes ark-trail-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 /* ---------- background-child banner + composer hint ---------- */
@@ -436,10 +473,10 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px max(24px, calc((100% - var(--ark-canvas-width)) / 2));
+  gap: 2px;
+  padding: 6px max(24px, calc((100% - var(--ark-canvas-width)) / 2));
   border-bottom: 1px solid var(--ark-border-muted);
-  background: var(--ark-card-soft);
+  background: color-mix(in srgb, var(--ark-bg-raised) 88%, transparent);
 }
 
 .ark-childbanner__row {
@@ -450,13 +487,14 @@
   min-width: 0;
   border: 0;
   background: transparent;
-  padding: 4px 8px;
+  padding: 3px 8px;
   border-radius: var(--ark-radius-sm);
   font: inherit;
   font-size: var(--ark-fs-ui);
   color: var(--ark-text-dim);
   cursor: pointer;
   text-align: left;
+  transition: background 120ms ease;
 }
 
 .ark-childbanner__row:hover {
@@ -469,15 +507,18 @@
   height: 7px;
 }
 
+/* "background" tag: a live-state marker, so the accent is legitimate here. */
 .ark-childbanner__tag {
   flex: none;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   color: var(--ark-accent);
   background: var(--ark-accent-soft);
-  border-radius: 999px;
-  padding: 1px 8px;
+  border: 1px solid var(--ark-hairline-accent);
+  border-radius: var(--ark-radius-sm);
+  padding: 0 6px;
 }
 
 .ark-childbanner__label {
@@ -493,8 +534,11 @@
   margin-left: auto;
   flex: none;
   white-space: nowrap;
-  font-family: var(--ark-mono);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   color: var(--ark-text-faint);
 }
 
@@ -519,7 +563,7 @@
    line above the composer, same vocabulary as the banner. */
 .ark-childhint {
   margin: 0;
-  padding: 4px 24px 6px;
+  padding: 3px 24px 5px;
   text-align: center;
   font-size: var(--ark-fs-ui);
   color: var(--ark-text-faint);

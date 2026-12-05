@@ -1,7 +1,11 @@
 /**
- * Message rows: the user speaks in a left-aligned quote card, ark answers in
+ * Message rows: the user speaks in a left-aligned request plate, ark answers in
  * prose on the canvas with a small identity mark on the meta row. The turn's
  * settled final reply is framed as its own answer card (`ark-reply`).
+ *
+ * ARK // APEX: the request plate is the second (and last) chamfered surface in
+ * the canvas — the live process card owns the other one. Everything else is a
+ * hairline and a translucent plate so the chat backdrop keeps reading through.
  *
  * Part of the Code screen stylesheet; split to stay under the 1000-line
  * per-file limit (design §7.10.2). Code-session.css is the entry. Colors come
@@ -24,13 +28,13 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  min-height: 22px;
+  min-height: 20px;
   font-size: var(--ark-fs-meta);
   color: var(--ark-text-faint);
 }
 
-/* Small round identity slot: the assistant is a hairline-ringed disc holding
-   the linear brand glyph — no bitmaps, no wordmark. The user card carries no
+/* Small identity slot: the assistant is a hairline-ringed square holding the
+   linear brand glyph — no bitmaps, no wordmark. The user card carries no
    mark: its left rule already says who is speaking. */
 .ark-msg__avatar {
   display: inline-flex;
@@ -39,20 +43,21 @@
   flex: none;
   width: 18px;
   height: 18px;
-  border-radius: 50%;
+  border-radius: var(--ark-radius-sm);
 }
 
 .ark-msg__avatar--assistant {
   background: var(--ark-bg-inset);
-  border: 1px solid var(--ark-border-muted);
+  border: 1px solid var(--ark-border);
   color: var(--ark-text-dim);
 }
 
-/* User request card: left-aligned quote card, not a right-aligned bubble.
+/* User request card: left-aligned plate, not a right-aligned bubble.
    The design language is "1px hairlines define hierarchy" and the assistant
    prose already hangs off a 25px vertical rail — a right-aligned bubble broke
    that rail and used a 14px radius the 5/7/10/12 scale does not contain. The
-   2px left rule carries "this is the user's request" without a second colour. */
+   2px left rule carries "this is the user's request" without a second colour,
+   and the chamfered top-right corner is the console's signature cut. */
 .ark-msg--user {
   align-self: stretch;
   align-items: flex-start;
@@ -60,15 +65,22 @@
   border: 1px solid var(--ark-user-border);
   border-left: 2px solid var(--ark-user-border);
   border-radius: var(--ark-radius);
-  background: var(--ark-user-message);
+  background: color-mix(in srgb, var(--ark-user-message) 88%, transparent);
   box-shadow: none;
-  padding: var(--ark-space-3) var(--ark-space-4);
+  padding: var(--ark-space-2) var(--ark-space-3);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--ark-chamfer-sm)) 0,
+    100% var(--ark-chamfer-sm),
+    100% 100%,
+    0 100%
+  );
 }
 
 .ark-msg--user .ark-msg__body {
   font-size: var(--ark-fs-read);
   font-weight: 500;
-  line-height: 1.65;
+  line-height: 1.6;
   color: var(--ark-text);
 }
 
@@ -77,8 +89,8 @@
 .ark-msg__attachments {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: var(--ark-space-2);
+  gap: 4px;
+  margin-top: var(--ark-space-1);
   max-width: 100%;
 }
 
@@ -88,7 +100,7 @@
   position: relative;
   display: inline-flex;
   max-width: 100%;
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
 }
 
 .ark-msg-attachment--warn {
@@ -108,7 +120,7 @@
   background: transparent;
   border: 0;
   border-radius: 0;
-  padding: 2px 0;
+  padding: 1px 0;
 }
 
 .ark-msg--assistant .ark-msg__body--prose {
@@ -151,7 +163,9 @@
 }
 
 .ark-msg__author {
-  font-weight: 600;
+  font-family: var(--ark-display);
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--ark-text-dim);
 }
 
@@ -159,19 +173,23 @@
   display: none;
 }
 
+/* Clock: a metric, so the display face plus tabular figures. */
 .ark-msg__time {
-  font-family: var(--ark-mono);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Which model this message was sent with: a quiet mono chip beside the
+/* Which model this message was sent with: an id, so it stays mono beside the
    clock, exactly as loud as the timestamp it accompanies. */
 .ark-msg__model {
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-meta);
   color: var(--ark-text-faint);
   border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   padding: 0 5px;
   line-height: 1.5;
   max-width: 260px;
@@ -194,7 +212,7 @@
  */
 .ark-msg__body--prose {
   white-space: normal;
-  line-height: 1.66;
+  line-height: 1.6;
   font-size: var(--ark-fs-read);
 }
 
@@ -208,18 +226,18 @@
    the prose body keeps its normal color except for hard failures. */
 .ark-msg--assistant.is-failed .ark-msg__avatar--assistant {
   color: var(--ark-error-strong);
-  border-color: var(--ark-error-wash);
+  border-color: var(--ark-error-line);
   background: var(--ark-error-wash);
 }
 
 /* ---------- final reply: the turn's settled answer card ---------- */
 
 /*
- * Only the promoted final reply gets this frame: white card, hairline border,
- * a check-marked title row above a full-width rule, and the copy action on a
- * footer row at the bottom-right. Inline narration inside the process card
- * keeps the plain assistant bubble, so "process → answer" reads as two distinct
- * shapes. Colors come from the shared tokens only.
+ * Only the promoted final reply gets this frame: a translucent plate on a
+ * hairline, a check-marked title row above a full-width rule, and the copy
+ * action on a footer row at the bottom-right. Inline narration inside the
+ * process card keeps the plain assistant bubble, so "process → answer" reads as
+ * two distinct shapes. Colors come from the shared tokens only.
  */
 .ark-reply {
   display: flex;
@@ -227,26 +245,27 @@
   gap: 4px;
   max-width: 100%;
   min-width: 0;
-  border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius-lg);
-  background: var(--ark-card-soft);
-  box-shadow: var(--ark-shadow-ctl);
-  padding: 10px 16px 14px;
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius);
+  background: color-mix(in srgb, var(--ark-bg-raised) 88%, transparent);
+  padding: 8px 14px 10px;
   transition: border-color 120ms ease;
 }
 
 .ark-reply:hover {
-  border-color: var(--ark-border);
+  border-color: var(--ark-border-strong);
 }
 
 .ark-reply__head {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 30px;
+  min-height: 26px;
   border-bottom: 1px solid var(--ark-border-muted);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-body);
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--ark-text);
 }
 
@@ -263,7 +282,7 @@
 }
 
 .ark-reply__title {
-  letter-spacing: 0.01em;
+  letter-spacing: 0.02em;
 }
 
 /*
@@ -282,18 +301,23 @@
 }
 
 .ark-reply__time {
-  font-family: var(--ark-mono);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   color: var(--ark-text-faint);
 }
 
 /* Measured model time of this turn, in the title row after the label. Only
    step-less turns carry it here (a turn with steps shows the clock in its
-   process-card header); quiet mono keeps it subordinate to the title. */
+   process-card header); tabular figures keep it subordinate to the title. */
 .ark-reply__duration {
-  font-family: var(--ark-mono);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  font-weight: 400;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   color: var(--ark-text-dim);
 }
 
@@ -322,8 +346,8 @@
  */
 .ark-reply__body {
   white-space: normal;
-  padding-top: 6px;
-  line-height: 1.66;
+  padding-top: 4px;
+  line-height: 1.6;
   font-size: var(--ark-fs-read);
   word-break: break-word;
 }
@@ -341,12 +365,13 @@
 .ark-reasoning,
 .ark-answeredgate {
   border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   background: transparent;
   color: var(--ark-text-dim);
   font-size: var(--ark-fs-ui);
   max-width: 100%;
-  padding: 6px 10px;
+  padding: 4px 8px;
+  transition: border-color 120ms ease, background 120ms ease;
 }
 
 .ark-checkpoint:hover,
@@ -385,17 +410,20 @@
 
 .ark-checkpoint__meta {
   color: var(--ark-text-faint);
-  font-family: var(--ark-mono);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .ark-checkpoint__body {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--ark-text-faint);
   font-size: var(--ark-fs-ui);
-  line-height: 1.6;
+  line-height: 1.55;
   max-height: 320px;
   overflow: auto;
   font-family: var(--ark-mono);
@@ -429,8 +457,11 @@
 
 .ark-reasoning__meta {
   color: var(--ark-text-faint);
-  font-family: var(--ark-mono);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   margin-left: auto;
   flex: none;
   white-space: nowrap;
@@ -441,8 +472,10 @@
 .ark-reasoning__label {
   flex: none;
   white-space: nowrap;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 /* One-line preview of what the stretch was about ("已思考 · …"): quiet,
@@ -465,9 +498,8 @@
   justify-content: center;
   width: 16px;
   height: 16px;
-  border-radius: 50%;
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-raised);
-  box-shadow: 0 0 0 2px var(--ark-bg-raised);
   color: var(--ark-accent);
 }
 
@@ -495,7 +527,7 @@
 }
 
 .ark-process .ark-reasoning__summary {
-  padding: 3px 6px 3px 0;
+  padding: 2px 6px 2px 0;
   border-radius: var(--ark-radius-sm);
 }
 
@@ -512,25 +544,27 @@
 }
 
 .ark-reasoning__body {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--ark-text-faint);
   font-size: var(--ark-fs-body);
-  line-height: 1.6;
+  line-height: 1.55;
   max-height: 320px;
   overflow: auto;
 }
 
 /* ---------- streaming caret ---------- */
 
+/* A 2px terminal bar, not a rounded block: the caret is the one thing that
+   keeps moving while a reply streams, so it stays an ambient state signal. */
 .ark-caret {
   display: inline-block;
-  width: 6px;
-  height: 15px;
+  width: 2px;
+  height: 1em;
   margin-left: 2px;
   vertical-align: -2px;
-  border-radius: 1px;
+  border-radius: 0;
   background: var(--ark-accent);
   animation: ark-blink 1s step-end infinite;
 }
@@ -553,8 +587,9 @@
 /*
  * A recognized `/skill-id` renders as a compact chip, following the same
  * visual language mainstream coding agents use for `@file` and `/command`
- * references: a rounded rectangle with a quiet, clearly-bounded fill, label
- * sized like the surrounding text, and a little breathing room on each side.
+ * references: a small-radius rectangle with a quiet, clearly-bounded fill,
+ * label sized like the surrounding text, and a little breathing room on each
+ * side.
  *
  * The chip lives under the composer's textarea (DraftHighlight) or inline in a
  * message bubble. Its extra width comes from horizontal padding, which is
@@ -567,8 +602,8 @@
   display: inline;
   padding: 2px 5px;
   margin: 0 -5px;
-  border-radius: 6px;
-  /* Tinted pill like the @file / /command tokens of mainstream agent
+  border-radius: var(--ark-radius-sm);
+  /* Tinted plate like the @file / /command tokens of mainstream agent
      composers; the faint hairline only adds edge contrast in dark mode. */
   background: color-mix(in srgb, var(--ark-skill) 13%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ark-skill) 14%, transparent);
@@ -601,8 +636,10 @@
   gap: 4px;
   vertical-align: bottom;
   color: var(--ark-skill);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-body);
   font-weight: 600;
+  letter-spacing: 0.02em;
   line-height: 1.4;
 }
 
@@ -623,7 +660,7 @@
   justify-content: center;
   padding: 2px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--ark-radius-sm);
   background: transparent;
   color: inherit;
   opacity: 0.7;
@@ -691,6 +728,9 @@
 
 .ark-answeredgate__label {
   flex: none;
+  font-family: var(--ark-display);
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--ark-ok);
 }
 
@@ -704,8 +744,8 @@
 .ark-answeredgate__body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px 0 0;
+  gap: 4px;
+  padding: 4px 0 0;
 }
 
 .ark-answeredgate__question,

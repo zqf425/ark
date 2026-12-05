@@ -1,9 +1,11 @@
 /**
- * Tool cards, tool results, error and notice rows, restyled after the
- * Tool entry: soft rounded cards with a floating shadow, mono tool
- * names and uppercase section labels. Each card opens with a glyph disc whose
- * icon is picked from the tool family (read / write / exec / search), like
- * mainstream agent activity rows.
+ * Tool cards, tool results, error and notice rows.
+ *
+ * ARK // APEX: a tool row is a telemetry line, not a card in a card. The
+ * localized family label carries the display face, the raw tool name stays mono
+ * because it is an identifier, and the verdict node is a square LED on the
+ * timeline rail. Standalone cards (child-run viewer) keep a hairline plate so
+ * they still read as a container.
  *
  * Part of the Code screen stylesheet; split to stay under the 1000-line
  * per-file limit (design §7.10.2). Code-session.css is the entry. Colors come
@@ -16,9 +18,8 @@
 .ark-tool,
 .ark-toolresult {
   border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius-lg);
-  background: var(--ark-card-soft);
-  box-shadow: var(--ark-shadow-ctl);
+  border-radius: var(--ark-radius);
+  background: color-mix(in srgb, var(--ark-bg-raised) 88%, transparent);
   overflow: hidden;
   max-width: 100%;
   transition: border-color 120ms ease;
@@ -34,7 +35,7 @@
 }
 
 .ark-tool--bare {
-  padding: 8px 10px;
+  padding: 6px 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -45,7 +46,7 @@
 .ark-toolresult__head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -54,7 +55,7 @@
   width: 100%;
   border: 0;
   background: none;
-  padding: 7px 12px;
+  padding: 5px 10px;
   text-align: left;
   font: inherit;
   color: inherit;
@@ -86,15 +87,15 @@
   font-size: var(--ark-fs-micro);
 }
 
-/* Glyph disc: a quiet tinted circle carrying the tool-family icon, so a wall
-   of cards scans by shape before reading the names. */
+/* Glyph plate: a quiet inset square carrying the tool-family icon, so a wall
+   of rows scans by shape before reading the names. */
 .ark-tool__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-inset);
   color: var(--ark-text-dim);
@@ -135,30 +136,34 @@
   --ark-tool-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'/%3E%3C/svg%3E");
 }
 
+/* The raw tool name is an identifier: mono, and quieter than the label. */
 .ark-tool__name,
 .ark-toolresult__name {
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-meta);
   font-weight: 500;
-  color: var(--ark-text-dim);
+  color: var(--ark-text-faint);
   flex: none;
 }
 
 /* Localized meaning label ("终端命令", "读取文件"): the primary scan target of
-   a timeline row; the raw mono tool name rides along quieter for precision. */
+   a timeline row, so it takes the display face; the raw mono tool name rides
+   along quieter for precision. */
 .ark-tool__family {
   flex: none;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--ark-text);
 }
 
 /* ---------- lifecycle status node (timeline rail) ---------- */
 
 /* One node vocabulary for every activity surface: tool rows, the live
-   activity mirror and the running process header. Filled discs for settled
-   verdicts (check / cross knocked out of the disc), a spinning arc while the
-   call runs. The disc's own background covers the rail line behind it. */
+   activity mirror and the running process header. Filled squares for settled
+   verdicts (check / cross knocked out of the node), a spinning arc while the
+   call runs. The node's own background covers the rail line behind it. */
 .ark-tool__status {
   flex: none;
   display: inline-flex;
@@ -166,7 +171,7 @@
   justify-content: center;
   width: 16px;
   height: 16px;
-  border-radius: 50%;
+  border-radius: var(--ark-radius-sm);
 }
 
 .ark-tool__status::before {
@@ -193,11 +198,12 @@
 
 .ark-tool__status--live {
   background: var(--ark-bg-raised);
-  box-shadow: 0 0 0 2px var(--ark-bg-raised);
   color: var(--ark-accent);
   --ark-status-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M12 3a9 9 0 1 0 9 9'/%3E%3C/svg%3E");
 }
 
+/* The spinner is the only way a running call says "still running", so it stays
+   an ambient state signal rather than a user-action transition. */
 .ark-tool__status--live::before {
   width: 12px;
   height: 12px;
@@ -210,11 +216,15 @@
   }
 }
 
+/* Duration in ms: a metric, so display face plus tabular figures. */
 .ark-tool__meta,
 .ark-toolresult__meta {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   color: var(--ark-text-faint);
-  font-family: var(--ark-mono);
 }
 
 /* Verdict and duration stay on one line; a squeezed chip must not wrap its
@@ -227,7 +237,8 @@
   white-space: nowrap;
 }
 
-/* One-line argument digest in the collapsed header: quiet mono, clipped. */
+/* One-line argument digest in the collapsed header: it is a path/command, so
+   quiet mono, clipped. */
 .ark-tool__digest {
   flex: 1 1 auto;
   min-width: 0;
@@ -262,10 +273,11 @@
   border: 1px solid var(--ark-border-muted);
   border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-inset);
-  padding: 2px 7px;
+  padding: 1px 6px;
   cursor: pointer;
   font: inherit;
   max-width: 40%;
+  transition: border-color 120ms ease, background 120ms ease;
 }
 
 .ark-tool__filechip:hover {
@@ -309,7 +321,7 @@
   gap: 4px;
   max-width: 100%;
   border: 1px solid var(--ark-border-muted);
-  border-radius: 5px;
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-inset);
   padding: 0.1em 0.45em;
   cursor: pointer;
@@ -336,41 +348,42 @@
 
 .ark-tool__body {
   border-top: 1px solid var(--ark-border-muted);
-  background: var(--ark-bg-raised);
-  padding: 10px 12px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .ark-tool__section {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
+/* Section header of an opened card: display face, tracked, no uppercase —
+   the label is short enough to read as a caption without shouting. */
 .ark-tool__label {
   margin: 0;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   color: var(--ark-text-faint);
-  font-weight: 600;
 }
 
 .ark-tool__output {
   margin: 0;
-  padding: 8px 10px;
+  padding: 6px 8px;
   background: var(--ark-terminal-bg);
   border: 1px solid var(--ark-border-muted);
   border-radius: var(--ark-radius-sm);
-  max-height: 340px;
+  max-height: 280px;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--ark-terminal-text);
   font-size: var(--ark-fs-ui);
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 .ark-tool__note {
@@ -381,7 +394,7 @@
 
 /* Standalone tool-result row: content sits flush under its header. */
 .ark-toolresult .ark-tool__output {
-  margin: 0 12px 10px;
+  margin: 0 10px 8px;
   width: auto;
 }
 
@@ -391,15 +404,17 @@
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  border: 1px solid transparent;
+  border: 1px solid var(--ark-error-line);
+  border-left: 2px solid var(--ark-error);
   background: var(--ark-error-wash);
-  border-radius: var(--ark-radius-lg);
-  padding: 8px 12px;
+  border-radius: var(--ark-radius);
+  padding: 6px 10px;
   max-width: 100%;
 }
 
 .ark-errorrow__mark {
   color: var(--ark-error);
+  font-family: var(--ark-display);
   font-weight: 700;
   line-height: 1.4;
 }
@@ -421,8 +436,11 @@
 
 .ark-errorrow__meta {
   color: var(--ark-text-faint);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  font-family: var(--ark-mono);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .ark-notice {
@@ -441,7 +459,6 @@
 .ark-process .ark-toolresult {
   border: 0;
   background: transparent;
-  box-shadow: none;
   border-radius: var(--ark-radius-sm);
 }
 
@@ -452,7 +469,7 @@
 }
 
 .ark-process .ark-tool__head {
-  padding: 3px 6px 3px 0;
+  padding: 2px 6px 2px 0;
   gap: 8px;
 }
 
@@ -494,5 +511,5 @@
   border-top: 0;
   background: transparent;
   margin-left: 24px;
-  padding: 2px 6px 8px 0;
+  padding: 2px 6px 6px 0;
 }

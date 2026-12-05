@@ -1,21 +1,25 @@
 /**
  * Empty-state hero illustration: a CSS-only "desk" window, ported from the
  * The hero stage. Colours come from the shared tokens only.
+ *
+ * ARK // APEX: the empty state is a schematic of the console, so it is drawn in
+ * chassis neutrals only — no traffic-light dots and no accent bar, because
+ * neither is a state here. It is a poster element, and the accent is reserved
+ * for state.
  */
 /* ---------- empty-state hero: the "desk" illustration ---------- */
 
 .ark-hero-stage {
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .ark-hero-stage__window {
   width: min(420px, 82vw);
-  height: 150px;
+  height: 132px;
   margin: 0 auto;
-  border-radius: 22px;
+  border-radius: var(--ark-radius);
   border: 1px solid var(--ark-border);
-  background: var(--ark-card-strong);
-  box-shadow: var(--ark-shadow-2), inset 0 1px 0 var(--ark-card-ghost);
+  background: color-mix(in srgb, var(--ark-bg-raised) 88%, transparent);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -23,52 +27,40 @@
 
 .ark-hero-stage__bar {
   display: flex;
-  gap: 6px;
-  padding: 10px 14px;
+  gap: 5px;
+  padding: 7px 10px;
   border-bottom: 1px solid var(--ark-border-muted);
 }
 
+/* Three neutral squares: a title-bar rhythm, not a window-manager decoration. */
 .ark-hero-stage__bar i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-}
-
-.ark-hero-stage__bar i:nth-child(1) {
-  background: var(--ark-error);
-  opacity: 0.7;
-}
-
-.ark-hero-stage__bar i:nth-child(2) {
-  background: var(--ark-warn);
-  opacity: 0.7;
-}
-
-.ark-hero-stage__bar i:nth-child(3) {
-  background: var(--ark-ok);
-  opacity: 0.7;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--ark-radius-sm);
+  background: var(--ark-border-strong);
 }
 
 .ark-hero-stage__canvas {
   flex: 1;
   display: flex;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: 10px;
+  padding: 10px 12px;
   min-height: 0;
 }
 
 .ark-hero-stage__rail {
-  width: 64px;
+  width: 58px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   padding-right: 10px;
   border-right: 1px solid var(--ark-border-muted);
 }
 
+/* Square bars: the rail and the lines are instrument traces, not pills. */
 .ark-hero-stage__rail i {
-  height: 7px;
-  border-radius: 999px;
+  height: 6px;
+  border-radius: 0;
   background: var(--ark-bg-inset);
 }
 
@@ -76,13 +68,13 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   justify-content: center;
 }
 
 .ark-hero-stage__lines i {
-  height: 8px;
-  border-radius: 999px;
+  height: 7px;
+  border-radius: 0;
   background: var(--ark-bg-inset);
   width: 72%;
 }
@@ -93,5 +85,5 @@
 
 .ark-hero-stage__lines i.is-narrow {
   width: 46%;
-  background: var(--ark-accent-soft);
+  background: var(--ark-border-strong);
 }

@@ -1,13 +1,16 @@
 /*
  * Markdown prose and highlight.js token colors, mapped to the theme tokens so
- * light and dark both work without shipping a highlight.js theme. Code blocks
- * follow the markdown look: a tinted code surface under a header bar
- * (language label + copy button), the reading rhythm of mainstream agent
- * canvases: generous block spacing, quiet hairlines, roomy code.
+ * light and dark both work without shipping a highlight.js theme.
+ *
+ * ARK // APEX: prose stays in the body face at a console reading rhythm, while
+ * headings, table headers and the code-block language label take the condensed
+ * display face. Code surfaces are hairline plates without a glow, and syntax
+ * colours come from the `--tk-*` syntax family — the accent is reserved for
+ * state, so it never colours a keyword.
  */
 
 .ark-md {
-  line-height: 1.7;
+  line-height: 1.62;
   overflow-wrap: break-word;
   color: var(--ark-text);
   letter-spacing: 0.002em;
@@ -44,14 +47,15 @@
 .ark-md h4,
 .ark-md h5,
 .ark-md h6 {
-  margin: 0.9em 0 0.35em;
-  line-height: 1.35;
-  letter-spacing: -0.01em;
-  font-weight: 650;
+  margin: 0.8em 0 0.3em;
+  font-family: var(--ark-display);
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  font-weight: 700;
 }
 
 .ark-md h1 { font-size: 1.3em; }
-.ark-md h2 { font-size: 1.16em; padding-bottom: 0.25em; border-bottom: 1px solid var(--ark-border-muted); }
+.ark-md h2 { font-size: 1.16em; padding-bottom: 0.22em; border-bottom: 1px solid var(--ark-border-muted); }
 .ark-md h3,
 .ark-md h4 { font-size: 1.05em; }
 
@@ -60,7 +64,7 @@
   padding-left: 1.45em;
 }
 
-.ark-md li { margin: 0.2em 0; }
+.ark-md li { margin: 0.15em 0; }
 .ark-md li::marker { color: var(--ark-text-faint); }
 
 /* Nested lists tighten up so deep indentation does not stack air. */
@@ -98,8 +102,9 @@
   color: var(--ark-text);
 }
 
+/* A quote is a structure, not a highlight: a neutral hairline rule. */
 .ark-md blockquote {
-  border-left: 2px solid var(--ark-accent-soft);
+  border-left: 2px solid var(--ark-border-strong);
   padding: 0.1em 0.9em;
   color: var(--ark-text-dim);
 }
@@ -111,7 +116,7 @@
 .ark-md code {
   background: var(--ark-inline-code-bg);
   border: 1px solid var(--ark-border-muted);
-  border-radius: 5px;
+  border-radius: var(--ark-radius-sm);
   padding: 0.1em 0.35em;
   font-size: 0.86em;
   font-family: var(--ark-mono);
@@ -121,10 +126,9 @@
    the code surface, like mainstream agent canvases (Claude / ChatGPT). */
 .ark-md-code {
   border: 1px solid var(--ark-code-block-border);
-  border-radius: var(--ark-radius-lg);
+  border-radius: var(--ark-radius);
   overflow: hidden;
   margin: 0.5em 0;
-  box-shadow: var(--ark-shadow-ctl);
 }
 
 .ark-md-code__bar {
@@ -132,15 +136,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 7px 5px 12px;
+  padding: 3px 5px 3px 10px;
   background: var(--ark-code-block-bar-bg);
   border-bottom: 1px solid var(--ark-code-block-border);
 }
 
+/* The language label is a small label, so it takes the display face. */
 .ark-md-code__lang {
-  font-family: var(--ark-mono);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  font-weight: 550;
+  font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: lowercase;
   color: var(--ark-text-faint);
@@ -149,13 +154,12 @@
 
 .ark-md pre {
   background: var(--ark-code-block-bg);
-  box-shadow: inset 0 1px 0 var(--ark-card-ghost);
-  padding: 0.8em 1em;
+  padding: 0.6em 0.8em;
   overflow-x: auto;
   border: 0;
   border-radius: 0;
   margin: 0;
-  line-height: 1.65;
+  line-height: 1.55;
 }
 
 .ark-md pre code {
@@ -163,7 +167,7 @@
   border: none;
   padding: 0;
   font-size: var(--ark-fs-ui);
-  line-height: 1.65;
+  line-height: 1.55;
 }
 
 /* Tables scroll instead of squeezing the canvas measure on narrow windows. */
@@ -178,20 +182,22 @@
 .ark-md th,
 .ark-md td {
   border: 1px solid var(--ark-border-muted);
-  padding: 0.4em 0.75em;
+  padding: 0.3em 0.7em;
   text-align: left;
   vertical-align: top;
 }
 
 .ark-md th {
   background: var(--ark-bg-inset);
-  font-weight: 620;
+  font-family: var(--ark-display);
+  font-weight: 700;
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
 .ark-md img {
   max-width: 100%;
-  border-radius: var(--ark-radius-lg);
+  border-radius: var(--ark-radius);
   border: 1px solid var(--ark-border-muted);
 }
 
@@ -206,8 +212,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border: 0;
   border-radius: var(--ark-radius-sm);
   background: transparent;
@@ -244,29 +250,31 @@
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E");
 }
 
-/* highlight.js token classes (subset of the common languages' output). */
+/* highlight.js token classes (subset of the common languages' output). The
+   `--tk-*` syntax family owns these hues; only the diff additions/deletions
+   keep the semantic status colours. */
 .ark-md .hljs-comment,
-.ark-md .hljs-quote { color: var(--ark-text-faint); font-style: italic; }
+.ark-md .hljs-quote { color: var(--tk-cm); font-style: italic; }
 .ark-md .hljs-keyword,
 .ark-md .hljs-selector-tag,
 .ark-md .hljs-doctag,
-.ark-md .hljs-meta .hljs-keyword { color: var(--ark-accent); }
+.ark-md .hljs-meta .hljs-keyword { color: var(--tk-kw); }
 .ark-md .hljs-string,
-.ark-md .hljs-regexp,
+.ark-md .hljs-regexp { color: var(--tk-str); }
 .ark-md .hljs-addition { color: var(--ark-ok); }
 .ark-md .hljs-number,
 .ark-md .hljs-literal,
-.ark-md .hljs-symbol { color: var(--ark-warn); }
+.ark-md .hljs-symbol { color: var(--tk-num); }
 .ark-md .hljs-title,
 .ark-md .hljs-title.function_,
-.ark-md .hljs-section { color: var(--ark-accent); font-weight: 600; }
+.ark-md .hljs-section { color: var(--tk-fn); font-weight: 600; }
 .ark-md .hljs-title.class_,
 .ark-md .hljs-type,
-.ark-md .hljs-built_in { color: var(--ark-skill); font-weight: 600; }
+.ark-md .hljs-built_in { color: var(--tk-ty); font-weight: 600; }
 .ark-md .hljs-attr,
 .ark-md .hljs-attribute,
 .ark-md .hljs-variable,
-.ark-md .hljs-template-variable { color: var(--ark-user-border); }
+.ark-md .hljs-template-variable { color: var(--tk-mac); }
 .ark-md .hljs-deletion { color: var(--ark-error); }
 .ark-md .hljs-emphasis { font-style: italic; }
 .ark-md .hljs-strong { font-weight: 700; }
