@@ -52,8 +52,11 @@
   下一回合的完整请求预算仍由自动压缩按实际工具 schema 和动态 seed 计算。
 - `/v1/shutdown`、Ctrl-C 和任务 panic 走同一收敛流程：先阻止新的 completion wakeup，再取消待调度
   continuation 与活动回合，等待有限时间、落终态并清理 registry。终态补偿的日志回放、缺失
-  `turn_started` 的补写和终态追加都必须成功；任一写入失败时不得释放 `TurnRegistry` entry、不得
-  计数完成或调度后续动作。drain 超时后仍有活动 turn/child 时返回 `runtime_unavailable`，由
+  `turn_started` 的补写和终态追加都必须成功；任一写入失败时不得计数完成或调度后续动作，且停机期间
+  不得释放 `TurnRegistry` entry（drain 必须把未持久化终态报告为未收敛）。运行期（非停机）同一失败
+  则释放槽位：worker 已返回，继续占位只会让该线程的启动与删除恒定 409 直到进程重启，而 durable 日志
+  的判定不受槽位影响（其最新 lifecycle 事件仍是 `turn_started`，列表 busy 标记与批量删除按日志判定，
+  直到下一个回合的 lifecycle 覆盖它）。drain 超时后仍有活动 turn/child 时返回 `runtime_unavailable`，由
   `AppHandle::serve` 向上传播，不能把未持久化终态报告为已收敛。HTTP 入口返回 202，表示停机已受理而非
   进程已退出；`service::serve::DRAIN_TIMEOUT` 当前为 10 秒。桌面宿主据此等待最多 12 秒；超时会强杀
   子进程及其专属进程组，子进程提前退出也会清理该组残余后代（见 [ark-desktop](ark-desktop.md)）。

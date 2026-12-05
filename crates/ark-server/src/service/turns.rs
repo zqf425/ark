@@ -263,11 +263,20 @@ pub fn spawn_turn(state: AppState, job: TurnJob) {
     tokio::spawn(async move {
         let end = run_worker(runner, job).await;
         if let Err(error) = observe_turn_end(&state, &supervisor, &end).await {
-            tracing::warn!(
+            // The worker has returned, so nothing is live on this thread any
+            // more. Holding the slot would answer 409 to every later start and
+            // delete until the process restarts, and it cannot repair the log:
+            // the durable verdict stays whatever the failed append left behind.
+            // A drain is the one caller that needs the entry, because it must
+            // report an unsettled terminal record instead of convergence.
+            if !state.is_shutting_down() {
+                state.turns.finish(supervisor.turn_id, &end);
+            }
+            tracing::error!(
                 turn = %supervisor.turn_id,
                 code = ?error.code,
                 %error,
-                "turn terminal persistence failed; leaving the turn unsettled"
+                "turn terminal persistence failed; follow-ups were skipped"
             );
             return;
         }
@@ -327,9 +336,6 @@ async fn observe_turn_end(
             end,
         )
         .await?;
-    if let TurnEnd::Failed { message, .. } = end {
-        tracing::warn!(turn = %supervisor.turn_id, %message, "turn ended without a terminal event");
-    }
     Ok(())
 }
 
@@ -743,7 +749,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_terminal_persistence_keeps_the_turn_unsettled() {
+    async fn failed_terminal_persistence_releases_the_slot_and_leaves_the_log_unsettled() {
         let dir = tempfile::tempdir().expect("temp dir");
         let sessions =
             Arc::new(FileSessionStore::open(StoreConfig::new(dir.path())).expect("session store"));
@@ -769,18 +775,19 @@ mod tests {
         )
         .await
         .expect("terminal persistence is attempted");
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            while state.turns.active_for(thread.thread_id).is_some() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("a returned worker must not wedge the thread");
 
-        assert!(
-            state
-                .turns
-                .get(summary.turn_id)
-                .is_some_and(|slot| slot.ended_at.is_none()),
-            "a failed durable close must not release the active turn"
+        assert_eq!(
+            state.turns_completed(),
+            0,
+            "an unpersisted close must not count as a completed turn"
         );
-        assert_eq!(state.turns_completed(), 0);
         let events = sessions
             .replay_interaction_events(thread.thread_id)
             .await
