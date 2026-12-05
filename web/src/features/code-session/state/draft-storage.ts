@@ -19,8 +19,18 @@ const STORAGE_KEY = 'ark.composer.drafts'
 const MAX_DRAFTS = 100
 /** One stored entry may not exceed this many characters. */
 const MAX_DRAFT_CHARS = 100_000
+/**
+ * A draft changes on every keystroke and the mirror serializes the whole map,
+ * so writes land on a trailing window instead of per call. `pagehide` /
+ * `beforeunload` flush the pending map, so a reload still restores the last
+ * keystrokes.
+ */
+const FLUSH_DELAY_MS = 300
 
 type DraftMap = Record<string, string>
+
+/** Availability is probed once: the probe itself is two synchronous writes. */
+let storageState: 'unknown' | 'usable' | 'unusable' = 'unknown'
 
 function isDraftMap(value: unknown): value is DraftMap {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
@@ -28,14 +38,19 @@ function isDraftMap(value: unknown): value is DraftMap {
 }
 
 function safeStorage(): Storage | null {
+  if (storageState === 'unusable') return null
   try {
     const storage = window.localStorage
-    // Safari throws or returns null on access in private mode; probe it.
-    const probe = '__ark_drafts_probe__'
-    storage.setItem(probe, '1')
-    storage.removeItem(probe)
+    if (storageState === 'unknown') {
+      // Safari throws or returns null on access in private mode; probe it.
+      const probe = '__ark_drafts_probe__'
+      storage.setItem(probe, '1')
+      storage.removeItem(probe)
+      storageState = 'usable'
+    }
     return storage
   } catch {
+    storageState = 'unusable'
     return null
   }
 }
@@ -52,6 +67,8 @@ function prune(map: DraftMap): DraftMap {
 
 /** Load the persisted drafts; a missing or damaged payload reads as empty. */
 export function loadPersistedDrafts(): DraftMap {
+  // A read must never observe a mirror that still owes a write.
+  flushPersistedDrafts()
   const storage = safeStorage()
   if (!storage) return {}
   try {
@@ -70,8 +87,10 @@ export function loadPersistedDrafts(): DraftMap {
   }
 }
 
-/** Replace the persisted mirror with `drafts`; failures are swallowed. */
-export function persistDrafts(drafts: DraftMap): void {
+let pendingDrafts: DraftMap | null = null
+let flushTimer: ReturnType<typeof setTimeout> | null = null
+
+function writeDrafts(drafts: DraftMap): void {
   const storage = safeStorage()
   if (!storage) return
   try {
@@ -80,4 +99,33 @@ export function persistDrafts(drafts: DraftMap): void {
     // Quota or serialization failure: the in-memory store stays authoritative,
     // a lost mirror only costs a draft across the next reload.
   }
+}
+
+/** Write a pending mirror right now; a no-op when nothing is scheduled. */
+export function flushPersistedDrafts(): void {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer)
+    flushTimer = null
+  }
+  const drafts = pendingDrafts
+  pendingDrafts = null
+  if (drafts) writeDrafts(drafts)
+}
+
+/**
+ * Replace the persisted mirror with `drafts` on a trailing window, so a burst
+ * of keystrokes costs one serialization instead of one per character.
+ * Failures are swallowed.
+ */
+export function persistDrafts(drafts: DraftMap): void {
+  pendingDrafts = drafts
+  if (flushTimer !== null) clearTimeout(flushTimer)
+  flushTimer = setTimeout(flushPersistedDrafts, FLUSH_DELAY_MS)
+}
+
+if (typeof window !== 'undefined') {
+  // The renderer can go away at any moment (arkd restart reloads the window):
+  // land whatever is still sitting in the debounce window before it does.
+  window.addEventListener('pagehide', flushPersistedDrafts)
+  window.addEventListener('beforeunload', flushPersistedDrafts)
 }

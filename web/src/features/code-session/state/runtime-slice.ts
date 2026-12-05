@@ -42,7 +42,7 @@ export type RuntimeSlice = {
   dequeueMessage: (threadId: string, id: QueuedMessageId) => void
 }
 
-export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice> = (set) => ({
+export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice> = (set, get) => ({
   online: 'unknown',
   healthVersion: null,
   runtimeVersion: null,
@@ -82,21 +82,22 @@ export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice
   // resurrect the old content, and the map is pruned when a thread's draft is
   // sent so long sessions do not accumulate stale entries. Every change is
   // mirrored to localStorage so a reload (shell restart, arkd bounce, crash)
-  // restores each thread's unsent text instead of dropping it.
-  setDraft: (threadId, text) =>
-    set((state) => {
-      const drafts = { ...state.drafts, [threadId]: text }
-      persistDrafts(drafts)
-      return { drafts }
-    }),
-  clearDraft: (threadId) =>
-    set((state) => {
-      if (!(threadId in state.drafts)) return state
-      const next = { ...state.drafts }
-      delete next[threadId]
-      persistDrafts(next)
-      return { drafts: next }
-    }),
+  // restores each thread's unsent text instead of dropping it. The mirror write
+  // is scheduled outside the state updater and lands on a trailing window:
+  // serializing the whole map per keystroke is what made typing stutter.
+  setDraft: (threadId, text) => {
+    const drafts = { ...get().drafts, [threadId]: text }
+    set({ drafts })
+    persistDrafts(drafts)
+  },
+  clearDraft: (threadId) => {
+    const current = get().drafts
+    if (!(threadId in current)) return
+    const next = { ...current }
+    delete next[threadId]
+    set({ drafts: next })
+    persistDrafts(next)
+  },
 
   queueMessage: (threadId, text) =>
     set((state) => ({

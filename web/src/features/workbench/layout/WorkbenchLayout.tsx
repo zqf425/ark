@@ -59,6 +59,15 @@ export type WorkbenchLayoutProps = {
 const NARROW_WORKBENCH = '(max-width: 1180px)'
 
 /**
+ * The narrow auto-collapse fires at most once per page session. Layout state
+ * lives in the store and survives unmounting (settings is a full-screen scene
+ * under the same shell), so an effect-local flag would read coming back from
+ * settings as a fresh entry into the narrow range and re-collapse a list the
+ * user had already re-opened.
+ */
+let narrowAutoCollapseFired = false
+
+/**
  * Workbench scene of the approved ARK Console shell: thread list, conversation
  * and the resident inspector side by side. The inspector is a column, not the
  * old floating drawer — it stays mounted while collapsed via `hidden` so panel
@@ -77,15 +86,17 @@ export function WorkbenchLayout({ left, center, right }: WorkbenchLayoutProps): 
 
   // Auto-collapse only on the way *into* the narrow range, and never expand
   // again: a user who re-opens the list in a narrow window keeps that choice,
-  // and an effect that toggles on every render would fight them.
+  // and an effect that toggles on every render would fight them. The "already
+  // collapsed once" fact outlives this component, so leaving the workbench for
+  // settings and coming back cannot re-collapse the list either.
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
     const query = window.matchMedia(NARROW_WORKBENCH)
-    let wasNarrow = false
     const apply = (narrow: boolean): void => {
+      if (!narrow || narrowAutoCollapseFired) return
+      narrowAutoCollapseFired = true
       const state = useCodeSessionStore.getState()
-      if (narrow && !wasNarrow && !state.leftCollapsed) state.toggleLeft()
-      wasNarrow = narrow
+      if (!state.leftCollapsed) state.toggleLeft()
     }
     apply(query.matches)
     const onChange = (event: MediaQueryListEvent): void => apply(event.matches)

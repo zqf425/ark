@@ -105,7 +105,18 @@ export function PanelSlot(): JSX.Element {
         ))}
       </div>
       <div className="ark-panelslot__body">
-        <PanelBody panel={activePanel} />
+        {/*
+          Every panel stays mounted and is only hidden while another tab is
+          active: switching tabs used to unmount the others, which threw away
+          expanded diff rows, terminal entries and the Plan draft. `hidden`
+          keeps them out of the accessibility tree and out of hit testing,
+          exactly like the collapsed inspector itself.
+        */}
+        {PANEL_TABS.map((tab) => (
+          <div key={tab.id} hidden={tab.id !== activePanel}>
+            <PanelBody panel={tab.id} />
+          </div>
+        ))}
       </div>
     </section>
   )
