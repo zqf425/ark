@@ -1,130 +1,153 @@
 /**
- * ARK Console design tokens — light "Paper" palette (default theme).
+ * ARK // APEX design tokens — dark "Carbon" chassis (default theme).
  *
- * Full visual redesign of the Code UI (approved proposal A): the former
- * whale-blue glass language is replaced by a flat, high-contrast developer
- * console. Every `--ark-*` name is preserved so existing component CSS keeps
- * compiling while its rendered result changes; `--console-*` names serve the
- * new app shell. Component CSS must consume these tokens — a literal hex
- * outside tokens.css / theme.css breaks light-dark parity.
+ * Visual language: a motorsport telemetry console. Carbon-black surfaces, one
+ * high-voltage accent per theme (see accents.css), condensed display type for
+ * anything numeric, and chamfered corners on the few controls that carry state.
+ * Everything else stays dense and quiet — this is a working console, not a poster.
+ *
+ * Every `--ark-*` / `--console-*` name from the previous language is preserved so
+ * component CSS keeps compiling while its rendered result changes. Component CSS
+ * must consume these tokens: a literal color outside `src/styles/` fails
+ * `check-hard-rules.mjs`, and the accent family is derived from three values so
+ * a theme switch repaints the whole app at once.
  */
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
-  /* surfaces */
-  --ark-bg: #f5f6f7;
-  --ark-bg-canvas: #ffffff;
-  --ark-bg-raised: #f8f9fa;
-  --ark-bg-inset: #f2f4f6;
-  --ark-bg-hover: #eef1f3;
+  /* ---- chassis: five surfaces, cool carbon ---- */
+  --ark-bg: #07090c;
+  --ark-bg-canvas: #0b0e12;
+  --ark-bg-raised: #11161c;
+  --ark-bg-inset: #05070a;
+  --ark-bg-hover: #171d25;
 
-  /* borders: crisp hairlines, no glow */
-  --ark-border: #e1e5e9;
-  --ark-border-muted: #ebeef1;
-  --ark-border-strong: #ccd3da;
+  /* hairlines: visible structure instead of glow */
+  --ark-border: #1e2630;
+  --ark-border-muted: #161d25;
+  --ark-border-strong: #2c3743;
 
   /* text: three readable steps, all above 4.5:1 on their surfaces */
-  --ark-text: #171d23;
-  --ark-text-dim: #4e5965;
-  --ark-text-faint: #626c78;
-  --ark-text-placeholder: #6b7682;
+  --ark-text: #eef2f6;
+  --ark-text-dim: #a6b1be;
+  --ark-text-faint: #7e8a98;
+  --ark-text-placeholder: #6f7b89;
 
-  /* intent */
-  --ark-accent: #08775f;
-  --ark-accent-dim: rgba(8, 119, 95, 0.55);
-  --ark-accent-soft: rgba(8, 119, 95, 0.14);
-  --ark-selection: rgba(8, 119, 95, 0.18);
-  --ark-ok: #0a7a50;
-  --ark-warn: #8f5a00;
-  --ark-error: #c73f37;
-  --ark-error-strong: #a32e27;
-  --ark-ok-wash: rgba(10, 138, 112, 0.14);
-  --ark-warn-wash: rgba(214, 146, 32, 0.16);
-  --ark-error-wash: rgba(199, 63, 55, 0.14);
-  /* Status outlines: a wash alone reads as "slightly tinted", so every status
-     surface pairs it with a 1px line in the same hue. */
-  --ark-ok-line: rgba(10, 122, 80, 0.3);
-  --ark-warn-line: rgba(143, 90, 0, 0.3);
-  --ark-error-line: rgba(199, 63, 55, 0.3);
-  --ark-skill: #5b4bc4;
-  --ark-skill-soft: rgba(91, 75, 196, 0.1);
+  /* ---- energy: the accent family, derived from accents.css ----
+     `--ark-accent` / `--ark-accent-2` / `--ark-accent-ink` come from the active
+     preset; everything below is derived so a preset switch needs three values. */
+  --ark-accent-soft: color-mix(in srgb, var(--ark-accent) 16%, transparent);
+  --ark-accent-dim: color-mix(in srgb, var(--ark-accent) 55%, transparent);
+  --ark-selection: color-mix(in srgb, var(--ark-accent) 24%, transparent);
+  --ark-hairline-accent: color-mix(in srgb, var(--ark-accent) 42%, transparent);
+  --ark-gradient-accent: linear-gradient(100deg, var(--ark-accent), var(--ark-accent-2));
+  /* The one orchestrated motion: a sweep that only runs while a turn is live. */
+  --ark-gradient-energy: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--ark-accent) 35%,
+    var(--ark-accent-2) 65%,
+    transparent 100%
+  );
+  --ark-glow-accent:
+    0 0 0 1px color-mix(in srgb, var(--ark-accent) 45%, transparent),
+    0 0 22px color-mix(in srgb, var(--ark-accent) 28%, transparent);
 
-  /* user request card: hairline, no bubble */
-  --ark-user-message: rgba(8, 119, 95, 0.07);
-  --ark-user-border: rgba(8, 119, 95, 0.36);
+  /* status: fixed hues, never themed (a red error must stay red in every preset) */
+  --ark-ok: #35e0a1;
+  --ark-warn: #f5b83d;
+  --ark-error: #ff5d57;
+  --ark-error-strong: #ff817b;
+  --ark-ok-wash: color-mix(in srgb, var(--ark-ok) 16%, transparent);
+  --ark-warn-wash: color-mix(in srgb, var(--ark-warn) 16%, transparent);
+  --ark-error-wash: color-mix(in srgb, var(--ark-error) 16%, transparent);
+  --ark-ok-line: color-mix(in srgb, var(--ark-ok) 34%, transparent);
+  --ark-warn-line: color-mix(in srgb, var(--ark-warn) 34%, transparent);
+  --ark-error-line: color-mix(in srgb, var(--ark-error) 34%, transparent);
+  --ark-skill: #a58bff;
+  --ark-skill-soft: color-mix(in srgb, var(--ark-skill) 16%, transparent);
 
-  /* data-viz series (trace token gantt). Fixed hues, tuned per theme; they are
-     not status colors and must not be read as ok/warn/error. */
-  --ark-chart-noncached: #3b82f6;
-  --ark-chart-miss: #06b6d4;
-  --ark-chart-hit: #10b981;
-  --ark-chart-output: #f59e0b;
+  /* user request card: accent-tinted plate with an accent hairline */
+  --ark-user-message: color-mix(in srgb, var(--ark-accent) 10%, var(--ark-bg-raised));
+  --ark-user-border: color-mix(in srgb, var(--ark-accent) 38%, transparent);
 
-  /* primary action: solid, no gradient */
-  --ark-gradient-primary: #08775f;
-  --ark-primary: #08775f;
-  --ark-primary-hover: #0a8a70;
-  --ark-primary-text: #ffffff;
-  --ark-primary-shadow: 0 1px 2px rgba(20, 28, 36, 0.16);
+  /* data-viz series (trace gantt). Fixed hues; never status colors. */
+  --ark-chart-noncached: #5b8cff;
+  --ark-chart-miss: #2fd4e6;
+  --ark-chart-hit: #35e0a1;
+  --ark-chart-output: #f5b83d;
+
+  /* primary action: gradient fill, ink text */
+  --ark-gradient-primary: var(--ark-gradient-accent);
+  --ark-primary: var(--ark-accent);
+  --ark-primary-hover: color-mix(in srgb, var(--ark-accent) 82%, #ffffff);
+  --ark-primary-text: var(--ark-accent-ink);
+  --ark-primary-shadow: 0 0 0 1px color-mix(in srgb, var(--ark-accent) 30%, transparent);
 
   /* cards and chips */
-  --ark-card-soft: #ffffff;
-  --ark-card-strong: #ffffff;
-  --ark-card-ghost: rgba(255, 255, 255, 0.94);
-  --ark-chip-bg: #f1f3f5;
-  --ark-chip-border: #e1e5e9;
-  --ark-chip-active: #e6efec;
+  --ark-card-soft: #0e1318;
+  --ark-card-strong: #131920;
+  --ark-card-ghost: color-mix(in srgb, #0e1318 92%, transparent);
+  --ark-chip-bg: #141b22;
+  --ark-chip-border: #222b35;
+  --ark-chip-active: color-mix(in srgb, var(--ark-accent) 18%, #10161c);
   --ark-im-qr-surface: #ffffff;
 
   /* code surfaces */
-  --ark-code-block-bg: #f6f8f9;
-  --ark-code-block-border: #e1e5e9;
-  --ark-code-block-bar-bg: #f0f3f5;
-  --ark-inline-code-bg: #edf0f2;
-  --ark-terminal-bg: #f6f8f9;
-  --ark-terminal-text: #4e5965;
+  --ark-code-block-bg: #0a0e13;
+  --ark-code-block-border: #1e2630;
+  --ark-code-block-bar-bg: #10161d;
+  --ark-inline-code-bg: #161d25;
+  --ark-terminal-bg: #080b0f;
+  --ark-terminal-text: #a6b1be;
 
-  /* sidebar: flat panel, no haze */
-  --ark-sidebar-gradient: #ffffff;
+  /* sidebar: flat panel, accent tick on the active row */
+  --ark-sidebar-gradient: #0a0d11;
   --ark-sidebar-haze: none;
-  --ark-sidebar-border: #e1e5e9;
-  --ark-sidebar-divider: #ebeef1;
-  --ark-sidebar-row-hover: #eef1f3;
-  --ark-sidebar-row-active: rgba(8, 119, 95, 0.1);
-  --ark-sidebar-row-ring: rgba(8, 119, 95, 0.2);
-  --ark-sidebar-field-bg: #f2f4f6;
+  --ark-sidebar-border: #1a212a;
+  --ark-sidebar-divider: #151b22;
+  --ark-sidebar-row-hover: #131a21;
+  --ark-sidebar-row-active: color-mix(in srgb, var(--ark-accent) 14%, transparent);
+  --ark-sidebar-row-ring: color-mix(in srgb, var(--ark-accent) 24%, transparent);
+  --ark-sidebar-field-bg: #0d1218;
 
-  /* stage — deliberately flat */
-  --ark-stage-gradient: #ffffff;
-  --ark-body-wash: #f5f6f7;
+  /* stage — flat, the chat backdrop owns any imagery */
+  --ark-stage-gradient: #0b0e12;
+  --ark-body-wash: #07090c;
   --ark-body-glow: none;
 
-  /* shadows: three tiers — control, card, float. `--ark-shadow-1` and
-     `--ark-shadow-2` are legacy aliases still used by dialogs and toasts. */
-  --ark-shadow-ctl: 0 1px 2px rgba(20, 28, 36, 0.06);
+  /* shadows: three tiers, black on carbon */
+  --ark-shadow-ctl: 0 1px 2px rgba(0, 0, 0, 0.5);
   --ark-shadow-1: var(--ark-shadow-ctl);
-  --ark-shadow-card: 0 2px 8px rgba(20, 28, 36, 0.07);
-  --ark-shadow-float: 0 12px 32px rgba(20, 28, 36, 0.16);
-  --ark-shadow-2: 0 18px 60px rgba(20, 28, 36, 0.22);
-  --ark-composer-shadow: 0 6px 20px rgba(20, 28, 36, 0.1);
+  --ark-shadow-card: 0 4px 16px rgba(0, 0, 0, 0.45);
+  --ark-shadow-float: 0 16px 44px rgba(0, 0, 0, 0.6);
+  --ark-shadow-2: 0 24px 70px rgba(0, 0, 0, 0.7);
+  --ark-composer-shadow: 0 10px 34px rgba(0, 0, 0, 0.5);
   --ark-composer-shadow-focus:
-    0 0 0 2px rgba(8, 119, 95, 0.14), 0 6px 20px rgba(20, 28, 36, 0.1);
-  --ark-overlay: rgba(24, 30, 36, 0.28);
+    0 0 0 1px color-mix(in srgb, var(--ark-accent) 55%, transparent),
+    0 0 26px color-mix(in srgb, var(--ark-accent) 22%, transparent),
+    0 10px 34px rgba(0, 0, 0, 0.5);
+  --ark-overlay: rgba(2, 4, 6, 0.72);
 
   /* scrollbars */
-  --ark-scrollbar-thumb: #c3cbd3;
-  --ark-scrollbar-thumb-hover: #a9b3bd;
+  --ark-scrollbar-thumb: #2b3540;
+  --ark-scrollbar-thumb-hover: #3b4754;
 
-  /* radii: control 5 / card 7 / panel 10 / dialog 12 */
-  --ark-radius-sm: 5px;
-  --ark-radius: 7px;
+  /* radii: technical, not bubbly. Chamfers (clip-path) carry the signature. */
+  --ark-radius-sm: 3px;
+  --ark-radius: 6px;
   --ark-radius-lg: 10px;
-  --ark-radius-xl: 12px;
-  --ark-radius-composer: 10px;
+  --ark-radius-xl: 14px;
+  --ark-radius-composer: 12px;
+  --ark-chamfer-sm: 8px;
+  --ark-chamfer: 12px;
+  --ark-chamfer-lg: 18px;
 
-  /* type */
-  --ark-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI',
-    'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  /* type: system UI for prose, a condensed grotesque for numbers and titles */
+  --ark-font: 'Segoe UI Variable Text', -apple-system, BlinkMacSystemFont, 'SF Pro Text',
+    'Segoe UI', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --ark-display: 'Bahnschrift', 'DIN Alternate', 'Avenir Next Condensed', 'Roboto Condensed',
+    'Arial Narrow', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --ark-mono: 'SF Mono', 'JetBrains Mono', 'Cascadia Code', SFMono-Regular, Consolas, monospace;
   /* --ark-scale multiplies every component font-size; base design is 13px. */
   --ark-scale: 1.0769;
@@ -137,30 +160,35 @@
   --ark-canvas: 860px;
   --ark-canvas-width: 860px;
 
-  /* ---- new app-shell tokens (features/console) ---- */
+  /* chat backdrop: image/skin, dim and blur are set inline from preferences */
+  --ark-backdrop-image: none;
+  --ark-backdrop-dim: 0.5;
+  --ark-backdrop-blur: 0px;
+
+  /* ---- app-shell tokens (features/console) ---- */
   --console-status: 26px;
-  --console-accent-ink: #ffffff;
-  --console-line: #e1e5e9;
-  --console-line-soft: #ebeef1;
-  --console-line-strong: #ccd3da;
-  --console-blue: #2b6cd4;
-  --console-add: rgba(10, 138, 112, 0.09);
-  --console-del: rgba(199, 63, 55, 0.08);
-  --console-add-ink: #0a7a62;
-  --console-del-ink: #b7433b;
-  --console-code: #f6f8f9;
-  --console-scrim: rgba(24, 30, 36, 0.28);
-  --console-warn-line: rgba(166, 106, 8, 0.4);
-  --console-warn-wash: rgba(214, 146, 32, 0.1);
+  --console-accent-ink: var(--ark-accent-ink);
+  --console-line: #1e2630;
+  --console-line-soft: #161d25;
+  --console-line-strong: #2c3743;
+  --console-blue: #5b8cff;
+  --console-add: color-mix(in srgb, var(--ark-ok) 12%, transparent);
+  --console-del: color-mix(in srgb, var(--ark-error) 12%, transparent);
+  --console-add-ink: #35e0a1;
+  --console-del-ink: #ff817b;
+  --console-code: #0a0e13;
+  --console-scrim: rgba(2, 4, 6, 0.72);
+  --console-warn-line: color-mix(in srgb, var(--ark-warn) 40%, transparent);
+  --console-warn-wash: color-mix(in srgb, var(--ark-warn) 10%, transparent);
 
   /* syntax tokens (diff / code surfaces) */
-  --tk-kw: #1b57c0;
-  --tk-ty: #8a5b00;
-  --tk-str: #0a7a50;
-  --tk-cm: #5f6a76;
-  --tk-mac: #b03a32;
-  --tk-fn: #0b6e86;
-  --tk-num: #a04a00;
+  --tk-kw: #7aa2f7;
+  --tk-ty: #e0af68;
+  --tk-str: #9ece6a;
+  --tk-cm: #6b7684;
+  --tk-mac: #f07a72;
+  --tk-fn: #7dcfff;
+  --tk-num: #ff9e64;
 }
 
 :root[data-ark-font-size='small'] {

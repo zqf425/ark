@@ -1,0 +1,216 @@
+/**
+ * Appearance settings: accent swatches, the custom colour picker, and the chat
+ * backdrop picker/preview.
+ *
+ * Colours come from tokens and from the `--ark-preset-*` palette in
+ * `styles/accents.css`; a swatch remaps `--ark-accent` / `--ark-accent-2` on
+ * itself (see the `.ark-accent-swatch[data-ark-accent]` rules there) so it can
+ * preview a preset the app is not currently using.
+ */
+
+.ark-appearance__block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ark-space-2);
+  margin-top: var(--ark-space-4);
+}
+
+.ark-appearance__label > span {
+  display: block;
+  font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ark-text);
+}
+
+.ark-accent-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: var(--ark-space-2);
+}
+
+.ark-accent-swatch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius);
+  background: var(--ark-card-soft);
+  color: var(--ark-text-dim);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
+}
+
+.ark-accent-swatch:hover {
+  border-color: var(--ark-border-strong);
+  background: var(--ark-bg-hover);
+}
+
+.ark-accent-swatch[aria-checked='true'] {
+  border-color: var(--ark-accent);
+  background: var(--ark-accent-soft);
+  color: var(--ark-text);
+}
+
+.ark-accent-swatch__chip {
+  display: block;
+  height: 30px;
+  background: var(--ark-gradient-accent);
+  /* The same chamfer the primary action carries, so the picker previews the
+     shape language and not just the colour. */
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--ark-chamfer-sm)) 0,
+    100% var(--ark-chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+}
+
+.ark-accent-swatch__label {
+  font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.ark-appearance__color {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ark-space-3);
+  font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  color: var(--ark-text);
+}
+
+.ark-appearance__color input[type='color'] {
+  width: 44px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--ark-border-strong);
+  border-radius: var(--ark-radius-sm);
+  background: var(--ark-bg-inset);
+  cursor: pointer;
+}
+
+.ark-appearance__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ark-space-2);
+  margin-top: var(--ark-space-3);
+}
+
+.ark-appearance__sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--ark-space-3);
+  margin-top: var(--ark-space-3);
+}
+
+.ark-appearance__range {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  color: var(--ark-text-dim);
+}
+
+.ark-appearance__range input[type='range'] {
+  width: 100%;
+  accent-color: var(--ark-accent);
+  cursor: pointer;
+}
+
+/* ---------- backdrop picker ---------- */
+
+.ark-backdrop-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: var(--ark-space-2);
+}
+
+.ark-backdrop-option {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius);
+  background: var(--ark-card-soft);
+  color: var(--ark-text-dim);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.ark-backdrop-option:hover {
+  border-color: var(--ark-border-strong);
+  background: var(--ark-bg-hover);
+}
+
+.ark-backdrop-option[aria-checked='true'] {
+  border-color: var(--ark-accent);
+  background: var(--ark-accent-soft);
+  color: var(--ark-text);
+}
+
+.ark-backdrop-option__thumb {
+  position: relative;
+  overflow: hidden;
+  height: 46px;
+  border-radius: var(--ark-radius-sm);
+  background: var(--ark-bg-canvas);
+  border: 1px solid var(--ark-border-muted);
+}
+
+.ark-backdrop-option__label {
+  font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- backdrop preview ---------- */
+
+.ark-backdrop-preview {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin-top: var(--ark-space-4);
+  height: 132px;
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius-lg);
+  background: var(--ark-bg-canvas);
+}
+
+.ark-backdrop-preview__rows {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 22px 26px;
+}
+
+.ark-backdrop-preview__rows span {
+  display: block;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--ark-text-faint);
+  opacity: 0.5;
+}
+
+.ark-backdrop-preview__rows .is-user {
+  width: 46%;
+  background: var(--ark-accent);
+  opacity: 0.75;
+}
+
+.ark-backdrop-preview__rows .is-reply {
+  width: 82%;
+}
+
+.ark-backdrop-preview__rows .is-short {
+  width: 58%;
+}

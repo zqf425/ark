@@ -15,6 +15,7 @@ import {
   type TurnView
 } from '../state/selectors'
 import { TurnBlock } from './TurnBlock'
+import { ChatBackdrop } from './ChatBackdrop'
 import { LiveActivity } from './LiveActivity'
 import { ChildActivityBanner, ChildActivityHint } from './ChildActivityBanner'
 import { ApprovalCard } from './ApprovalCard'
@@ -235,6 +236,7 @@ export function ThreadStream({
   if (!threadId) {
     return (
       <section className="ark-stream ark-stream--empty">
+        <ChatBackdrop />
         <div className="ark-stream__emptycall">
           <div className="ark-hero-stage" aria-hidden="true">
             <div className="ark-hero-stage__window">
@@ -273,6 +275,7 @@ export function ThreadStream({
 
   return (
     <section className="ark-stream">
+      <ChatBackdrop />
       <header className={`ark-threadfocus${live ? ' is-live' : ''}`}>
         <div className="ark-threadfocus__identity">
           <h1 title={activeThread?.title ?? ''}>{activeThread?.title || t('canvas.untitled')}</h1>

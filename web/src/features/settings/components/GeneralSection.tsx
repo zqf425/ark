@@ -8,7 +8,7 @@
  */
 import { useEffect, useState } from 'react'
 import { Button, useToast } from '../../../shared/ui'
-import { useI18n, type MessageKey, type UiFontSize, type UiLocale, type UiTheme } from '../../../shared/i18n'
+import { useI18n, type MessageKey } from '../../../shared/i18n'
 import { isDesktopShell, pickFolder } from '../../../shared/desktop'
 import { LOG_LEVELS, type LogLevel } from '../../../shared/contracts'
 import { useSettings, useWorkspaceProbe } from '../hooks/use-settings'
@@ -17,6 +17,7 @@ import { describeOutcome } from '../api/outcome'
 import { Field, SelectField } from './Field'
 import { ModelProviderMenu, toDefaultModelGroups } from '../../../shared/model-provider-menu'
 import { KeyValue, LoadError, Notice, SettingsSection, Skeleton } from './SectionShell'
+import { AppearancePreferences, ChatBackdropSettings } from './AppearanceSection'
 
 /** Log level ids stay verbatim; only their explanatory suffix is translated. */
 const LOG_LEVEL_LABEL_KEYS: Record<LogLevel, MessageKey> = {
@@ -30,47 +31,6 @@ const LOG_LEVEL_LABEL_KEYS: Record<LogLevel, MessageKey> = {
 
 function isLogLevel(value: string): value is LogLevel {
   return (LOG_LEVELS as readonly string[]).includes(value)
-}
-
-/** Renderer-only appearance preferences; never sent to the runtime configuration API. */
-function AppearancePreferences(): JSX.Element {
-  const { locale, fontSize, theme, setLocale, setFontSize, setTheme, t } = useI18n()
-  return (
-    <SettingsSection title={t('settings.appearance.title')} desc={t('settings.appearance.desc')}>
-      {/* Three independent device-local preferences share one row. */}
-      <div className="ark-settings__grid ark-settings__grid--appearance">
-        <SelectField<UiLocale>
-          id="settings-language"
-          label={t('settings.language')}
-          value={locale}
-          options={['zh-CN', 'en-US']}
-          labels={{ 'zh-CN': t('settings.language.zh-CN'), 'en-US': t('settings.language.en-US') }}
-          onChange={setLocale}
-        />
-        <SelectField<UiFontSize>
-          id="settings-font-size"
-          label={t('settings.fontSize')}
-          value={fontSize}
-          options={['small', 'medium', 'large']}
-          labels={{ small: t('settings.fontSize.small'), medium: t('settings.fontSize.medium'), large: t('settings.fontSize.large') }}
-          onChange={setFontSize}
-        />
-        <SelectField<UiTheme>
-          id="settings-theme"
-          label={t('settings.theme')}
-          value={theme}
-          options={['light', 'dark', 'system']}
-          labels={{ light: t('settings.theme.light'), dark: t('settings.theme.dark'), system: t('settings.theme.system') }}
-          onChange={setTheme}
-        />
-      </div>
-      {/* Live sample so a font-size switch is visible without leaving settings. */}
-      <div className="ark-settings__font-preview" aria-label={t('settings.fontSize.previewAria')}>
-        <p>{t('settings.fontSize.previewMessage')}</p>
-        <pre><code>{'fn main() {\n    println!("ark");\n}'}</code></pre>
-      </div>
-    </SettingsSection>
-  )
 }
 
 /** `active` is what the loop uses now; `default` is only the configured target. */
@@ -283,6 +243,7 @@ export function GeneralSection({ settings, providers }: GeneralSectionProps): JS
           <Skeleton rows={3} />
         </SettingsSection>
         <AppearancePreferences />
+        <ChatBackdropSettings />
       </>
     )
   }
@@ -310,6 +271,8 @@ export function GeneralSection({ settings, providers }: GeneralSectionProps): JS
       </SettingsSection>
 
       <AppearancePreferences />
+
+      <ChatBackdropSettings />
 
       <SettingsSection title={t('settings.general.title')} desc={t('settings.general.desc')}>
         <SelectField<LogLevel>

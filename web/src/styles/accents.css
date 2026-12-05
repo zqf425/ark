@@ -1,0 +1,158 @@
+/**
+ * ARK // APEX accent presets — the "energy" of the chassis.
+ *
+ * Each preset declares six values and nothing else: the two gradient stops plus
+ * the ink that sits on them, for the dark chassis and for the light theme. Every
+ * other accent token in tokens.css is derived with `color-mix()`, so switching a
+ * preset repaints washes, hairlines, glows, the composer focus ring and the chat
+ * backdrop skins in one step.
+ *
+ * The palette is declared once as `--ark-preset-*` so the settings swatches can
+ * preview a preset without switching the app to it.
+ *
+ * `custom` reads six inline variables the appearance provider computes from the
+ * user's picked colour (see shared/i18n/preferences.ts), so a custom accent obeys
+ * the same derivation as a preset.
+ */
+:root {
+  --ark-preset-volt-a: #c8ff2e;
+  --ark-preset-volt-b: #19e3c2;
+  --ark-preset-volt-ink: #07140a;
+  --ark-preset-volt-a-light: #4d7a00;
+  --ark-preset-volt-b-light: #0b8f78;
+
+  --ark-preset-ignite-a: #ff5a1f;
+  --ark-preset-ignite-b: #ffc02e;
+  --ark-preset-ignite-ink: #1c0a02;
+  --ark-preset-ignite-a-light: #c2410c;
+  --ark-preset-ignite-b-light: #b45309;
+
+  --ark-preset-pulse-a: #ff2e88;
+  --ark-preset-pulse-b: #ff7a3d;
+  --ark-preset-pulse-ink: #1f0411;
+  --ark-preset-pulse-a-light: #be185d;
+  --ark-preset-pulse-b-light: #c2410c;
+
+  --ark-preset-ion-a: #2e7bff;
+  --ark-preset-ion-b: #22d3ff;
+  --ark-preset-ion-ink: #04101f;
+  --ark-preset-ion-a-light: #1d4ed8;
+  --ark-preset-ion-b-light: #0369a1;
+
+  --ark-preset-aurora-a: #8b5cff;
+  --ark-preset-aurora-b: #2ee6a8;
+  --ark-preset-aurora-ink: #0b0620;
+  --ark-preset-aurora-a-light: #6d28d9;
+  --ark-preset-aurora-b-light: #047857;
+
+  /* Stealth: no hue, just steel. For people who want the console, not the paint. */
+  --ark-preset-glacier-a: #a9bccb;
+  --ark-preset-glacier-b: #e6f0f7;
+  --ark-preset-glacier-ink: #0a1016;
+  --ark-preset-glacier-a-light: #475569;
+  --ark-preset-glacier-b-light: #0f172a;
+}
+
+:root,
+:root[data-ark-accent='volt'] {
+  --ark-accent: var(--ark-preset-volt-a);
+  --ark-accent-2: var(--ark-preset-volt-b);
+  --ark-accent-ink: var(--ark-preset-volt-ink);
+  --ark-accent-on-light: var(--ark-preset-volt-a-light);
+  --ark-accent-2-on-light: var(--ark-preset-volt-b-light);
+  --ark-accent-ink-on-light: #ffffff;
+}
+
+:root[data-ark-accent='ignite'] {
+  --ark-accent: var(--ark-preset-ignite-a);
+  --ark-accent-2: var(--ark-preset-ignite-b);
+  --ark-accent-ink: var(--ark-preset-ignite-ink);
+  --ark-accent-on-light: var(--ark-preset-ignite-a-light);
+  --ark-accent-2-on-light: var(--ark-preset-ignite-b-light);
+  --ark-accent-ink-on-light: #ffffff;
+}
+
+:root[data-ark-accent='pulse'] {
+  --ark-accent: var(--ark-preset-pulse-a);
+  --ark-accent-2: var(--ark-preset-pulse-b);
+  --ark-accent-ink: var(--ark-preset-pulse-ink);
+  --ark-accent-on-light: var(--ark-preset-pulse-a-light);
+  --ark-accent-2-on-light: var(--ark-preset-pulse-b-light);
+  --ark-accent-ink-on-light: #ffffff;
+}
+
+:root[data-ark-accent='ion'] {
+  --ark-accent: var(--ark-preset-ion-a);
+  --ark-accent-2: var(--ark-preset-ion-b);
+  --ark-accent-ink: var(--ark-preset-ion-ink);
+  --ark-accent-on-light: var(--ark-preset-ion-a-light);
+  --ark-accent-2-on-light: var(--ark-preset-ion-b-light);
+  --ark-accent-ink-on-light: #ffffff;
+}
+
+:root[data-ark-accent='aurora'] {
+  --ark-accent: var(--ark-preset-aurora-a);
+  --ark-accent-2: var(--ark-preset-aurora-b);
+  --ark-accent-ink: var(--ark-preset-aurora-ink);
+  --ark-accent-on-light: var(--ark-preset-aurora-a-light);
+  --ark-accent-2-on-light: var(--ark-preset-aurora-b-light);
+  --ark-accent-ink-on-light: #ffffff;
+}
+
+:root[data-ark-accent='glacier'] {
+  --ark-accent: var(--ark-preset-glacier-a);
+  --ark-accent-2: var(--ark-preset-glacier-b);
+  --ark-accent-ink: var(--ark-preset-glacier-ink);
+  --ark-accent-on-light: var(--ark-preset-glacier-a-light);
+  --ark-accent-2-on-light: var(--ark-preset-glacier-b-light);
+  --ark-accent-ink-on-light: #ffffff;
+}
+
+:root[data-ark-accent='custom'] {
+  --ark-accent: var(--ark-accent-custom, var(--ark-preset-volt-a));
+  --ark-accent-2: var(--ark-accent-2-custom, var(--ark-preset-volt-b));
+  --ark-accent-ink: var(--ark-accent-ink-custom, var(--ark-preset-volt-ink));
+  --ark-accent-on-light: var(--ark-accent-on-light-custom, var(--ark-preset-volt-a-light));
+  --ark-accent-2-on-light: var(--ark-accent-2-on-light-custom, var(--ark-preset-volt-b-light));
+  --ark-accent-ink-on-light: var(--ark-accent-ink-on-light-custom, #ffffff);
+}
+
+/*
+ * Swatches preview a preset on a non-root element. The custom swatch reads the
+ * same inline variables the root does, so it shows what the picked colour will
+ * actually paint.
+ */
+.ark-accent-swatch[data-ark-accent='volt'] {
+  --ark-accent: var(--ark-preset-volt-a);
+  --ark-accent-2: var(--ark-preset-volt-b);
+}
+
+.ark-accent-swatch[data-ark-accent='ignite'] {
+  --ark-accent: var(--ark-preset-ignite-a);
+  --ark-accent-2: var(--ark-preset-ignite-b);
+}
+
+.ark-accent-swatch[data-ark-accent='pulse'] {
+  --ark-accent: var(--ark-preset-pulse-a);
+  --ark-accent-2: var(--ark-preset-pulse-b);
+}
+
+.ark-accent-swatch[data-ark-accent='ion'] {
+  --ark-accent: var(--ark-preset-ion-a);
+  --ark-accent-2: var(--ark-preset-ion-b);
+}
+
+.ark-accent-swatch[data-ark-accent='aurora'] {
+  --ark-accent: var(--ark-preset-aurora-a);
+  --ark-accent-2: var(--ark-preset-aurora-b);
+}
+
+.ark-accent-swatch[data-ark-accent='glacier'] {
+  --ark-accent: var(--ark-preset-glacier-a);
+  --ark-accent-2: var(--ark-preset-glacier-b);
+}
+
+.ark-accent-swatch[data-ark-accent='custom'] {
+  --ark-accent: var(--ark-accent-custom, var(--ark-preset-volt-a));
+  --ark-accent-2: var(--ark-accent-2-custom, var(--ark-preset-volt-b));
+}

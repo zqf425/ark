@@ -1,121 +1,103 @@
 /*
- * ARK Console dark theme tokens — "Graphite" (proposal A).
+ * ARK // APEX light theme — "Daylight".
  *
- * The renderer switches this selector through I18nProvider. Paper (light) is
- * the default in preferences.ts; this override applies only when the user
- * explicitly picks the dark theme. Every token mirrored here must also exist
- * in tokens.css so a component never sees an undefined variable.
+ * Carbon (tokens.css) is the default; this override applies when the user picks
+ * the light theme. Every token mirrored here must also exist in tokens.css so a
+ * component never sees an undefined variable. The accent family is not restated:
+ * it is remapped to the active preset's `-on-light` values from accents.css, so a
+ * neon preset stays readable on paper instead of washing out.
  */
-:root[data-ark-theme='dark'] {
-  color-scheme: dark;
+:root[data-ark-theme='light'] {
+  color-scheme: light;
 
-  --ark-bg: #0b0e11;
-  --ark-bg-canvas: #11151a;
-  --ark-bg-raised: #171c22;
-  --ark-bg-inset: #0d1115;
-  --ark-bg-hover: #1c2229;
+  --ark-bg: #f2f4f7;
+  --ark-bg-canvas: #ffffff;
+  --ark-bg-raised: #f7f9fb;
+  --ark-bg-inset: #eceff3;
+  --ark-bg-hover: #e6eaef;
 
-  --ark-border: #222a32;
-  --ark-border-muted: #1a2027;
-  --ark-border-strong: #303a44;
+  --ark-border: #d5dbe3;
+  --ark-border-muted: #e3e8ee;
+  --ark-border-strong: #b9c2cd;
 
-  --ark-text: #e8ecf1;
-  --ark-text-dim: #a7b0bc;
-  --ark-text-faint: #8a95a2;
-  --ark-text-placeholder: #8a95a2;
+  --ark-text: #0d1218;
+  --ark-text-dim: #46515e;
+  --ark-text-faint: #66717f;
+  --ark-text-placeholder: #76818e;
 
-  --ark-accent: #5be3c4;
-  --ark-accent-dim: rgba(91, 227, 196, 0.45);
-  --ark-accent-soft: rgba(91, 227, 196, 0.16);
-  --ark-selection: rgba(91, 227, 196, 0.2);
-  --ark-ok: #7de8cd;
-  --ark-warn: #e8b04b;
-  --ark-error: #f0736a;
-  --ark-error-strong: #f0978f;
-  --ark-ok-wash: rgba(91, 227, 196, 0.16);
-  --ark-warn-wash: rgba(232, 176, 75, 0.18);
-  --ark-error-wash: rgba(240, 115, 106, 0.16);
-  --ark-ok-line: rgba(125, 232, 205, 0.32);
-  --ark-warn-line: rgba(232, 176, 75, 0.32);
-  --ark-error-line: rgba(240, 115, 106, 0.32);
-  --ark-skill: #a89bf5;
-  --ark-skill-soft: rgba(168, 155, 245, 0.14);
+  /* the preset's readable-on-paper accent */
+  --ark-accent: var(--ark-accent-on-light);
+  --ark-accent-2: var(--ark-accent-2-on-light);
+  --ark-accent-ink: var(--ark-accent-ink-on-light);
+  --ark-glow-accent:
+    0 0 0 1px color-mix(in srgb, var(--ark-accent) 38%, transparent),
+    0 0 18px color-mix(in srgb, var(--ark-accent) 16%, transparent);
 
-  --ark-user-message: rgba(91, 227, 196, 0.08);
-  --ark-user-border: rgba(91, 227, 196, 0.36);
+  --ark-ok: #0a7a50;
+  --ark-warn: #8f5a00;
+  --ark-error: #c73f37;
+  --ark-error-strong: #a32e27;
+  --ark-skill: #5b4bc4;
 
-  --ark-chart-noncached: #6fa8ff;
-  --ark-chart-miss: #4cc9e0;
-  --ark-chart-hit: #4fd6a0;
-  --ark-chart-output: #f2b24a;
+  --ark-chart-noncached: #3b82f6;
+  --ark-chart-miss: #06b6d4;
+  --ark-chart-hit: #10b981;
+  --ark-chart-output: #f59e0b;
 
-  --ark-gradient-primary: #5be3c4;
-  --ark-primary: #5be3c4;
-  --ark-primary-hover: #7de8cd;
-  --ark-primary-text: #06241c;
-  --ark-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --ark-primary-hover: color-mix(in srgb, var(--ark-accent) 86%, #000000);
+  --ark-primary-shadow: 0 1px 2px rgba(13, 18, 24, 0.18);
 
-  --ark-card-soft: #11151a;
-  --ark-card-strong: #171c22;
-  --ark-card-ghost: rgba(17, 21, 26, 0.94);
-  --ark-chip-bg: #1b2128;
-  --ark-chip-border: #222a32;
-  --ark-chip-active: #1c2a26;
-  --ark-im-qr-surface: #ffffff;
+  --ark-card-soft: #ffffff;
+  --ark-card-strong: #ffffff;
+  --ark-card-ghost: rgba(255, 255, 255, 0.94);
+  --ark-chip-bg: #eef1f5;
+  --ark-chip-border: #d5dbe3;
 
-  --ark-code-block-bg: #0f1419;
-  --ark-code-block-border: #222a32;
-  --ark-code-block-bar-bg: #141a20;
-  --ark-inline-code-bg: #1c2229;
-  --ark-terminal-bg: #0f1419;
-  --ark-terminal-text: #a7b0bc;
+  --ark-code-block-bg: #f5f7f9;
+  --ark-code-block-border: #d5dbe3;
+  --ark-code-block-bar-bg: #eceff3;
+  --ark-inline-code-bg: #e9edf2;
+  --ark-terminal-bg: #f5f7f9;
+  --ark-terminal-text: #46515e;
 
-  --ark-sidebar-gradient: #11151a;
-  --ark-sidebar-haze: none;
-  --ark-sidebar-border: #222a32;
-  --ark-sidebar-divider: #1a2027;
-  --ark-sidebar-row-hover: #1c2229;
-  --ark-sidebar-row-active: rgba(91, 227, 196, 0.13);
-  --ark-sidebar-row-ring: rgba(91, 227, 196, 0.2);
-  --ark-sidebar-field-bg: #0d1115;
+  --ark-sidebar-gradient: #ffffff;
+  --ark-sidebar-border: #d5dbe3;
+  --ark-sidebar-divider: #e3e8ee;
+  --ark-sidebar-row-hover: #eef1f5;
+  --ark-sidebar-field-bg: #eceff3;
 
-  --ark-stage-gradient: #0b0e11;
-  --ark-body-wash: #0b0e11;
-  --ark-body-glow: none;
+  --ark-stage-gradient: #ffffff;
+  --ark-body-wash: #f2f4f7;
 
-  --ark-shadow-ctl: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --ark-shadow-ctl: 0 1px 2px rgba(13, 18, 24, 0.08);
   --ark-shadow-1: var(--ark-shadow-ctl);
-  --ark-shadow-card: 0 2px 10px rgba(0, 0, 0, 0.4);
-  --ark-shadow-float: 0 12px 32px rgba(0, 0, 0, 0.5);
-  --ark-shadow-2: 0 18px 60px rgba(0, 0, 0, 0.55);
-  --ark-composer-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --ark-shadow-card: 0 4px 16px rgba(13, 18, 24, 0.08);
+  --ark-shadow-float: 0 16px 44px rgba(13, 18, 24, 0.16);
+  --ark-shadow-2: 0 24px 70px rgba(13, 18, 24, 0.22);
+  --ark-composer-shadow: 0 8px 26px rgba(13, 18, 24, 0.1);
   --ark-composer-shadow-focus:
-    0 0 0 2px rgba(91, 227, 196, 0.16), 0 10px 30px rgba(0, 0, 0, 0.35);
-  --ark-overlay: rgba(4, 6, 8, 0.62);
+    0 0 0 1px color-mix(in srgb, var(--ark-accent) 50%, transparent),
+    0 0 22px color-mix(in srgb, var(--ark-accent) 16%, transparent),
+    0 8px 26px rgba(13, 18, 24, 0.1);
+  --ark-overlay: rgba(13, 18, 24, 0.34);
 
-  --ark-scrollbar-thumb: #3b444e;
-  --ark-scrollbar-thumb-hover: #4c5762;
+  --ark-scrollbar-thumb: #b9c2cd;
+  --ark-scrollbar-thumb-hover: #9aa5b2;
 
-  /* new app-shell tokens, dark */
-  --console-accent-ink: #06241c;
-  --console-line: #222a32;
-  --console-line-soft: #1a2027;
-  --console-line-strong: #303a44;
-  --console-blue: #6fa8ff;
-  --console-add: rgba(91, 227, 196, 0.11);
-  --console-del: rgba(240, 115, 106, 0.11);
-  --console-add-ink: #7de8cd;
-  --console-del-ink: #f0978f;
-  --console-code: #0f1419;
-  --console-scrim: rgba(4, 6, 8, 0.62);
-  --console-warn-line: rgba(232, 176, 75, 0.4);
-  --console-warn-wash: rgba(232, 176, 75, 0.1);
+  --console-line: #d5dbe3;
+  --console-line-soft: #e3e8ee;
+  --console-line-strong: #b9c2cd;
+  --console-blue: #2b6cd4;
+  --console-add-ink: #0a7a62;
+  --console-del-ink: #b7433b;
+  --console-code: #f5f7f9;
+  --console-scrim: rgba(13, 18, 24, 0.34);
 
-  --tk-kw: #7aa2f7;
-  --tk-ty: #e0af68;
-  --tk-str: #9ece6a;
-  --tk-cm: #7c8794;
-  --tk-mac: #f07a72;
-  --tk-fn: #7dcfff;
-  --tk-num: #ff9e64;
+  --tk-kw: #1b57c0;
+  --tk-ty: #8a5b00;
+  --tk-str: #0a7a50;
+  --tk-cm: #5f6a76;
+  --tk-mac: #b03a32;
+  --tk-fn: #0b6e86;
+  --tk-num: #a04a00;
 }

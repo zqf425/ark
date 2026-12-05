@@ -1,18 +1,21 @@
 @import './tokens.css';
+@import './accents.css';
 @import './theme.css';
 @import './scale.css';
 @import './primitives.css';
 @import './toast.css';
+@import './backdrop.css';
 
 /**
- * Global entry for the approved ARK Console redesign.
+ * Global entry for the ARK // APEX redesign.
  *
- * Token layers load first (light Paper in tokens.css, dark Graphite overrides
- * in theme.css, type/space/radius tiers in scale.css); shared primitives and
- * toast follow. The document base is deliberately flat: the old fixed-position
- * ambient washes are gone, so the app shell owns every surface. Component CSS
- * must consume tokens — a literal hex outside tokens.css / theme.css breaks
- * light-dark parity, and a raw font-size breaks the type scale.
+ * Token layers load first (dark Carbon in tokens.css, accent presets in
+ * accents.css, light Daylight overrides in theme.css, type/space/radius tiers in
+ * scale.css); shared primitives, toast and the chat backdrop follow. The
+ * document base is deliberately flat: the chat backdrop owns the only imagery, so
+ * the app shell stays a working console. Component CSS must consume tokens — a
+ * literal color outside `src/styles/` fails `check-hard-rules.mjs`, and a raw
+ * font-size breaks the type scale.
  */
 
 * {

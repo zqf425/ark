@@ -1,0 +1,98 @@
+/**
+ * Chat stage backdrop — the only place imagery is allowed.
+ *
+ * Three sources, one layer stack: a user image (`--ark-backdrop-image`, set
+ * inline from preferences), a built-in skin (accent-derived gradients, so a
+ * theme switch repaints them), or nothing at all (the component renders no
+ * node). The scrim keeps prose readable: its strength is the user's `--ark-
+ * backdrop-dim`, and the top/bottom fades sit under the thread header and the
+ * composer where text is densest.
+ *
+ * `.ark-stream` isolates its own stacking context so the backdrop can sit at
+ * `z-index: 0` *below* the in-flow rows; every other child is lifted to `1` and
+ * keeps DOM order.
+ */
+.ark-stream {
+  isolation: isolate;
+}
+
+.ark-stream > *:not(.ark-backdrop) {
+  position: relative;
+  z-index: 1;
+}
+
+.ark-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--ark-bg-canvas);
+}
+
+.ark-backdrop__media {
+  position: absolute;
+  /* Bleed past the frame so a blur never reveals an edge. */
+  inset: -32px;
+  background-image: var(--ark-backdrop-image);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  filter: blur(var(--ark-backdrop-blur));
+}
+
+/* Built-in skins. Every colour is accent-derived, so they follow the theme. */
+.ark-backdrop--grid .ark-backdrop__media {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--ark-accent) 7%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--ark-accent) 7%, transparent) 1px, transparent 1px),
+    radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--ark-accent) 18%, transparent), transparent 70%);
+  background-size: 48px 48px, 48px 48px, 100% 100%;
+}
+
+.ark-backdrop--speed .ark-backdrop__media {
+  background-image:
+    repeating-linear-gradient(
+      115deg,
+      color-mix(in srgb, var(--ark-accent) 10%, transparent) 0 2px,
+      transparent 2px 28px
+    ),
+    radial-gradient(90% 70% at 100% 0%, color-mix(in srgb, var(--ark-accent-2) 20%, transparent), transparent 65%);
+}
+
+.ark-backdrop--aurora .ark-backdrop__media {
+  background-image:
+    radial-gradient(60% 55% at 12% 8%, color-mix(in srgb, var(--ark-accent) 26%, transparent), transparent 70%),
+    radial-gradient(55% 60% at 92% 20%, color-mix(in srgb, var(--ark-accent-2) 22%, transparent), transparent 70%),
+    radial-gradient(70% 60% at 50% 100%, color-mix(in srgb, var(--ark-accent) 12%, transparent), transparent 75%);
+}
+
+.ark-backdrop--dusk .ark-backdrop__media {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ark-accent) 22%, transparent) 0%,
+    color-mix(in srgb, var(--ark-accent-2) 8%, transparent) 38%,
+    transparent 62%
+  );
+}
+
+.ark-backdrop__scrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--ark-bg-canvas) var(--ark-backdrop-dim), transparent);
+}
+
+/* Readability fades: the header and the composer carry the densest text. */
+.ark-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    var(--ark-bg-canvas) 0%,
+    transparent 16%,
+    transparent 70%,
+    var(--ark-bg-canvas) 100%
+  );
+  opacity: 0.72;
+}

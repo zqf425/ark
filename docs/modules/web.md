@@ -385,20 +385,31 @@
   见"共享原语"一节——原生 `window.confirm` 在桌面 WebView 中被静默吞掉，不可作为确认门闩），
   被删行经 `removeThread` 折叠出列表，下次刷新仍是权威。
   默认项目组（无 override 且无 active root）不提供这两个动作。
-- 视觉样式只消费设计令牌：浅色"纸白"为默认主题（`preferences.ts` 默认 `theme: 'light'`），色板在
-  `styles/tokens.css`，暗色"石墨"覆盖在 `styles/theme.css`，字号/间距/圆角档位在 `styles/scale.css`，
+- 视觉样式只消费设计令牌：暗色"碳黑"（Carbon）为默认主题（`preferences.ts` 默认 `theme: 'dark'`），色板在
+  `styles/tokens.css`，浅色"日光"（Daylight）覆盖在 `styles/theme.css`，**能量色预设**在
+  `styles/accents.css`，聊天背景层在 `styles/backdrop.css`，字号/间距/圆角档位在 `styles/scale.css`，
   共享原语样式在 `styles/primitives.css`，由 `styles/global.css` 聚合引入；圆角与阴影分级都在令牌层定义。
   组件 CSS 出现字面 hex/rgba 色值属于破坏主题对等性的检视阻断项，`check-hard-rules.mjs` 的
   `css-token-colors` 现在会直接拦截（此前 `settings-trace.css` 的 trace 甘特图带着四个 Tailwind 默认色，
   暗色下不可控；数据可视化序列改用 `--ark-chart-*`，它们不是状态色）。字号同理由 `css-type-scale` 拦截：
   组件 CSS 只允许 `var(--ark-fs-*)`、`var(--ark-size)`、`inherit` 或 markdown/diff 内部的相对 `em`，
-  字号档位见下方"语言、字号和主题"条目。圆角四档（控件 5 / 卡片 7 / 面板 10 / 对话框 12）之外只允许
-  999px pill；`--ark-radius-md` 此前被子代理行与 steer 输入框引用却从未定义（那两处圆角实际渲染为 0），
-  现已在 `scale.css` 补齐。阴影三档为 control / card / float（`--ark-shadow-ctl` / `-card` / `-float`），
-  `--ark-shadow-1` 与 `--ark-shadow-2` 是仍在使用的旧别名。ARK Console 语言是扁平、高对比的开发者控制台：
-  无渐变玻璃、无氛围光晕、无浮动大圆角输入框；1px 硬边框定义层级，实心主行动按钮，用户消息是左对齐
-  引用卡而非右对齐气泡。折叠摘要只有一种形态（`.ark-checkpoint` / `.ark-reasoning` /
-  `.ark-answeredgate` / `.ark-foldedtools` 共用 1px 实线 `--ark-border-muted` + 7px 圆角 + hover
+  字号档位见下方"语言、字号和主题"条目。
+- **能量色（accent）是主题的第二个维度**：每个预设只声明六个值——两个渐变端点与压在渐变上的墨色，
+  暗色与浅色各一套（`--ark-preset-*` 命名调色板，volt / ignite / pulse / ion / aurora / glacier）。
+  其余 accent 族令牌（wash、hairline、glow、selection、composer focus、背景皮肤）全部由
+  `color-mix()` 从 `--ark-accent` 派生，因此换预设一次重绘全界面；`custom` 预设读 provider 按所选颜色
+  算出的六个内联变量（第二端点取色相偏移兄弟色，墨色按相对亮度取黑/白，浅色侧压到可读亮度带）。
+  状态色（ok/warn/error）是固定色相，**不随预设变化**——红色错误在每个预设里都必须还是红色。
+  设置页色板用 `.ark-accent-swatch[data-ark-accent]` 在自身元素上重映射 accent，因此可以预览未启用的预设。
+- **视觉语言是"赛车遥测台"（ARK // APEX）**：碳黑底、每套主题一条高压能量线、标题与数字用窄体展示字
+  （`--ark-display`）、状态性控件切角（`clip-path` + `--ark-chamfer*`）、1px 硬边框定义层级。
+  渐变只用于"状态"（主行动、激活、运行中），不做装饰；唯一的编排动效是回合运行中的能量线扫光，
+  其余动效只响应用户动作。切角与渐变每屏最多一两处，其余保持克制——这是工作台不是海报。
+  圆角四档（控件 3 / 卡片 6 / 面板 10 / 对话框 14）之外只允许 999px pill；`--ark-radius-md` 此前被子代理行与
+  steer 输入框引用却从未定义（那两处圆角实际渲染为 0），现已在 `scale.css` 补齐。阴影三档为 control /
+  card / float（`--ark-shadow-ctl` / `-card` / `-float`），`--ark-shadow-1` 与 `--ark-shadow-2` 是仍在使用的
+  旧别名。用户消息是左对齐引用卡而非右对齐气泡。折叠摘要只有一种形态（`.ark-checkpoint` / `.ark-reasoning` /
+  `.ark-answeredgate` / `.ark-foldedtools` 共用 1px 实线 `--ark-border-muted` + 卡片圆角 + hover
   `--ark-bg-hover`）；虚线边框只保留给"继承/外部"语义（`ark-stream__inherited`）。过程卡时间线导轨用
   `--ark-border`（此前 `--ark-border-muted` 与 `--ark-bg-raised` 只差 1.03:1，导轨实际不可见）。
   shell 专用的 `--console-*` 令牌与 diff 语法色 `--tk-*` 同样在 tokens/theme 两侧定义。顶栏的工作区与 Git 信息使用无边框紧凑
@@ -588,6 +599,14 @@
   档位——此前全仓散着 21 档字号（7.5px 的助手头像字标实际不可读），`css-type-scale` 门禁现在拦截复发。
   「外观与语言」卡片内含示例消息与代码块的即时预览；选择"跟随系统"时监听 `prefers-color-scheme` 的变化并即时
   重新解析浅/深色主题。它们不属于 Rust wire 契约或运行时配置，不能通过设置 API 写入。
+- 外观偏好还包括**能量色**（`accent` 预设 id + `customAccent` 十六进制色）与**聊天背景**（`backdrop`：
+  `none` / `skin` / `image`，外加 `dim` 遮罩强度与 `blur` 模糊）。背景图片由
+  `shared/ui/backdrop-image.ts` 读取：长边缩到 1920px、转 JPEG，超过 `BACKDROP_IMAGE_MAX_CHARS`
+  即拒绝，避免一张手机照片吃光 `localStorage` 配额；`normalizeUiPreferences` 拒绝非 `data:image/` 与超限
+  图片，被拒时回落 `kind: 'none'` 而不是留下坏图层。写入失败（配额）时 provider 只丢弃图片、保留其余偏好。
+  背景层由 `ChatBackdrop` 渲染在 `.ark-stream` 内（`isolation: isolate` + 子节点 `z-index: 1`），
+  图片/遮罩/模糊以 `--ark-backdrop-*` 内联变量传入，颜色全部来自 `styles/backdrop.css`；四种内置皮肤
+  由 accent 派生，因此换能量色时背景跟着重绘。
 
 ## 桌面宿主边界
 

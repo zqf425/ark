@@ -1,7 +1,10 @@
 /**
  * Shared primitives owned by shared/ui (Button, Tabs, chip/dot helpers,
- * EmptyState, textarea, error boundary). ARK Console look: small radii,
- * crisp hairlines, solid primary action; colors come from design tokens.
+ * EmptyState, textarea, error boundary).
+ *
+ * ARK // APEX look: tight radii, visible hairlines, and exactly one loud
+ * control — the primary action, which carries the accent gradient and a
+ * chamfered corner. Everything else is a neutral instrument.
  */
 
 /* ---------- brand mark ---------- */
@@ -23,10 +26,11 @@
   background: var(--ark-card-strong);
   color: var(--ark-text);
   cursor: pointer;
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   box-shadow: var(--ark-shadow-ctl);
-  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease,
-    box-shadow 120ms ease, filter 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease,
+    opacity 120ms ease, box-shadow 120ms ease, filter 120ms ease;
   white-space: nowrap;
 }
 
@@ -44,8 +48,12 @@
 }
 
 .ark-btn:hover:not(:disabled) {
-  background: var(--ark-bg-raised);
+  background: var(--ark-bg-hover);
   border-color: var(--ark-border-strong);
+}
+
+.ark-btn:active:not(:disabled) {
+  filter: brightness(0.94);
 }
 
 .ark-btn:disabled {
@@ -58,17 +66,28 @@
   outline-offset: 1px;
 }
 
-/* Primary actions are solid accent, never gradients. */
+/*
+ * The one loud control. The gradient carries the theme, the chamfer is the
+ * signature cut, and the ink is the preset's on-accent text colour.
+ */
 .ark-btn--primary {
-  background: var(--ark-primary);
+  background: var(--ark-gradient-accent);
   border-color: transparent;
   color: var(--ark-primary-text);
   box-shadow: var(--ark-primary-shadow);
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--ark-chamfer-sm)) 0,
+    100% var(--ark-chamfer-sm),
+    100% 100%,
+    0 100%
+  );
 }
 
 .ark-btn--primary:hover:not(:disabled) {
-  background: var(--ark-primary-hover);
+  background: var(--ark-gradient-accent);
   border-color: transparent;
+  filter: brightness(1.08) saturate(1.05);
 }
 
 .ark-btn--ghost {
@@ -134,7 +153,10 @@
 .ark-empty__title {
   margin: 0;
   color: var(--ark-text);
+  font-family: var(--ark-display);
+  font-size: var(--ark-fs-title);
   font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .ark-empty__hint {
@@ -155,23 +177,34 @@
 }
 
 .ark-tabs__tab {
+  position: relative;
   border: 0;
   background: none;
   color: var(--ark-text-dim);
   padding: 9px 10px;
   cursor: pointer;
-  border-bottom: 2px solid transparent;
   font-size: var(--ark-fs-ui);
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .ark-tabs__tab:hover {
   color: var(--ark-text);
 }
 
+/* The active tab is marked by the energy line, not by a colour swap alone. */
 .ark-tabs__tab.is-active {
-  color: var(--ark-accent);
-  border-bottom-color: var(--ark-accent);
+  color: var(--ark-text);
+}
+
+.ark-tabs__tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: -1px;
+  height: 2px;
+  background: var(--ark-gradient-accent);
 }
 
 .ark-tabs__badge {
@@ -179,7 +212,7 @@
   color: var(--ark-text-faint);
 }
 
-/* Live badge (active subagent count): a filled accent pill, not muted text. */
+/* Live badge (active subagent count): a filled accent tag, not muted text. */
 .ark-tabs__badge.is-live {
   display: inline-flex;
   align-items: center;
@@ -187,12 +220,12 @@
   min-width: 16px;
   height: 16px;
   padding: 0 5px;
-  border-radius: 999px;
-  background: var(--ark-accent);
-  color: var(--ark-bg);
+  border-radius: var(--ark-radius-sm);
+  background: var(--ark-gradient-accent);
+  color: var(--ark-accent-ink);
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-micro);
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1;
 }
 
@@ -202,11 +235,13 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 8px;
-  border-radius: 999px;
+  padding: 1px 7px;
+  border-radius: var(--ark-radius-sm);
   border: 1px solid var(--ark-chip-border);
   background: var(--ark-chip-bg);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   line-height: 17px;
   color: var(--ark-text-dim);
 }
@@ -214,25 +249,25 @@
 .ark-chip--ok {
   color: var(--ark-ok);
   background: var(--ark-ok-wash);
-  border-color: transparent;
+  border-color: var(--ark-ok-line);
 }
 
 .ark-chip--error {
   color: var(--ark-error);
   background: var(--ark-error-wash);
-  border-color: transparent;
+  border-color: var(--ark-error-line);
 }
 
 .ark-chip--warn {
   color: var(--ark-warn);
   background: var(--ark-warn-wash);
-  border-color: transparent;
+  border-color: var(--ark-warn-line);
 }
 
 .ark-chip--live {
   color: var(--ark-accent);
   background: var(--ark-accent-soft);
-  border-color: transparent;
+  border-color: var(--ark-hairline-accent);
 }
 
 .ark-chip--muted {
@@ -291,7 +326,8 @@
 /* ---------- error boundary ---------- */
 
 .ark-error-boundary {
-  border: 1px solid var(--ark-error);
+  border: 1px solid var(--ark-error-line);
+  border-left: 2px solid var(--ark-error);
   background: var(--ark-error-wash);
   border-radius: var(--ark-radius);
   padding: 12px;
