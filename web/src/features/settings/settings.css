@@ -3,6 +3,11 @@
  * editing wells. The page uses the same hairline/status language as the live
  * execution timeline rather than a stack of floating cards.
  *
+ * ARK // APEX: 1px hairlines carry the hierarchy, radii stay technical, and
+ * every title / label / metric is set in the condensed display face while
+ * values, ids and paths keep prose or mono. Accent only marks the control that
+ * is focused, selected or being edited.
+ *
  * Layout lives in settings-agent.css. Tokens come from styles/tokens.css
  * (theme.css for dark) only. Shared primitives stay owned by shared/ui.
  */
@@ -12,31 +17,33 @@
 .ark-settings__section {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
-  padding: 16px;
+  padding: 14px;
   border: 1px solid var(--ark-border);
-  border-radius: var(--ark-radius-lg);
+  border-radius: var(--ark-radius);
   background: var(--ark-bg-canvas);
 }
 
 .ark-settings__section + .ark-settings__section {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .ark-settings__head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px 12px;
-  padding: 0 0 10px;
+  gap: 3px 12px;
+  padding: 0 0 8px;
   border-bottom: 1px solid var(--ark-border-muted);
 }
 
 .ark-settings__title {
   margin: 0;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-read);
-  font-weight: 620;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--ark-text);
 }
 
@@ -44,7 +51,7 @@
   grid-column: 1 / -1;
   margin: 0;
   font-size: var(--ark-fs-ui);
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--ark-text-faint);
 }
 
@@ -57,7 +64,7 @@
 .ark-settings__row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -67,8 +74,8 @@
 
 .ark-settings__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
 }
 
 /* Appearance preferences always share one row; only collapse on narrow cards. */
@@ -84,7 +91,7 @@
 
 .ark-settings__actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
   flex-wrap: wrap;
 }
@@ -107,6 +114,7 @@
   color: var(--ark-warn);
 }
 
+/* Ids, paths and commands stay mono. */
 .ark-settings__code {
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-ui);
@@ -118,24 +126,26 @@
 .ark-settings__code--fill {
   flex: 1;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 5px 7px;
   background: var(--ark-bg-inset);
   border: 1px solid var(--ark-border-muted);
-  border-radius: 5px;
+  border-radius: var(--ark-radius-sm);
 }
 
-/* ---------- fields (rounded-xl + accent focus ring) ---- */
+/* ---------- fields (inset well + accent focus ring) ---- */
 
 .ark-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
 
 .ark-field__label {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 550;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--ark-text-dim);
 }
 
@@ -143,11 +153,11 @@
 .ark-field__select {
   width: 100%;
   min-width: 0;
-  min-height: 34px;
-  background: var(--ark-card-strong);
+  min-height: 30px;
+  background: var(--ark-bg-inset);
   border: 1px solid var(--ark-border);
-  border-radius: var(--ark-radius);
-  padding: 7px 10px;
+  border-radius: var(--ark-radius-sm);
+  padding: 5px 8px;
   color: var(--ark-text);
   font-size: var(--ark-fs-body);
   line-height: 1.4;
@@ -204,15 +214,15 @@
 .ark-field__area {
   width: 100%;
   resize: vertical;
-  min-height: 72px;
-  background: var(--ark-card-strong);
+  min-height: 64px;
+  background: var(--ark-bg-inset);
   border: 1px solid var(--ark-border);
-  border-radius: var(--ark-radius);
-  padding: 8px 10px;
+  border-radius: var(--ark-radius-sm);
+  padding: 6px 8px;
   color: var(--ark-text);
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-ui);
-  line-height: 1.55;
+  line-height: 1.5;
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
@@ -235,16 +245,19 @@
 .ark-check {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--ark-text-dim);
   cursor: pointer;
 }
 
 .ark-check input {
   accent-color: var(--ark-accent);
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
 }
 
 /* ---------- provider / server cards (recessed wells) ---------- */
@@ -260,8 +273,8 @@
   border-bottom: 1px solid var(--ark-border-muted);
   border-radius: 0;
   background: transparent;
-  padding: 14px 0;
-  gap: 10px;
+  padding: 12px 0;
+  gap: 8px;
 }
 
 .ark-settings__list > .ark-card:last-child {
@@ -273,17 +286,17 @@
 .ark-settings__stack {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .ark-card {
   border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius-lg);
+  border-radius: var(--ark-radius);
   background: var(--ark-bg-inset);
-  padding: 12px 14px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
 }
 
 /* The block being edited gets the shared selected formula: accent border +
@@ -301,6 +314,7 @@
   flex-wrap: wrap;
 }
 
+/* A provider / server name is an identifier. */
 .ark-card__name {
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-ui);
@@ -311,11 +325,11 @@
 
 .ark-card__meta {
   display: flex;
-  gap: 6px 14px;
+  gap: 4px 12px;
   flex-wrap: wrap;
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-meta);
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--ark-text-dim);
 }
 
@@ -350,7 +364,7 @@
 
 .ark-card__foot {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
   align-items: center;
 }
@@ -360,34 +374,37 @@
 .ark-settings__group {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .ark-settings__group + .ark-settings__group {
   border-top: 1px solid var(--ark-border-muted);
-  padding-top: 18px;
+  padding-top: 14px;
 }
 
 .ark-settings__subhead {
   margin: 0;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 620;
+  font-weight: 700;
+  letter-spacing: 0.03em;
   color: var(--ark-text);
 }
 
 /* ---------- notices ---------- */
 
+/* Status stays semantic: a 2px rail in the current colour, hairline elsewhere. */
 .ark-settings__notice {
   border: 1px solid transparent;
-  border-left: 3px solid currentColor;
+  border-left: 2px solid currentColor;
   background: var(--ark-warn-wash);
   border-radius: var(--ark-radius-sm);
-  padding: 10px 12px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   font-size: var(--ark-fs-ui);
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--ark-warn);
 }
 
@@ -397,12 +414,14 @@
 }
 
 .ark-settings__notice-title {
-  font-weight: 600;
+  font-family: var(--ark-display);
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .ark-settings__notice-list {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 16px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -413,7 +432,7 @@
 .ark-kv {
   display: grid;
   grid-template-columns: minmax(112px, max-content) minmax(0, 1fr);
-  gap: 0 16px;
+  gap: 0 14px;
   margin: 0;
   border-top: 1px solid var(--ark-border-muted);
   font-size: var(--ark-fs-ui);
@@ -422,13 +441,16 @@
 .ark-kv__k,
 .ark-kv__v {
   min-width: 0;
-  padding: 7px 0;
+  padding: 5px 0;
   border-bottom: 1px solid var(--ark-border-muted);
 }
 
 .ark-kv__k {
   color: var(--ark-text-faint);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .ark-kv__v {
@@ -441,7 +463,7 @@
 
 .ark-settings__tools {
   display: flex;
-  gap: 5px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
@@ -450,11 +472,11 @@
 .ark-skeleton {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .ark-skeleton__bar {
-  height: 14px;
+  height: 12px;
   border-radius: var(--ark-radius-sm);
   background: linear-gradient(90deg, var(--ark-bg-inset), var(--ark-bg-hover), var(--ark-bg-inset));
   background-size: 200% 100%;
@@ -487,8 +509,8 @@
 /* WeChat login QR: white padding keeps the code scannable on dark themes. */
 .ark-im-qr {
   display: inline-block;
-  padding: 12px;
-  border-radius: 12px;
+  padding: 10px;
+  border-radius: var(--ark-radius);
   background: var(--ark-im-qr-surface);
   line-height: 0;
 }
@@ -500,15 +522,15 @@
 
 /* Font-size preview: inherits the scaled body size so the sample tracks --ark-scale. */
 .ark-settings__font-preview {
-  margin-top: 12px;
-  padding: 10px 12px;
+  margin-top: 10px;
+  padding: 8px 10px;
   border: 1px solid var(--console-line);
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   background: var(--console-code);
 }
 
 .ark-settings__font-preview p {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   font-size: var(--ark-size);
 }
 

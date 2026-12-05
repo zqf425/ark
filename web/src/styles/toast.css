@@ -1,38 +1,44 @@
 /**
  * Toast primitives (owned by shared/ui Toast).
  * Split from global.css to respect the 1000-line file limit.
+ *
+ * ARK // APEX: a hairline plate with a 2px semantic rail, so a success or
+ * error reads from its edge instead of repainting the whole frame. The message
+ * is the only display-type line; the detail stays prose. No entrance animation
+ * — a toast is not a user action.
  */
 
 /* ---------- toast ---------- */
 
 .ark-toast-stack {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: 14px;
+  bottom: 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   z-index: 50;
-  max-width: 380px;
+  max-width: 340px;
 }
 
 .ark-toast {
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  padding: 10px 12px;
-  border-radius: var(--ark-radius);
+  padding: 8px 10px;
   border: 1px solid var(--ark-border);
+  border-left: 2px solid var(--ark-border-strong);
+  border-radius: var(--ark-radius);
   background: var(--ark-bg-raised);
-  box-shadow: var(--ark-shadow-2);
+  box-shadow: var(--ark-shadow-float);
 }
 
 .ark-toast--error {
-  border-color: var(--ark-error);
+  border-left-color: var(--ark-error);
 }
 
 .ark-toast--success {
-  border-color: var(--ark-ok);
+  border-left-color: var(--ark-ok);
 }
 
 .ark-toast__body {
@@ -40,10 +46,13 @@
   flex-direction: column;
   gap: 2px;
   flex: 1;
+  min-width: 0;
 }
 
 .ark-toast__message {
-  font-weight: 600;
+  font-family: var(--ark-display);
+  font-weight: 700;
+  letter-spacing: 0.01em;
 }
 
 .ark-toast__detail {
@@ -53,11 +62,24 @@
 }
 
 .ark-toast__close {
+  flex: none;
   border: 0;
+  border-radius: var(--ark-radius-sm);
   background: none;
   color: var(--ark-text-faint);
   cursor: pointer;
   line-height: 1;
-  padding: 0 2px;
+  padding: 2px 4px;
+  transition: background 120ms ease, color 120ms ease;
 }
 
+.ark-toast__close:hover {
+  background: var(--ark-bg-hover);
+  color: var(--ark-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ark-toast__close {
+    transition: none;
+  }
+}

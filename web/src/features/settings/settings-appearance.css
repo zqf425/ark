@@ -2,45 +2,49 @@
  * Appearance settings: accent swatches, the custom colour picker, and the chat
  * backdrop picker/preview.
  *
- * Colours come from tokens and from the `--ark-preset-*` palette in
- * `styles/accents.css`; a swatch remaps `--ark-accent` / `--ark-accent-2` on
- * itself (see the `.ark-accent-swatch[data-ark-accent]` rules there) so it can
- * preview a preset the app is not currently using.
+ * ARK // APEX: the swatches and backdrop options are square-cornered instrument
+ * tiles; only the *selected* tile carries the accent and the chamfer, so the
+ * chamfer stays a state marker instead of a repeated decoration. Colours come
+ * from tokens and from the `--ark-preset-*` palette in `styles/accents.css`; a
+ * swatch remaps `--ark-accent` / `--ark-accent-2` on itself (see the
+ * `.ark-accent-swatch[data-ark-accent]` rules there) so it can preview a preset
+ * the app is not currently using.
  */
 
 .ark-appearance__block {
   display: flex;
   flex-direction: column;
   gap: var(--ark-space-2);
-  margin-top: var(--ark-space-4);
+  margin-top: var(--ark-space-3);
 }
 
 .ark-appearance__label > span {
   display: block;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.02em;
   color: var(--ark-text);
 }
 
 .ark-accent-swatches {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-  gap: var(--ark-space-2);
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
 }
 
 .ark-accent-swatch {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px;
+  gap: 5px;
+  padding: 5px;
   border: 1px solid var(--ark-border);
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-card-soft);
   color: var(--ark-text-dim);
   cursor: pointer;
   text-align: left;
-  transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
+  transition: border-color 120ms ease, background 120ms ease;
 }
 
 .ark-accent-swatch:hover {
@@ -48,6 +52,7 @@
   background: var(--ark-bg-hover);
 }
 
+/* Selected is state: accent hairline plus the soft wash. */
 .ark-accent-swatch[aria-checked='true'] {
   border-color: var(--ark-accent);
   background: var(--ark-accent-soft);
@@ -56,10 +61,15 @@
 
 .ark-accent-swatch__chip {
   display: block;
-  height: 30px;
+  height: 26px;
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-gradient-accent);
-  /* The same chamfer the primary action carries, so the picker previews the
-     shape language and not just the colour. */
+}
+
+/* The chamfer the primary action carries, shown only on the selected preset:
+   it previews the shape language without decorating every tile. */
+.ark-accent-swatch[aria-checked='true'] .ark-accent-swatch__chip {
+  border-radius: 0;
   clip-path: polygon(
     0 0,
     calc(100% - var(--ark-chamfer-sm)) 0,
@@ -70,6 +80,7 @@
 }
 
 .ark-accent-swatch__label {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -79,14 +90,16 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ark-space-3);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
   font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--ark-text);
 }
 
 .ark-appearance__color input[type='color'] {
-  width: 44px;
-  height: 28px;
+  width: 40px;
+  height: 24px;
   padding: 0;
   border: 1px solid var(--ark-border-strong);
   border-radius: var(--ark-radius-sm);
@@ -103,7 +116,7 @@
 
 .ark-appearance__sliders {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: var(--ark-space-3);
   margin-top: var(--ark-space-3);
 }
@@ -111,9 +124,11 @@
 .ark-appearance__range {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
   font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--ark-text-dim);
 }
 
@@ -127,17 +142,17 @@
 
 .ark-backdrop-picker {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  gap: var(--ark-space-2);
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 6px;
 }
 
 .ark-backdrop-option {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px;
+  gap: 5px;
+  padding: 5px;
   border: 1px solid var(--ark-border);
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-card-soft);
   color: var(--ark-text-dim);
   cursor: pointer;
@@ -159,13 +174,14 @@
 .ark-backdrop-option__thumb {
   position: relative;
   overflow: hidden;
-  height: 46px;
+  height: 42px;
   border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-canvas);
   border: 1px solid var(--ark-border-muted);
 }
 
 .ark-backdrop-option__label {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -177,10 +193,10 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  margin-top: var(--ark-space-4);
-  height: 132px;
+  margin-top: var(--ark-space-3);
+  height: 120px;
   border: 1px solid var(--ark-border);
-  border-radius: var(--ark-radius-lg);
+  border-radius: var(--ark-radius);
   background: var(--ark-bg-canvas);
 }
 
@@ -189,14 +205,14 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 22px 26px;
+  gap: 9px;
+  padding: 20px 24px;
 }
 
 .ark-backdrop-preview__rows span {
   display: block;
-  height: 10px;
-  border-radius: 2px;
+  height: 8px;
+  border-radius: 1px;
   background: var(--ark-text-faint);
   opacity: 0.5;
 }
@@ -213,4 +229,11 @@
 
 .ark-backdrop-preview__rows .is-short {
   width: 58%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ark-accent-swatch,
+  .ark-backdrop-option {
+    transition: none;
+  }
 }

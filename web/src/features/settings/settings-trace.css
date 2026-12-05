@@ -1,35 +1,44 @@
 /**
  * Trace analysis section (requirements/trace-analysis.md).
  *
- * Reuses the settings section/card language; everything here is layout over
- * tokens — no literal colours, and every font size carries `--ark-scale`.
+ * ARK // APEX: this is the telemetry view, so every caption, figure, duration
+ * and axis tick is set in the condensed display face with tabular figures, and
+ * the lanes / meters are square-cornered instruments on 1px hairlines. Accent
+ * marks only the selected / expanded row. Reuses the settings section/card
+ * language; everything here is layout over tokens — no literal colours, and
+ * every font size carries `--ark-scale`.
  */
 
 /* ---------- metric cards ---------- */
 
 .ark-trace__metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 6px;
 }
 
 .ark-trace__metric {
-  padding: 8px 10px;
+  padding: 6px 8px;
   border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-inset);
 }
 
 .ark-trace__metric span {
   display: block;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--ark-text-faint);
 }
 
 .ark-trace__metric b {
   display: block;
-  margin-top: 2px;
-  font-weight: 600;
+  margin-top: 1px;
+  font-family: var(--ark-display);
+  font-size: var(--ark-fs-read);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
@@ -37,33 +46,35 @@
 
 .ark-trace__charts {
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 .ark-trace__block {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 10px;
+  gap: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--ark-border-muted);
 }
 
 .ark-trace__block h4 {
   margin: 0;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 620;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--ark-text-dim);
 }
 
 .ark-trace__bars {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .ark-trace__hbar {
   display: grid;
-  grid-template-columns: minmax(80px, 180px) minmax(0, 1fr) 3ch;
+  grid-template-columns: minmax(80px, 180px) minmax(0, 1fr) 4ch;
   align-items: center;
   gap: 8px;
 }
@@ -80,11 +91,13 @@
 .ark-trace__hbar-track {
   display: block;
   width: 100%;
-  height: 8px;
+  height: 6px;
 }
 
 .ark-trace__hbar-value {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: right;
   color: var(--ark-text);
@@ -93,7 +106,7 @@
 .ark-trace__vbars {
   display: block;
   width: 100%;
-  height: 72px;
+  height: 64px;
 }
 
 /* ---------- v2 drill-down: clickable per-turn rows ---------- */
@@ -107,7 +120,7 @@
 .ark-trace__turns {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .ark-trace__turnrow {
@@ -118,8 +131,8 @@
     'index meta meta';
   align-items: center;
   column-gap: 10px;
-  row-gap: 2px;
-  padding: 6px 8px;
+  row-gap: 1px;
+  padding: 5px 8px;
   border: 1px solid var(--ark-border-muted);
   border-radius: var(--ark-radius-sm);
   background: transparent;
@@ -127,6 +140,7 @@
   cursor: pointer;
   font: inherit;
   color: inherit;
+  transition: background 120ms ease, border-color 120ms ease;
 }
 
 .ark-trace__turnrow:hover {
@@ -138,6 +152,7 @@
   outline-offset: 1px;
 }
 
+/* Expanded is the one accent state in the turn list. */
 .ark-trace__turnrow.is-expanded {
   border-color: var(--ark-accent);
   background: var(--ark-accent-soft);
@@ -146,6 +161,8 @@
 .ark-trace__turnrow-index {
   grid-area: index;
   align-self: start;
+  font-family: var(--ark-display);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ark-text-dim);
   font-size: var(--ark-fs-ui);
@@ -153,10 +170,10 @@
 
 .ark-trace__turnrow-gauge {
   grid-area: gauge;
-  height: 8px;
+  height: 6px;
   width: var(--ark-trace-turn-ratio, 0%);
   min-width: 2px;
-  border-radius: 2px;
+  border-radius: 1px;
   background: var(--ark-accent);
 }
 
@@ -166,6 +183,8 @@
 
 .ark-trace__turnrow-time {
   grid-area: time;
+  font-family: var(--ark-display);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ark-text-dim);
   white-space: nowrap;
@@ -208,21 +227,12 @@
 .ark-timeline {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
+  gap: 6px;
+  padding: 8px;
   border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-raised);
 }
-
-/* Top ruler: compact relative labels over the shared axis, aligned with
-   the lane column (chip corner + duration corner on the sides). */
-
-
-
-/* First and last ticks read from their edge, not centered, so they hug the
-   axis ends instead of overflowing. */
-
 
 .ark-timeline__list {
   margin: 0;
@@ -230,40 +240,8 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
-
-
-
-
-
-
-/* Shared-axis Gantt bar: left/width are the server-reported start/duration
-   mapped to the turn's time window (§v2); the CSS custom properties come from
-   SpanRow, the projection stays in one place. */
-
-
-/* Zero-length spans (text rows without a measured duration) render as a
-   fixed tick at their start: visible on the axis, never reading as a fake
-   duration. */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /* ---------- tables ---------- */
 
@@ -281,15 +259,17 @@
 
 .ark-trace__table th,
 .ark-trace__table td {
-  padding: 6px 10px;
+  padding: 5px 10px;
   text-align: left;
   border-bottom: 1px solid var(--ark-border-muted);
   vertical-align: top;
 }
 
 .ark-trace__table th {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  font-weight: 500;
+  font-weight: 700;
+  letter-spacing: 0.03em;
   color: var(--ark-text-faint);
   background: var(--ark-bg-raised);
   white-space: nowrap;
@@ -334,9 +314,9 @@
 .ark-trace__actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  padding-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--ark-border-muted);
 }
 
@@ -346,12 +326,12 @@
 .ark-trace__turnitem {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .ark-trace__turnpanel {
-  margin-left: 24px;
-  padding: 8px 10px;
+  margin-left: 22px;
+  padding: 6px 8px;
   border: 1px solid var(--ark-border-muted);
   border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-hover);
@@ -375,8 +355,12 @@
 }
 
 .ark-gantt__summary {
-  margin-bottom: 6px;
+  margin-bottom: 4px;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   color: var(--ark-text-dim);
 }
 
@@ -386,7 +370,10 @@
   column-gap: 8px;
   align-items: end;
   margin-bottom: 2px;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--ark-text-faint);
 }
 
@@ -413,7 +400,7 @@
   column-gap: 8px;
   align-items: center;
   width: 100%;
-  padding: 2px 4px;
+  padding: 1px 4px;
   border: 0;
   border-radius: var(--ark-radius-sm);
   background: transparent;
@@ -421,6 +408,7 @@
   cursor: pointer;
   font: inherit;
   color: inherit;
+  transition: background 120ms ease;
 }
 
 .ark-gantt__row:hover {
@@ -449,9 +437,9 @@
 
 .ark-gantt__chip {
   flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
   background: var(--ark-span-color, var(--ark-text-faint));
 }
 
@@ -459,19 +447,24 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--ark-text);
 }
 
 .ark-gantt__sub {
   margin-left: 6px;
+  font-family: var(--ark-mono);
+  font-weight: 400;
   color: var(--ark-text-dim);
 }
 
 .ark-gantt__lane {
   position: relative;
-  height: 16px;
-  border-radius: 3px;
+  height: 14px;
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-hover);
   overflow: hidden;
 }
@@ -485,7 +478,7 @@
   left: var(--ark-span-left, 0%);
   width: var(--ark-span-width, 3px);
   min-width: 2px;
-  border-radius: 2px;
+  border-radius: 1px;
   background: var(--ark-span-color, var(--ark-text-faint));
 }
 
@@ -495,6 +488,8 @@
 
 .ark-gantt__duration {
   justify-self: end;
+  font-family: var(--ark-display);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ark-text-faint);
   font-size: var(--ark-fs-micro);
@@ -505,13 +500,13 @@
    like the reference panel's expandable detail. */
 .ark-gantt__detail {
   margin: 2px 0 4px 180px;
-  padding: 6px 8px;
+  padding: 5px 8px;
   border: 1px solid var(--ark-border-muted);
   border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-hover);
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 3px 12px;
   font-size: var(--ark-fs-meta);
   color: var(--ark-text-dim);
 }
@@ -541,14 +536,17 @@
 }
 
 .ark-gantt__detail-title {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
   color: var(--ark-text-faint);
 }
 
 .ark-gantt__detail-rows {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -557,7 +555,7 @@
 .ark-gantt__detail-row {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 /* Metric rows inside an expanded model call: each block stays on its own line
@@ -595,15 +593,18 @@
    the legend keeps exact numbers. */
 .ark-gantt__token-total {
   flex-basis: 100%;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--ark-text-dim);
 }
 
 .ark-gantt__token-bar {
   display: flex;
   flex-basis: 100%;
-  height: 8px;
-  border-radius: 4px;
+  height: 6px;
+  border-radius: var(--ark-radius-sm);
   overflow: hidden;
   background: var(--ark-bg-hover);
 }
@@ -618,9 +619,11 @@
   flex-wrap: wrap;
   gap: 2px 14px;
   flex-basis: 100%;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
-  color: var(--ark-text-dim);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  color: var(--ark-text-dim);
 }
 
 .ark-gantt__token-legend-item {
@@ -630,9 +633,9 @@
 }
 
 .ark-gantt__token-legend-item i {
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
 }
 
 .ark-gantt__token-legend-item i.is-noncached { background: var(--ark-chart-noncached); }
@@ -642,6 +645,7 @@
 
 .ark-gantt__token-legend-item em {
   font-style: normal;
+  font-weight: 400;
   color: var(--ark-text-faint);
 }
 
@@ -655,17 +659,19 @@
 .ark-trace__token-overview {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: 5px;
+  padding: 8px 10px;
   border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-raised);
 }
 
 .ark-trace__token-overview h3 {
   margin: 0;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 620;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--ark-text-dim);
 }
 
@@ -673,16 +679,18 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px 16px;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  color: var(--ark-text-dim);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  color: var(--ark-text-dim);
 }
 
 .ark-trace__token-bar {
   display: flex;
   width: 100%;
-  height: 10px;
-  border-radius: 5px;
+  height: 8px;
+  border-radius: var(--ark-radius-sm);
   overflow: hidden;
   background: var(--ark-bg-inset);
 }
@@ -696,9 +704,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px 16px;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  color: var(--ark-text-dim);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  color: var(--ark-text-dim);
 }
 
 .ark-trace__token-legend-item {
@@ -708,9 +718,9 @@
 }
 
 .ark-trace__token-legend-item i {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
 }
 
 .ark-trace__token-legend-item i.is-noncached { background: var(--ark-chart-noncached); }
@@ -720,6 +730,7 @@
 
 .ark-trace__token-legend-item em {
   font-style: normal;
+  font-weight: 400;
   color: var(--ark-text-faint);
 }
 
@@ -731,4 +742,11 @@
 .ark-trace__token-unreported {
   font-size: var(--ark-fs-micro);
   color: var(--ark-text-faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ark-trace__turnrow,
+  .ark-gantt__row {
+    transition: none;
+  }
 }
