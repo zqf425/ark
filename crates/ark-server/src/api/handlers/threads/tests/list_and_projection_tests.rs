@@ -230,6 +230,45 @@ async fn list_without_query_stays_compatible() {
     assert_eq!(summaries[0].title, "thread-54");
 }
 
+/// The durable busy verdict costs one store round-trip per row, so a paged list
+/// must probe only the rows it returns: probing the whole filtered set would
+/// open every thread's writer (and read its whole log) to answer a page.
+#[tokio::test]
+async fn a_paged_list_probes_the_durable_log_only_for_the_returned_rows() {
+    let dir = test_dir("page-probe");
+    let sessions =
+        Arc::new(FileSessionStore::open(StoreConfig::new(dir.path())).expect("session store"));
+    let gated = crate::api::handlers::test_support::GatedStore::new(
+        sessions.clone() as Arc<dyn SessionStore>
+    );
+    let state = AppState::new(
+        gated.clone(),
+        Arc::new(EmptyTools),
+        Arc::new(ConfigStore::new(RuntimeConfig::default())),
+        Arc::new(UsageRecorder::new()),
+        Arc::new(NoopRunner),
+        dir.path().to_path_buf(),
+        "test",
+    );
+    seed_threads(&state, 5).await;
+
+    let page = list_response(
+        state.clone(),
+        ThreadListQuery {
+            limit: Some(2),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    assert_eq!(page.len(), 2);
+    assert_eq!(
+        gated.interaction_calls(),
+        2,
+        "only the returned page may probe the durable log"
+    );
+}
+
 #[tokio::test]
 async fn list_marks_only_threads_with_an_in_flight_turn_as_running() {
     let dir = test_dir("running");

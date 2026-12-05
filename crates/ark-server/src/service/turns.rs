@@ -177,38 +177,53 @@ async fn register_turn(
     cancel: &CancelToken,
     expected_epoch: Option<TurnId>,
 ) -> ark_common::Result<crate::state::TurnRegistration> {
-    let _workspace_guard = state.workspace_gate.lock().await;
-    if expected_epoch.is_some_and(|epoch| state.turns.latest_for(thread_id) != Some(epoch)) {
-        return Err(ark_common::ArkError::new(
-            ark_common::ArkErrorCode::Conflict,
-            "turn lifecycle changed while the automatic follow-up was waiting",
-        ));
-    }
-    if state.is_shutting_down() {
-        return Err(ark_common::ArkError::new(
-            ark_common::ArkErrorCode::RuntimeUnavailable,
-            "runtime is shutting down",
-        ));
-    }
-    state.store.get_thread(thread_id).await?;
-    let Some(registration) = state.turns.try_register(thread_id, turn_id, cancel.clone()) else {
+    // The gate covers the in-memory registry decision only (AGENTS 7.5): the
+    // slot it hands out is what makes a concurrent delete or rewind refuse, so
+    // the store round-trip below cannot race either of them.
+    let registration = {
+        let _workspace_guard = state.workspace_gate.lock().await;
+        if expected_epoch.is_some_and(|epoch| state.turns.latest_for(thread_id) != Some(epoch)) {
+            return Err(ark_common::ArkError::new(
+                ark_common::ArkErrorCode::Conflict,
+                "turn lifecycle changed while the automatic follow-up was waiting",
+            ));
+        }
         if state.is_shutting_down() {
             return Err(ark_common::ArkError::new(
                 ark_common::ArkErrorCode::RuntimeUnavailable,
                 "runtime is shutting down",
             ));
         }
-        let running = state
-            .turns
-            .active_for(thread_id)
-            .map(|slot| slot.turn_id.to_string())
-            .unwrap_or_else(|| "unknown".to_string());
-        return Err(ark_common::ArkError::new(
-            ark_common::ArkErrorCode::Conflict,
-            format!("thread already has a running turn: {running}"),
-        ));
+        let Some(registration) = state.turns.try_register(thread_id, turn_id, cancel.clone())
+        else {
+            if state.is_shutting_down() {
+                return Err(ark_common::ArkError::new(
+                    ark_common::ArkErrorCode::RuntimeUnavailable,
+                    "runtime is shutting down",
+                ));
+            }
+            let running = state
+                .turns
+                .active_for(thread_id)
+                .map(|slot| slot.turn_id.to_string())
+                .unwrap_or_else(|| "unknown".to_string());
+            return Err(ark_common::ArkError::new(
+                ark_common::ArkErrorCode::Conflict,
+                format!("thread already has a running turn: {running}"),
+            ));
+        };
+        state.continuations.allow(thread_id);
+        registration
     };
-    state.continuations.allow(thread_id);
+    // Existence check outside the gate: a registered slot already answers
+    // `delete_settled` and rewind with a conflict, so a thread that is missing
+    // here can only have been deleted before this registration won the gate.
+    // Releasing the slot keeps the store error the answer instead of a turn
+    // that would append into a directory without `thread.json`.
+    if let Err(error) = state.store.get_thread(thread_id).await {
+        state.turns.release(thread_id, turn_id);
+        return Err(error);
+    }
     Ok(registration)
 }
 
@@ -596,6 +611,88 @@ mod tests {
             "a denied turn must leave nothing registered"
         );
         assert_eq!(broker.events(), vec!["pre_start:user".to_string()]);
+    }
+
+    /// The existence check now runs after the registry decision, so a refused
+    /// start must hand its slot back: an unknown thread answers 404 and leaves
+    /// no registration (and no epoch marker) behind.
+    #[tokio::test]
+    async fn a_turn_for_a_missing_thread_leaves_no_registration_behind() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let state = state_with(dir.path(), RecordingBroker::new(false));
+        let ghost = ark_common::ThreadId::new();
+
+        let error = start_turn_as(
+            &state,
+            ghost,
+            TurnSource::User("hello".to_string()),
+            "hello".to_string(),
+            Vec::new(),
+        )
+        .await
+        .expect_err("an unknown thread must refuse the turn");
+
+        assert_eq!(error.code, ark_common::ArkErrorCode::NotFound);
+        assert!(state.turns.active_for(ghost).is_none());
+        assert_eq!(state.turns.latest_for(ghost), None);
+        assert!(
+            state
+                .turns
+                .try_register(ghost, TurnId::new(), CancelToken::new())
+                .is_some(),
+            "the released slot must not answer 409 to the next start"
+        );
+    }
+
+    /// Registration wins the gate before the delete commit can, so the delete
+    /// refuses; when the delete commits first, the late registration must see
+    /// the missing thread and give its slot back instead of spawning a worker
+    /// that would append into a directory without `thread.json`.
+    #[tokio::test]
+    async fn a_turn_registering_after_a_delete_commit_refuses_and_frees_its_slot() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let sessions =
+            Arc::new(FileSessionStore::open(StoreConfig::new(dir.path())).expect("session store"));
+        let gated = crate::api::handlers::test_support::GatedStore::new(
+            sessions.clone() as Arc<dyn SessionStore>
+        );
+        let state = state_with_store(gated.clone(), RecordingBroker::new(false), dir.path());
+        let thread = state.store.create_thread("doomed").await.expect("thread");
+        gated.delete.enable();
+        let entered = gated.delete.entered.notified();
+        let delete_state = state.clone();
+        let thread_id = thread.thread_id;
+        let delete_task = tokio::spawn(async move {
+            crate::service::threads::delete_settled(&delete_state, thread_id, None, None).await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(1), entered)
+            .await
+            .expect("the delete reaches its commit");
+
+        let turn_state = state.clone();
+        let turn_task = tokio::spawn(async move {
+            start_turn_as(
+                &turn_state,
+                thread_id,
+                TurnSource::User("too late".to_string()),
+                "too late".to_string(),
+                Vec::new(),
+            )
+            .await
+        });
+        gated.delete.resume();
+        delete_task
+            .await
+            .expect("delete task")
+            .expect("the delete commits");
+        let error = turn_task
+            .await
+            .expect("turn task")
+            .expect_err("a turn must not start on a deleted thread");
+
+        assert_eq!(error.code, ark_common::ArkErrorCode::NotFound);
+        assert!(state.turns.active_for(thread_id).is_none());
+        assert_eq!(state.turns.latest_for(thread_id), None);
     }
 
     #[tokio::test]

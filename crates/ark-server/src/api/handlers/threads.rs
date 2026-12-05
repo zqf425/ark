@@ -89,17 +89,25 @@ pub async fn list(
             .then_with(|| a.thread_id.cmp(&b.thread_id))
     });
 
+    // Page first, probe second: the durable verdict costs one store round-trip
+    // per row, so slicing before the fold bounds the probes by the page the
+    // client actually receives instead of by every thread in the store. With an
+    // explicit `limit` that is at most `THREAD_PAGE_MAX_LIMIT` probes.
+    let page: Vec<&ark_ports::ThreadMeta> = rows
+        .iter()
+        .skip(offset as usize)
+        .take(limit.map_or(usize::MAX, |limit| limit as usize))
+        .copied()
+        .collect();
     // One registry read per page, not per row: the lock is short but shared
     // with turn registration. Rows the registry does not know about fall back
     // to the durable log's newest turn-lifecycle event (restarts, turns
     // started by other processes), so the busy marker survives a restart.
     let registry_running = state.turns.active_thread_ids();
-    let ids: Vec<ThreadId> = rows.iter().map(|meta| meta.thread_id).collect();
+    let ids: Vec<ThreadId> = page.iter().map(|meta| meta.thread_id).collect();
     let running = durable_running_ids(&state, &registry_running, ids).await;
-    let summaries = rows
+    let summaries = page
         .iter()
-        .skip(offset as usize)
-        .take(limit.map_or(usize::MAX, |limit| limit as usize))
         .map(|meta| {
             let mut summary = summary_of(meta);
             summary.running = running.contains(&meta.thread_id);
@@ -190,10 +198,21 @@ pub(crate) async fn load_detail(
         })
         .unwrap_or_default();
     let mut summary = summary_of(&meta);
-    summary.last_seq = state.store.highest_seq(thread_id).await.ok();
-    // The detail row answers the same "is this thread busy" question the list
-    // row does; reading the registry once here keeps both views consistent.
-    summary.running = state.turns.active_for(thread_id).is_some();
+    // The watermark is the SSE client's `since_seq`: answering `None` on a
+    // store failure would make it subscribe from 0 and fold the seeded history
+    // a second time, so the error is reported instead of swallowed.
+    summary.last_seq = Some(state.store.highest_seq(thread_id).await?);
+    // One registry read answers both the busy marker and the snapshot below.
+    let active_turn = state.turns.active_for(thread_id);
+    summary.running = active_turn.is_some();
+    // `project_runtime_snapshot` drops the events when no turn is active, so an
+    // idle thread must not pay a full interaction replay for a projection that
+    // is thrown away.
+    let interaction_events = if active_turn.is_some() {
+        state.store.replay_interaction_events(thread_id).await?
+    } else {
+        Vec::new()
+    };
     Ok(ThreadDetail {
         summary,
         items,
@@ -204,8 +223,8 @@ pub(crate) async fn load_detail(
         attachment_ids: crate::service::thread_attachment_ids(state, thread_id).await?,
         runtime: meta.runtime,
         runtime_snapshot: project_runtime_snapshot(
-            state.turns.active_for(thread_id),
-            state.store.replay_interaction_events(thread_id).await?,
+            active_turn,
+            interaction_events,
             state.gates.pending_approval_ids(),
             state.gates.pending_user_input_ids(),
         ),
@@ -219,13 +238,8 @@ pub async fn update(
     Json(body): Json<UpdateThreadRequest>,
 ) -> Result<Json<ThreadSummary>, ApiError> {
     let thread_id = parse_thread(&id)?;
-    // Runtime metadata is the bulk-delete membership key: its read/merge/write
-    // must be atomic with delete's effective-metadata revalidation.
-    let runtime_guard = if body.runtime.is_some() {
-        Some(state.workspace_gate.lock().await)
-    } else {
-        None
-    };
+    // Title and archive edits are not the bulk-delete membership key, so their
+    // store round-trips stay outside `workspace_gate` (AGENTS 7.5).
     let mut meta = state.store.get_thread(thread_id).await?;
     if let Some(title) = body.title {
         let trimmed = title.trim();
@@ -245,22 +259,28 @@ pub async fn update(
         state.store.append_event(thread_id, event).await?;
     }
     if let Some(archived) = body.archived {
-        let workspace_guard = if runtime_guard.is_none() {
-            Some(state.workspace_gate.lock().await)
-        } else {
-            None
-        };
-        let _workspace_guard = workspace_guard;
+        // Archiving suppresses or re-opens continuation wakeups, which
+        // `register_turn` also decides under the gate, so the write keeps it.
+        let workspace_guard = state.workspace_gate.lock().await;
         meta = state.store.set_archived(thread_id, archived).await?;
         if archived {
             state.continuations.suppress(thread_id);
         } else {
             state.continuations.allow(thread_id);
+        }
+        drop(workspace_guard);
+        if !archived {
             crate::service::schedule_auto_continuation(state.clone(), thread_id).await;
         }
     }
     if let Some(runtime) = body.runtime {
-        let merged = merge_runtime(meta.runtime, runtime, state.base.providers.as_deref())?;
+        // Runtime metadata is the bulk-delete membership key: its read/merge/
+        // write must be atomic with delete's effective-metadata revalidation, so
+        // this is the one section that keeps the gate. Re-reading inside it is
+        // what keeps a concurrent PATCH from merging onto a stale base.
+        let _workspace_guard = state.workspace_gate.lock().await;
+        let current = state.store.get_thread(thread_id).await?;
+        let merged = merge_runtime(current.runtime, runtime, state.base.providers.as_deref())?;
         meta = state.store.set_thread_runtime(thread_id, merged).await?;
     }
     Ok(Json(summary_of(&meta)))

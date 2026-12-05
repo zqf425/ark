@@ -236,6 +236,32 @@ impl TurnRegistry {
             .remove(&thread_id);
     }
 
+    /// Give back a slot whose turn never started.
+    ///
+    /// Registration happens before the caller can prove the thread still
+    /// exists, so a refused start has to leave the registry exactly as it found
+    /// it: the slot disappears (it never produced a durable event) and the
+    /// epoch marker is cleared only while it still names this turn, so a newer
+    /// registration that already replaced it keeps its own ABA guard.
+    pub fn release(&self, thread_id: ThreadId, turn_id: TurnId) {
+        {
+            let mut guard = self.lock();
+            let owned_and_live = guard.slots.get(&turn_id).is_some_and(|slot| {
+                slot.summary.thread_id == thread_id && slot.summary.ended_at.is_none()
+            });
+            if owned_and_live {
+                guard.slots.remove(&turn_id);
+            }
+        }
+        let mut latest = self
+            .latest_by_thread
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if latest.get(&thread_id) == Some(&turn_id) {
+            latest.remove(&thread_id);
+        }
+    }
+
     /// True when `turn_id` is the newest turn registered for this thread.
     /// Lifecycle handlers hold `workspace_gate`, so registration cannot advance
     /// this marker between their check and continuation suppression.

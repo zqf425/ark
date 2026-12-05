@@ -40,11 +40,15 @@
 - steer 与回合起点共用同一 `TurnRequest` 信封与同一附件授权裁决：`enqueue_steering` 前先
   `authorize_turn_attachments`（按本线程关联事件，未关联统一 404），id 随文本进入同一条
   `SteerEntry`，不存在第二条附件通道。
-- `workspace_gate` 是全进程串行启动与线程删除提交门，锁内只做注册表变更、必要的轻量存在性检查、
-  单线程元数据读写与删除提交，不得 await 模型/工具等长耗时动作或全量事件回放。附件授权
-  （`authorize_turn_attachments`，回放整段事件日志）在取锁前完成；`get_thread` 单文件存在性检查与
-  删除路由共用同一 gate，避免删除竞态。含 `runtime` 的 `PATCH /v1/threads/{id}` 在读取旧元数据前
-  取同一 gate，并把合并、写回保留到 guard 释放；归档写入也复用该 guard，不递归重取。
+- `workspace_gate` 是全进程串行启动与线程删除提交门，锁内只做注册表变更、单线程元数据读写与
+  删除提交，不得 await 模型/工具等长耗时动作或全量事件回放。附件授权
+  （`authorize_turn_attachments`，回放整段事件日志）在取锁前完成。回合注册的存在性检查已移出锁外：
+  `register_turn` 在锁内只复核 epoch/shutdown 并 `try_register`，拿到槽位后释放 gate 再 `get_thread`；
+  槽位本身已让删除提交与 rewind 以 conflict 拒绝，因此不存在"注册到已删除线程"的窗口，检查失败则
+  `TurnRegistry::release` 归还槽位与 epoch 标记并按 store 错误应答。含 `runtime` 的
+  `PATCH /v1/threads/{id}` 只把 runtime 的读取、合并与写回保留在 gate 内（bulk-delete 的有效
+  workspace 复核依赖它），标题改名/事件追加与归档写入都不占该 gate，归档后的 continuation 排程也在
+  释放 guard 之后。
 - 手动 `/compact` 在 gate 内通过 `TurnRegistry::reserve_compaction` 预留线程压缩位，活动回合或已有
   压缩预留时返回 `Conflict`；预留同时阻止新回合与第二次压缩，随后释放 gate，全量历史读取、checkpoint
   生成和持久 Notice 写入均在磁盘 I/O 期间不持 gate。RAII 守卫在成功、错误和取消路径都释放预留。
@@ -97,7 +101,9 @@
   最后一页；`archived` 与 `q`（标题大小写不敏感子串）可与分页组合。`limit` 缺省保持旧行为返回全部线程
   （响应仍为裸 `ThreadSummary` 数组），不得暗中套用默认页大小截断既有客户端。每行携带 `running`
   （`TurnRegistry.active_thread_ids` 一次读取，表示该线程有 in-flight 回合，重启后恒为 false）与
-  `last_event_at`（索引投影的最新事件时间，列表排序与行内活动时间显示的真源）。
+  `last_event_at`（索引投影的最新事件时间，列表排序与行内活动时间显示的真源）。durable busy 判定
+  （`durable_running_ids`）**先分页再折叠**：每个候选一行 store 往返，全量折叠会让一次分页请求打开
+  仓库里每个线程的 writer，探测次数以返回页为界（显式 `limit` 时至多 `THREAD_PAGE_MAX_LIMIT`）。
 - `POST /v1/threads` 接受可选 `workspace`：经 `WorkspaceService::validate` 校验（与 composer 的
   新增项目同一条规则）后作为该线程的 workspace 覆盖种子，校验失败返回结构化 400 而不是写入死路径；
   缺省时保持既有行为（回落配置的 default workspace）。编排宿主 `service::threads::create_thread` 的
@@ -127,7 +133,9 @@
   按（id, generation）移除自己的注册：取消/丢弃清理自身，且同 id 重新注册后旧守卫不会误删新注册。
 - `GET /v1/threads/{id}` 把 active `TurnRegistry` entry、interaction 窄事件投影和 live gate id 三者取交集
   写入 `ThreadDetail.runtime_snapshot`；`ThreadDetail.runtime` 只携带已持久化的每线程覆盖值。历史 gate 或
-  已移除 waiter 不得出现在可操作快照中。
+  已移除 waiter 不得出现在可操作快照中。`summary.last_seq` 取 writer actor 的水位，读取失败必须报错而不是
+  回落 `None`（`None` 会被 SSE 客户端当作 `since_seq=0` 再折一次历史）；无活动回合时
+  `runtime_snapshot` 恒为默认投影，因此空闲详情不发起 interaction 回放。
 - `service/workbench.rs` 只承载线程历史投影：其中 File 返回已持久化的成功 `read` 工具输出，对应
   `GET /v1/threads/{id}/files`，不直接访问磁盘。任意文件预览是独立的
   `GET /v1/workspace/file?path=[&thread_id=]`，由 `WorkspaceService::read_file` 按 thread workspace containment

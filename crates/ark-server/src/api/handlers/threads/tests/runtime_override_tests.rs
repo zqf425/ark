@@ -273,6 +273,154 @@ async fn detail_lists_one_child_id_per_delegated_child() {
     );
 }
 
+/// Build a state whose store counts narrow interaction replays and can fail the
+/// watermark read, so the detail route's round-trips are observable.
+fn counting_state(
+    data_dir: &std::path::Path,
+) -> (
+    AppState,
+    Arc<crate::api::handlers::test_support::GatedStore>,
+) {
+    let sessions =
+        Arc::new(FileSessionStore::open(StoreConfig::new(data_dir)).expect("session store"));
+    let gated = crate::api::handlers::test_support::GatedStore::new(
+        sessions.clone() as Arc<dyn SessionStore>
+    );
+    let state = AppState::new(
+        gated.clone(),
+        Arc::new(EmptyTools),
+        Arc::new(ConfigStore::new(RuntimeConfig::default())),
+        Arc::new(UsageRecorder::new()),
+        Arc::new(NoopRunner),
+        data_dir.to_path_buf(),
+        "test",
+    )
+    .with_base_services(BaseServices::new().with_providers(Arc::new(Providers)));
+    (state, gated)
+}
+
+/// `last_seq` is the SSE client's `since_seq`: a failed watermark read must not
+/// degrade to `None`, which a client would read as 0 and fold the seeded history
+/// a second time.
+#[tokio::test]
+async fn a_failed_watermark_read_fails_the_detail_route() {
+    let dir = test_dir("watermark-error");
+    let (state, gated) = counting_state(dir.path());
+    let thread = state
+        .store
+        .create_thread("watermark")
+        .await
+        .expect("thread");
+    gated.fail_highest_seq();
+
+    let error = load_detail(&state, thread.thread_id)
+        .await
+        .expect_err("a broken watermark must not be answered as `last_seq: null`");
+    assert_eq!(error.0.code, ark_common::ArkErrorCode::InternalError);
+}
+
+/// The runtime snapshot projection discards the interaction events when no turn
+/// is active, so an idle read must not pay a full replay for it.
+#[tokio::test]
+async fn an_idle_detail_read_replays_no_interaction_events() {
+    let dir = test_dir("idle-interaction");
+    let (state, gated) = counting_state(dir.path());
+    let thread = state.store.create_thread("idle").await.expect("thread");
+
+    let detail = load_detail(&state, thread.thread_id).await.expect("detail");
+
+    assert!(detail.runtime_snapshot.active_turn.is_none());
+    assert_eq!(
+        gated.interaction_calls(),
+        0,
+        "an idle thread has no gate projection to rebuild"
+    );
+}
+
+/// The conditional replay must still happen for a live turn, or the refresh
+/// snapshot would lose its pending gates.
+#[tokio::test]
+async fn an_active_detail_read_still_projects_the_runtime_snapshot() {
+    let dir = test_dir("active-interaction");
+    let (state, gated) = counting_state(dir.path());
+    let thread = state.store.create_thread("active").await.expect("thread");
+    let turn = TurnId::new();
+    state
+        .turns
+        .try_register(thread.thread_id, turn, ark_agent::CancelToken::new())
+        .expect("register active turn");
+
+    let detail = load_detail(&state, thread.thread_id).await.expect("detail");
+
+    assert_eq!(gated.interaction_calls(), 1);
+    assert!(detail.summary.running);
+    assert_eq!(
+        detail
+            .runtime_snapshot
+            .active_turn
+            .map(|summary| summary.turn_id),
+        Some(turn)
+    );
+}
+
+/// A runtime PATCH keeps the gate for its read/merge/write (the bulk-delete
+/// membership key), but the title rename it may also carry does not belong to
+/// that critical section: holding the gate across it would stall turn entry on
+/// every other thread (AGENTS 7.5).
+#[tokio::test]
+async fn a_runtime_patch_does_not_hold_the_gate_while_renaming() {
+    let dir = test_dir("patch-rename-gate");
+    let (state, gated) = counting_state(dir.path());
+    let thread = state
+        .store
+        .create_thread("rename-me")
+        .await
+        .expect("thread");
+    let other = state.store.create_thread("other").await.expect("thread");
+    gated.rename.enable();
+    let entered = gated.rename.entered.notified();
+    let patch_state = state.clone();
+    let thread_id = thread.thread_id;
+    let patch_task = tokio::spawn(async move {
+        update(
+            State(patch_state),
+            Path(thread_id.to_string()),
+            Json(UpdateThreadRequest {
+                title: Some("renamed".into()),
+                archived: None,
+                runtime: Some(ark_contract::ThreadRuntimeSettings {
+                    workspace: Some("/w/alpha".into()),
+                    ..Default::default()
+                }),
+            }),
+        )
+        .await
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(1), entered)
+        .await
+        .expect("the patch reaches its rename");
+
+    let registration = tokio::time::timeout(
+        std::time::Duration::from_millis(200),
+        crate::service::start_turn(&state, other.thread_id, "unrelated work".into(), Vec::new()),
+    )
+    .await;
+    gated.rename.resume();
+    assert!(
+        registration.is_ok(),
+        "a PATCH rename must not hold the global turn-registration gate"
+    );
+
+    let patched = patch_task
+        .await
+        .expect("patch task")
+        .expect("patch response")
+        .0;
+    assert_eq!(patched.title, "renamed");
+    assert_eq!(patched.workspace.as_deref(), Some("/w/alpha"));
+    state.begin_shutdown();
+}
+
 #[tokio::test]
 async fn removing_a_thread_forgets_its_turn_epoch_but_keeps_other_threads() {
     let dir = test_dir("forget-epoch");

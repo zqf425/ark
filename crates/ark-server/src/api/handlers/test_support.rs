@@ -48,9 +48,12 @@ pub struct GatedStore {
     pub interaction: StorePause,
     pub list: StorePause,
     pub delete: StorePause,
+    pub rename: StorePause,
     fail_append_at: AtomicUsize,
     append_attempts: AtomicUsize,
     pub append_failed: Notify,
+    fail_highest_seq: AtomicBool,
+    interaction_calls: AtomicUsize,
 }
 
 impl GatedStore {
@@ -61,14 +64,26 @@ impl GatedStore {
             interaction: StorePause::new(),
             list: StorePause::new(),
             delete: StorePause::new(),
+            rename: StorePause::new(),
             fail_append_at: AtomicUsize::new(0),
             append_attempts: AtomicUsize::new(0),
             append_failed: Notify::new(),
+            fail_highest_seq: AtomicBool::new(false),
+            interaction_calls: AtomicUsize::new(0),
         })
     }
 
     pub fn fail_append_at(&self, attempt: usize) {
         self.fail_append_at.store(attempt, Ordering::Release);
+    }
+
+    pub fn fail_highest_seq(&self) {
+        self.fail_highest_seq.store(true, Ordering::Release);
+    }
+
+    /// How many narrow interaction replays the store was asked for.
+    pub fn interaction_calls(&self) -> usize {
+        self.interaction_calls.load(Ordering::Acquire)
     }
 }
 
@@ -88,6 +103,7 @@ impl SessionStore for GatedStore {
     }
 
     async fn rename_thread(&self, thread: ThreadId, title: &str) -> Result<ThreadMeta> {
+        self.rename.wait().await;
         self.inner.rename_thread(thread, title).await
     }
 
@@ -128,6 +144,7 @@ impl SessionStore for GatedStore {
     }
 
     async fn replay_interaction_events(&self, thread: ThreadId) -> Result<Vec<RuntimeEvent>> {
+        self.interaction_calls.fetch_add(1, Ordering::AcqRel);
         self.interaction.wait().await;
         self.inner.replay_interaction_events(thread).await
     }
@@ -137,6 +154,9 @@ impl SessionStore for GatedStore {
     }
 
     async fn highest_seq(&self, thread: ThreadId) -> Result<u64> {
+        if self.fail_highest_seq.load(Ordering::Acquire) {
+            return Err(ark_common::ArkError::internal("injected watermark failure"));
+        }
         self.inner.highest_seq(thread).await
     }
 
