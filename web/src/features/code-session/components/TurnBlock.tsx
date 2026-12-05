@@ -276,17 +276,27 @@ export const TurnBlock = memo(function TurnBlock({
   // (frozen at the moment a gate was raised). It renders in the process-card
   // header, which is the row describing what this turn did; the answer card
   // stays about the answer.
-  const allRounds = useCodeSessionStore((s) => s.rounds)
+  //
+  // Only this turn's own clock row is selected: the reducer replaces the
+  // `rounds` array identity on every banked event (a streamed token included),
+  // so subscribing to the array re-rendered every settled turn block per token.
+  // The row object keeps its identity until this turn's own numbers change.
+  const turnRound = useCodeSessionStore((s) => {
+    const position = s.roundIndex[group.turnId]
+    const round = position === undefined ? undefined : s.rounds[position]
+    return round?.turnId === group.turnId ? round : null
+  })
   const gateFreezeAt = useCodeSessionStore((s) => gatePendingSince(group.turnId, s))
   const turnLastEventAt = useCodeSessionStore((s) => s.turnLastEventAt[group.turnId] ?? null)
   const nowMs = useClockTick(live)
-  const turnMs = useMemo(() => turnDurationMs(allRounds, group.turnId), [allRounds, group.turnId])
+  const turnRounds = useMemo(() => (turnRound ? [turnRound] : []), [turnRound])
+  const turnMs = useMemo(() => turnDurationMs(turnRounds, group.turnId), [turnRounds, group.turnId])
   const activeMs = useMemo(
     () =>
       live
-        ? liveActiveMs(allRounds, group.turnId, nowMs, turnLastEventAt, gateFreezeAt)
-        : turnActiveMs(allRounds, group.turnId),
-    [allRounds, group.turnId, nowMs, turnLastEventAt, gateFreezeAt, live]
+        ? liveActiveMs(turnRounds, group.turnId, nowMs, turnLastEventAt, gateFreezeAt)
+        : turnActiveMs(turnRounds, group.turnId),
+    [turnRounds, group.turnId, nowMs, turnLastEventAt, gateFreezeAt, live]
   )
   const turnClock = useDurationFormat(activeMs ?? turnMs, live ? activeMs != null : turnMs > 0)
   // Same handler identity for every row of the turn; Markdown absorbs it.

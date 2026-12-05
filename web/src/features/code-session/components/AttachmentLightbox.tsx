@@ -10,7 +10,7 @@
  */
 import { useEffect, useState } from 'react'
 import { useI18n } from '../../../shared/i18n'
-import { fetchAttachmentObjectUrl } from '../api/attachments-api'
+import { fetchAttachmentObjectUrl, releaseAttachmentObjectUrl } from '../api/attachments-api'
 
 export type LightboxAttachment = {
   id: string
@@ -23,15 +23,19 @@ export function AttachmentLightbox({ attachment, onClose }: {
 }): JSX.Element | null {
   const { t } = useI18n()
   const [url, setUrl] = useState<string | null>(null)
+  // The parent builds this object inline, so its identity changes on every
+  // render; the effect below keys on the id, which is what the request needs.
+  const attachmentId = attachment?.id ?? null
 
   // The bytes are fetched lazily by attachment id (the same authenticated
-  // fetch path the thumbnails use). The cache is keyed by id, so reopening
-  // the same image does not re-request the runtime.
+  // fetch path the thumbnails use). The api layer keeps one URL per id while a
+  // holder exists, so reopening the same image does not re-request the runtime,
+  // and the release frees it once the viewer closes.
   useEffect(() => {
     setUrl(null)
-    if (!attachment) return
+    if (attachmentId === null) return
     let alive = true
-    fetchAttachmentObjectUrl(attachment.id)
+    fetchAttachmentObjectUrl(attachmentId)
       .then((resolved) => {
         if (alive) setUrl(resolved)
       })
@@ -40,8 +44,9 @@ export function AttachmentLightbox({ attachment, onClose }: {
       })
     return () => {
       alive = false
+      releaseAttachmentObjectUrl(attachmentId)
     }
-  }, [attachment])
+  }, [attachmentId])
 
   // Escape dismisses, matching the schedule dialog and workbench drawers.
   useEffect(() => {

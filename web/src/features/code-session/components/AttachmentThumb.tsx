@@ -7,11 +7,11 @@
  * lightbox on click; any non-image (or a broken image load) keeps the plain
  * filename chip so the row never blocks on the runtime.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { AttachmentPreview } from './attachment-preview-model'
 import { isImagePreview } from './attachment-preview-model'
 import { AttachmentLightbox, type LightboxAttachment } from './AttachmentLightbox'
-import { fetchAttachmentObjectUrl } from '../api/attachments-api'
+import { fetchAttachmentObjectUrl, releaseAttachmentObjectUrl } from '../api/attachments-api'
 
 export function AttachmentThumb({ preview, tone }: {
   preview: AttachmentPreview
@@ -20,17 +20,31 @@ export function AttachmentThumb({ preview, tone }: {
 }): JSX.Element {
   const [open, setOpen] = useState(false)
   const [thumbUrl, setThumbUrl] = useState<string | null>(null)
-  const [thumbFailed, setThumbFailed] = useState(false)
   const isImage = isImagePreview(preview)
 
-  // Thumbnails load lazily per mounted row and are cached by attachment id in
-  // the api layer. A failed load degrades to the filename chip instead of
-  // leaving a broken image in the bubble.
-  if (isImage && !thumbUrl && !thumbFailed) {
+  // Thumbnails load lazily per mounted row. The request lives in an effect, not
+  // in render: this row re-renders on every streamed token, and a fetch started
+  // from render sent another authenticated GET (and orphaned another blob URL)
+  // each time. The api layer serves concurrent holders from one request, and the
+  // release keeps the cache from growing with every preview scrolled past. A
+  // failed load leaves `thumbUrl` null, which renders the filename chip instead
+  // of a broken image, and the effect only retries when the preview changes.
+  useEffect(() => {
+    if (!isImage) return
+    let alive = true
+    setThumbUrl(null)
     fetchAttachmentObjectUrl(preview.id)
-      .then((url) => setThumbUrl(url))
-      .catch(() => setThumbFailed(true))
-  }
+      .then((url) => {
+        if (alive) setThumbUrl(url)
+      })
+      .catch(() => {
+        if (alive) setThumbUrl(null)
+      })
+    return () => {
+      alive = false
+      releaseAttachmentObjectUrl(preview.id)
+    }
+  }, [isImage, preview.id])
 
   const lightbox: LightboxAttachment = { id: preview.id, name: preview.name }
   const toneClass = tone === 'warn' ? ' ark-thumb--warn' : ''

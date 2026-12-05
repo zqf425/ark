@@ -35,7 +35,7 @@ function group(state: 'running' | 'completed') {
 
 describe('TurnBlock running header', () => {
   afterEach(() => {
-    useCodeSessionStore.setState({ rounds: [], turnLastEventAt: {} })
+    useCodeSessionStore.setState({ rounds: [], roundIndex: {}, turnLastEventAt: {} })
     document.body.innerHTML = ''
   })
 
@@ -53,6 +53,7 @@ describe('TurnBlock running header', () => {
   it('shows the live span (no 耗时 label) while running', async () => {
     useCodeSessionStore.setState({
       rounds: [{ turnId: TURN, durationMs: 61_000, activeMs: 61_000 }],
+      roundIndex: { [TURN]: 0 },
       turnLastEventAt: {}
     })
     const h = await mountWithProviders(<TurnBlock threadId="t" group={group('running')} availability="hidden" />)
@@ -67,6 +68,7 @@ describe('TurnBlock running header', () => {
     try {
       useCodeSessionStore.setState({
         rounds: [{ turnId: TURN, durationMs: 0, activeMs: null }],
+        roundIndex: { [TURN]: 0 },
         turnLastEventAt: { [TURN]: Date.parse('2026-11-20T08:00:00Z') }
       })
       const h = await mountWithProviders(<TurnBlock threadId="t" group={group('running')} availability="hidden" />)

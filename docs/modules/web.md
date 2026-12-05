@@ -34,7 +34,7 @@
   `reader.read()` 拿到非空字节时上报活动，订阅层据此重置 75s 看门狗。只到达 `: keep-alive` 注释帧的
   空闲线程因此保持同一条连接；只有真正无字节静默超过阈值才 abort 并从最后 `seq` 重连。注释帧不进入
   reducer，也不改变 `lastSeq`。
-- 回合进行中叠加一条“数据帧看门狗”（45s）：字节看门狗只看传输字节，无法发现“订阅者已被 store 按慢客户端丢弃、连接只剩 keep-alive 注释”的僵尸形态——心跳不断喂狗，前端却再也收不到任何事件，正在运行的回合就此在画布上冻结。因此线程处于活跃回合（`turn_started`/`turn_steered` 置位，终态事件清除）时，只有**解析出的数据帧**才重置该看门狗；超时即主动断开并从最后 `seq` 重连，由 replay 补齐缺口。纯空闲线程（无活跃回合）只有心跳，不启用该看门狗，保持原字节判活行为。
+- 回合进行中叠加一条“数据帧看门狗”（45s）：字节看门狗只看传输字节，无法发现“订阅者已被 store 按慢客户端丢弃、连接只剩 keep-alive 注释”的僵尸形态——心跳不断喂狗，前端却再也收不到任何事件，正在运行的回合就此在画布上冻结。因此线程处于活跃回合（`turn_started`/`turn_steered` 置位，终态事件清除）时，只有**解析出的数据帧**才重置该看门狗；超时即主动断开并从最后 `seq` 重连，由 replay 补齐缺口。纯空闲线程（无活跃回合）只有心跳，不启用该看门狗，保持原字节判活行为。订阅建立时若 detail 快照已带活跃回合（中途打开运行中的会话），`turnActive` 初值由 `runtime_snapshot.active_turn` 提供，并在连接打开时就武装该看门狗——该回合的 `turn_started` 在 `since_seq` 之下，永远不会在这条连接上到达。
 - `child_completed` 实时到达时仅按稳定 `notification_id` 去重并显示一次性 toast，同时推进
   `childRunRevision`；reducer 不在主画布 item 投影保留完成摘要副本，也不维护“最近 50 张”卡片。
   持久查看统一由右侧 `ChildRunsPanel` 通过 child-runs API 重新读取。wire 中有界的
@@ -134,6 +134,9 @@
   头部把真实十几分钟的回合渲染成「122 步 · 耗时 11 秒」。聚合路由整份日志重放并逐回合折叠，
   与线程总计同一次折叠，所以回合耗时不再取决于历史有多长。`rounds.ts` 的 `appendRound` 也按回合
   累加进已有条目（不是一个回合一行地追加），否则实时 `usage` 事件会把同一回合算两遍。
+  `TurnBlock` 只订阅**自己那一行**时钟（`roundIndex` 常数时间定位），不订阅整个 `rounds` 数组：
+  reducer 每个带 `turn_id` 的事件（含文本 delta）都会替换数组身份，订阅数组会让所有已结束回合块
+  随每个 token 重渲染并重算耗时。
 - **回合头与统计条的"耗时"读数是活跃时长（`active_ms`），不是模型调用时间之和**：服务端
   `ActiveClock` 折叠出每个回合的挂钟时间并扣除等审批/用户输入的窗口；工具执行、HTTP 重试、
   恢复退避与子任务运行全部计入——体感时长（"跑了一两小时的会话"）应与该读数一致，旧口径
@@ -519,8 +522,11 @@
   上传失败走命令错误提示，已传 id 可在发送前移除（服务端无删除路由，孤儿附件由运行时清理策略负责）。
 - 附件可视化预览由 `AttachmentThumb`（缩略图）与 `AttachmentLightbox`（全屏查看器）统一提供，消息画布
   与输入框复用同一组件，不得各自实现第二套预览。字节经 `GET /v1/attachments/{id}/content` 的认证 fetch
-  取回并转 `blob:` URL（api 层按附件 id 缓存，`exportThread` 同款模式）——运行时所有路由在 Bearer
+  取回并转 `blob:` URL（`exportThread` 同款模式）——运行时所有路由在 Bearer
   Token 之后，`<img>` 的裸 URL 无法通过认证，且生产 CSP 允许 `blob:` 不允许跨源运行时 URL 进 `img-src`。
+  请求在 effect 里发起（缩略图行会随每个流式 token 重渲染，从 render 里发请求会重复拉取并遗留 blob
+  URL），api 层按附件 id 合并并发请求、引用计数，最后一个持有者释放时 `revokeObjectURL` 并清空缓存项；
+  失败的加载不留在缓存里，下一个持有者会重试。
   图片渲染为可点击缩略图（cursor zoom-in），点击打开灯箱（scrim/×/Esc 关闭，z-index 在 toast 之下）；
   非图片与加载失败的记录回落为文件名 pill，不阻塞渲染。图片性判定在 `attachment-preview-model.ts`：
   画布按投递通道推断（只有图片形文件会走 `image`/`degraded`/`skipped`），输入框用 `File.type`，两者都

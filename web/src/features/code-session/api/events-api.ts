@@ -14,6 +14,13 @@ export type ThreadStreamOptions = {
   threadId: string
   /** Resume point: the server sends events with `seq > sinceSeq`. */
   sinceSeq: number
+  /**
+   * Whether the thread already has an in-flight turn when the subscription
+   * opens. A mid-turn mount resumes from the detail watermark, so that turn's
+   * `turn_started` sits below `sinceSeq` and would never arm the data-frame
+   * watchdog on this connection.
+   */
+  turnActive?: boolean
   signal: AbortSignal
   onEvent: (event: RuntimeEvent) => void
   onStatus: (status: StreamStatus) => void
@@ -84,8 +91,9 @@ export async function subscribeThreadEvents(options: ThreadStreamOptions): Promi
   // Set while the thread has an in-flight turn and cleared on its terminal
   // event. Only a running turn arms the data-frame watchdog below: a quiet
   // thread legitimately goes minutes without any frame, while a running turn
-  // must keep producing them.
-  let turnActive = false
+  // must keep producing them. A turn that was already running when the
+  // subscription opened seeds this from the detail snapshot.
+  let turnActive = options.turnActive ?? false
 
   while (!options.signal.aborted) {
     options.onStatus(hasEverOpened ? 'reconnecting' : 'connecting')
@@ -125,6 +133,9 @@ export async function subscribeThreadEvents(options: ThreadStreamOptions): Promi
 
     try {
       armWatchdog()
+      // A connection opened mid-turn must be watched from its first byte, not
+      // from its first parsed frame: a zombie stream may never deliver one.
+      armDataFrameWatchdog()
       const frames = stream(`/v1/threads/${options.threadId}/events`, {
         query: { since_seq: lastSeq },
         signal: controller.signal,

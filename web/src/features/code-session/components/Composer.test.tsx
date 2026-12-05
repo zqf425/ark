@@ -43,7 +43,8 @@ vi.mock('../hooks/use-turn', async () => {
 vi.mock('../api/attachments-api', () => ({
   uploadAttachment: vi.fn(),
   associateAttachment: vi.fn(),
-  fetchAttachmentObjectUrl: vi.fn(async () => 'blob:mock')
+  fetchAttachmentObjectUrl: vi.fn(async () => 'blob:mock'),
+  releaseAttachmentObjectUrl: vi.fn()
 }))
 
 vi.mock('../api/skills-api', () => ({
