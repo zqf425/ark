@@ -57,6 +57,52 @@ for (const file of files) {
   if (!isSharedUi && /new EventSource\(|createPortal\(/.test(source)) {
     violations.push({ rule: 'ui-primitives-only', file: rel, detail: '主题/弹窗/Toast 只能由 shared/ui 提供' })
   }
+
+  // Rule 6: component CSS consumes tokens only. A literal color outside
+  // styles/tokens.css + styles/theme.css breaks light-dark parity, and the
+  // trace gantt shipped four Tailwind default hues that way.
+  if (rel.endsWith('.css') && !rel.startsWith('src/styles/')) {
+    const color = source.match(/#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(|\bhsla?\s*\(/)
+    if (color) {
+      violations.push({
+        rule: 'css-token-colors',
+        file: rel,
+        detail: `组件 CSS 出现字面色值 \`${color[0]}\`，改用 styles/tokens.css 的令牌`
+      })
+    }
+  }
+
+  // Rule 7: one type scale. Every font size is a `--ark-fs-*` step (or a
+  // relative `em` inside markdown/diff surfaces); a raw px or a new arbitrary
+  // `calc(Npx * var(--ark-scale))` is how the scale silently re-fragmented
+  // into 21 sizes. The `font` shorthand is checked too, since it carries a size.
+  if (rel.endsWith('.css') && !rel.startsWith('src/styles/')) {
+    for (const match of source.matchAll(/font-size\s*:\s*([^;]+);/g)) {
+      const value = match[1].trim()
+      const allowed =
+        /^var\(--ark-fs-(micro|meta|ui|body|read|title|display)\)$/.test(value) ||
+        value === 'var(--ark-size)' ||
+        value === 'inherit' ||
+        /^[\d.]+em$/.test(value)
+      if (!allowed) {
+        violations.push({
+          rule: 'css-type-scale',
+          file: rel,
+          detail: `font-size \`${value}\` 不在七档 type scale 内，用 var(--ark-fs-*)`
+        })
+      }
+    }
+    for (const match of source.matchAll(/(^|[\s;{])font\s*:\s*([^;]+);/g)) {
+      const value = match[2].trim()
+      if (value !== 'inherit' && /[\d.]+px|calc\(/.test(value)) {
+        violations.push({
+          rule: 'css-type-scale',
+          file: rel,
+          detail: `font 简写 \`${value}\` 里的字号必须是 var(--ark-fs-*)`
+        })
+      }
+    }
+  }
 }
 
 // Rule 5: contracts are generated artifacts (design §6.1 / §7.10.2).

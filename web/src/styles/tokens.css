@@ -32,21 +32,33 @@
   /* intent */
   --ark-accent: #08775f;
   --ark-accent-dim: rgba(8, 119, 95, 0.55);
-  --ark-accent-soft: rgba(8, 119, 95, 0.09);
+  --ark-accent-soft: rgba(8, 119, 95, 0.14);
   --ark-selection: rgba(8, 119, 95, 0.18);
   --ark-ok: #0a7a50;
-  --ark-warn: #a66a08;
+  --ark-warn: #8f5a00;
   --ark-error: #c73f37;
   --ark-error-strong: #a32e27;
-  --ark-ok-wash: rgba(10, 138, 112, 0.09);
-  --ark-warn-wash: rgba(214, 146, 32, 0.11);
-  --ark-error-wash: rgba(199, 63, 55, 0.09);
+  --ark-ok-wash: rgba(10, 138, 112, 0.14);
+  --ark-warn-wash: rgba(214, 146, 32, 0.16);
+  --ark-error-wash: rgba(199, 63, 55, 0.14);
+  /* Status outlines: a wash alone reads as "slightly tinted", so every status
+     surface pairs it with a 1px line in the same hue. */
+  --ark-ok-line: rgba(10, 122, 80, 0.3);
+  --ark-warn-line: rgba(143, 90, 0, 0.3);
+  --ark-error-line: rgba(199, 63, 55, 0.3);
   --ark-skill: #5b4bc4;
   --ark-skill-soft: rgba(91, 75, 196, 0.1);
 
   /* user request card: hairline, no bubble */
-  --ark-user-message: rgba(8, 119, 95, 0.05);
-  --ark-user-border: rgba(8, 119, 95, 0.28);
+  --ark-user-message: rgba(8, 119, 95, 0.07);
+  --ark-user-border: rgba(8, 119, 95, 0.36);
+
+  /* data-viz series (trace token gantt). Fixed hues, tuned per theme; they are
+     not status colors and must not be read as ok/warn/error. */
+  --ark-chart-noncached: #3b82f6;
+  --ark-chart-miss: #06b6d4;
+  --ark-chart-hit: #10b981;
+  --ark-chart-output: #f59e0b;
 
   /* primary action: solid, no gradient */
   --ark-gradient-primary: #08775f;
@@ -87,10 +99,12 @@
   --ark-body-wash: #f5f6f7;
   --ark-body-glow: none;
 
-  /* shadows: one small control shadow, one float shadow */
+  /* shadows: three tiers — control, card, float. `--ark-shadow-1` and
+     `--ark-shadow-2` are legacy aliases still used by dialogs and toasts. */
   --ark-shadow-ctl: 0 1px 2px rgba(20, 28, 36, 0.06);
   --ark-shadow-1: var(--ark-shadow-ctl);
   --ark-shadow-card: 0 2px 8px rgba(20, 28, 36, 0.07);
+  --ark-shadow-float: 0 12px 32px rgba(20, 28, 36, 0.16);
   --ark-shadow-2: 0 18px 60px rgba(20, 28, 36, 0.22);
   --ark-composer-shadow: 0 6px 20px rgba(20, 28, 36, 0.1);
   --ark-composer-shadow-focus:

@@ -48,7 +48,7 @@
 
 .ark-toast__detail {
   color: var(--ark-text-dim);
-  font-size: calc(12px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
   word-break: break-word;
 }
 

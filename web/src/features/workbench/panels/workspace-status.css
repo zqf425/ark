@@ -8,7 +8,7 @@
   border: 1px solid var(--ark-border);
   border-radius: var(--ark-radius);
   background: var(--ark-bg-inset);
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
 }
 
 .ark-workspace-status__summary {
@@ -46,7 +46,7 @@
 .ark-workspace-diff__group h3 {
   margin: 0 0 6px;
   color: var(--ark-text-dim);
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   font-weight: 600;
 }
 
@@ -62,7 +62,7 @@
   border-radius: 4px;
   background: var(--ark-bg-inset);
   color: var(--ark-text);
-  font: calc(11px * var(--ark-scale)) var(--ark-mono);
+  font: var(--ark-fs-meta) var(--ark-mono);
   padding: 5px 6px;
 }
 
@@ -75,7 +75,7 @@
 .ark-workspace-diff__group code {
   overflow: hidden;
   color: var(--ark-text-faint);
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

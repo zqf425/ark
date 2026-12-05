@@ -1,0 +1,32 @@
+/**
+ * ARK Console type scale, spacing and the radius tier components already
+ * referenced but never defined.
+ *
+ * Type is seven discrete steps on a 13px base. The px values are *design*
+ * sizes: `--ark-scale` (小/中/大, set by I18nProvider on the root) multiplies
+ * them, so the whole UI scales from one place and no component writes a raw
+ * font-size. `check-hard-rules.mjs` enforces the reference form, which is what
+ * keeps a new 12.5px from silently re-fragmenting the scale.
+ */
+:root {
+  /* type: micro 10 / meta 11 / ui 12 / body 13 / read 15 / title 17 / display 24 */
+  --ark-fs-micro: max(10px, calc(10px * var(--ark-scale)));
+  --ark-fs-meta: calc(11px * var(--ark-scale));
+  --ark-fs-ui: calc(12px * var(--ark-scale));
+  --ark-fs-body: calc(13px * var(--ark-scale));
+  --ark-fs-read: calc(15px * var(--ark-scale));
+  --ark-fs-title: calc(17px * var(--ark-scale));
+  --ark-fs-display: calc(24px * var(--ark-scale));
+
+  /* spacing: the only steps component CSS may use for padding/gap/margin */
+  --ark-space-1: 4px;
+  --ark-space-2: 8px;
+  --ark-space-3: 12px;
+  --ark-space-4: 16px;
+  --ark-space-5: 20px;
+  --ark-space-6: 24px;
+
+  /* The middle radius tier. gates/steer rows already referenced this name while
+     tokens.css only defined sm/default/lg/xl, so their corners rendered square. */
+  --ark-radius-md: var(--ark-radius);
+}

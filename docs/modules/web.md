@@ -357,12 +357,18 @@
   被删行经 `removeThread` 折叠出列表，下次刷新仍是权威。
   默认项目组（无 override 且无 active root）不提供这两个动作。
 - 视觉样式只消费设计令牌：浅色"纸白"为默认主题（`preferences.ts` 默认 `theme: 'light'`），色板在
-  `styles/tokens.css`，暗色"石墨"覆盖在 `styles/theme.css`，共享原语样式在 `styles/primitives.css`，
-  由 `styles/global.css` 聚合引入；圆角与阴影分级都在令牌层定义，组件 CSS 出现字面 hex/rgba 色值
-  属于破坏主题对等性的检视阻断项。ARK Console 语言是扁平、高对比的开发者控制台：无渐变玻璃、
-  无氛围光晕、无浮动大圆角输入框；1px 硬边框定义层级，控件 5px / 卡片 7px / 面板 10px / 对话框
-  12px 圆角，实心主行动按钮，用户消息是左对齐引用卡而非右对齐气泡。shell 专用的 `--console-*`
-  令牌与 diff 语法色 `--tk-*` 同样在 tokens/theme 两侧定义。顶栏的工作区与 Git 信息使用无边框紧凑
+  `styles/tokens.css`，暗色"石墨"覆盖在 `styles/theme.css`，字号/间距/圆角档位在 `styles/scale.css`，
+  共享原语样式在 `styles/primitives.css`，由 `styles/global.css` 聚合引入；圆角与阴影分级都在令牌层定义。
+  组件 CSS 出现字面 hex/rgba 色值属于破坏主题对等性的检视阻断项，`check-hard-rules.mjs` 的
+  `css-token-colors` 现在会直接拦截（此前 `settings-trace.css` 的 trace 甘特图带着四个 Tailwind 默认色，
+  暗色下不可控；数据可视化序列改用 `--ark-chart-*`，它们不是状态色）。字号同理由 `css-type-scale` 拦截：
+  组件 CSS 只允许 `var(--ark-fs-*)`、`var(--ark-size)`、`inherit` 或 markdown/diff 内部的相对 `em`，
+  字号档位见下方"语言、字号和主题"条目。圆角四档（控件 5 / 卡片 7 / 面板 10 / 对话框 12）之外只允许
+  999px pill；`--ark-radius-md` 此前被子代理行与 steer 输入框引用却从未定义（那两处圆角实际渲染为 0），
+  现已在 `scale.css` 补齐。阴影三档为 control / card / float（`--ark-shadow-ctl` / `-card` / `-float`），
+  `--ark-shadow-1` 与 `--ark-shadow-2` 是仍在使用的旧别名。ARK Console 语言是扁平、高对比的开发者控制台：
+  无渐变玻璃、无氛围光晕、无浮动大圆角输入框；1px 硬边框定义层级，实心主行动按钮，用户消息是左对齐
+  引用卡而非右对齐气泡。shell 专用的 `--console-*` 令牌与 diff 语法色 `--tk-*` 同样在 tokens/theme 两侧定义。顶栏的工作区与 Git 信息使用无边框紧凑
   记录，运行态只保留状态点与文字；状态栏用间距分隔连接、工作区、变更、版本与命令入口，不再串联
   点号。会话列按项目 ledger 分组：项目标题只显示名称、计数与 hover/focus 动作，完整路径留在 title；
   会话选中态复用执行时间线的左侧 2px 状态轨，不使用绿色标题、ring 或阴影；行内 seq 不进入视觉层，
@@ -535,8 +541,11 @@
   本地化提示。
 - 语言、字号和主题是 renderer-only 偏好，默认 `zh-CN`/中号/跟随系统，保存于当前浏览器的 localStorage
   并即时更新根 `lang` 属性及字号、主题 token。字号档位通过根 `data-ark-font-size` 切换 `--ark-scale`
-  （小/中/大 = 12/14/16px 正文），组件 CSS 的字号一律写成 `calc(<设计px> * var(--ark-scale))`，不得新增
-  未乘系数的字面 px 字号；「外观与语言」卡片内含示例消息与代码块的即时预览；选择“跟随系统”时监听 `prefers-color-scheme` 的变化并即时
+  （小/中/大 = 12/14/16px 正文）；组件 CSS 的字号一律引用 `styles/scale.css` 的七档之一
+  （`--ark-fs-micro` 10 / `-meta` 11 / `-ui` 12 / `-body` 13 / `-read` 15 / `-title` 17 / `-display` 24），
+  markdown 与 diff 表面内部的相对 `em` 除外。不得新增字面 px 字号，也不得新增 `calc(<N>px * var(--ark-scale))`
+  档位——此前全仓散着 21 档字号（7.5px 的助手头像字标实际不可读），`css-type-scale` 门禁现在拦截复发。
+  「外观与语言」卡片内含示例消息与代码块的即时预览；选择"跟随系统"时监听 `prefers-color-scheme` 的变化并即时
   重新解析浅/深色主题。它们不属于 Rust wire 契约或运行时配置，不能通过设置 API 写入。
 
 ## 桌面宿主边界
