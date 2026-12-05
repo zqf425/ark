@@ -1,14 +1,26 @@
+/**
+ * Workspace status plate, workspace switch and the Git projection groups inside
+ * the Changes panel.
+ *
+ * ARK // APEX: a status plate is a readout, so it is one hairline row with a
+ * condensed label and a tabular value; status hues stay semantic and are never
+ * themed. Paths stay in mono. Colours come from design tokens only.
+ */
+
 .ark-workspace-status {
   display: flex;
   min-width: 0;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 8px;
+  padding: 5px 8px;
   border: 1px solid var(--ark-border);
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-inset);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
 .ark-workspace-status__summary {
@@ -21,6 +33,7 @@
 .ark-workspace-status__label {
   overflow: hidden;
   color: var(--ark-text-dim);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -28,6 +41,7 @@
 .ark-workspace-status__detail {
   flex: none;
   color: var(--ark-text-faint);
+  font-weight: 700;
 }
 
 .ark-workspace-status--ok .ark-workspace-status__detail { color: var(--ark-ok); }
@@ -36,22 +50,25 @@
 
 .ark-workspace-switch,
 .ark-workspace-diff {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--ark-border);
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ark-border-muted);
 }
 
 .ark-workspace-switch > label,
 .ark-workspace-diff__summary,
 .ark-workspace-diff__group h3 {
-  margin: 0 0 6px;
+  margin: 0 0 5px;
   color: var(--ark-text-dim);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
 .ark-workspace-switch__controls {
   display: flex;
+  align-items: center;
   gap: 6px;
 }
 
@@ -59,22 +76,30 @@
   min-width: 0;
   flex: 1;
   border: 1px solid var(--ark-border);
-  border-radius: 4px;
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-inset);
   color: var(--ark-text);
   font: var(--ark-fs-meta) var(--ark-mono);
-  padding: 5px 6px;
+  padding: 4px 6px;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.ark-workspace-switch__controls input:focus-visible {
+  outline: none;
+  border-color: var(--ark-accent-dim);
+  box-shadow: 0 0 0 3px var(--ark-accent-soft);
 }
 
 .ark-workspace-diff__group {
   display: grid;
-  gap: 3px;
-  margin-top: 8px;
+  gap: 2px;
+  margin-top: 6px;
 }
 
 .ark-workspace-diff__group code {
   overflow: hidden;
   color: var(--ark-text-faint);
+  font-family: var(--ark-mono);
   font-size: var(--ark-fs-micro);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -83,6 +108,12 @@
 .ark-workspace-diff__file > summary {
   cursor: pointer;
   list-style: none;
+  padding: 2px 0;
+  transition: color 120ms ease;
+}
+
+.ark-workspace-diff__file > summary:hover {
+  color: var(--ark-text);
 }
 
 .ark-workspace-diff__file > summary::-webkit-details-marker {

@@ -1,11 +1,13 @@
 /**
- * ARK Console shell styles (approved proposal A).
+ * ARK Console shell styles — ARK // APEX.
  *
- * Flat, high-contrast developer-console chrome: top bar, activity rail,
- * status bar, resident inspector, command palette, new-task page and the
- * full-screen changes review. Class names are `console-*` so they cannot
- * collide with the legacy `ark-*` component styles. Every colour comes from
- * tokens.css / theme.css — a literal hex here is a review blocker.
+ * Telemetry-console chrome: top bar, thread-rail column, resident inspector and
+ * the status bar. Hierarchy is carried by 1px hairlines and the five chassis
+ * surfaces, never by a plate or a glow; the accent only ever marks state (live,
+ * selected, focused). Type is the condensed display face for anything that
+ * reads as a label or a number, mono for paths / shas / versions, and the
+ * system UI face for prose. Every colour comes from styles/tokens.css — a
+ * literal hex here is a review blocker.
  */
 
 /* ---------- shell frame ---------- */
@@ -38,24 +40,23 @@
 
 /* ---------- top bar ---------- */
 
+/* One row of facts, so the only chrome is the rule under it and the dividers
+   between clusters. No accent rule: the accent is reserved for state. */
 .console-topbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 14px;
+  gap: 6px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--console-line);
   background: var(--ark-bg-canvas);
   min-width: 0;
-  /* The one global identity element: a full-width accent rule along the top
-     edge. Inset so it costs no layout height. */
-  box-shadow: inset 0 2px 0 var(--ark-accent);
 }
 
 .console-topbar__brand {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding-right: 8px;
+  gap: 8px;
+  padding-right: 6px;
   border-right: 1px solid var(--console-line-soft);
   flex: none;
 }
@@ -66,30 +67,34 @@
 .console-brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 0;
+  gap: 7px;
+  padding: 3px 6px 3px 4px;
   border: 0;
+  border-radius: var(--ark-radius-sm);
   background: none;
   font-family: inherit;
   cursor: pointer;
+  transition: background 120ms ease;
 }
 
+.console-brand:hover {
+  background: var(--ark-bg-hover);
+}
+
+/* The shell's only logotype: display face, heavy, tracked. */
 .console-brand__word {
   color: var(--ark-text);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-body);
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-.console-brand:hover .console-brand__word {
-  color: var(--ark-accent);
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 .console-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 26px;
+  gap: 5px;
+  height: 24px;
   padding: 0 6px;
   border: 1px solid transparent;
   border-radius: var(--ark-radius-sm);
@@ -98,6 +103,7 @@
   font-size: var(--ark-fs-ui);
   white-space: nowrap;
   cursor: default;
+  transition: background 120ms ease, color 120ms ease;
 }
 
 button.console-chip {
@@ -109,16 +115,20 @@ button.console-chip:hover {
   color: var(--ark-text);
 }
 
+/* Workspace names and Git shas are identifiers, not prose. */
 .console-chip__path {
   color: var(--ark-text-dim);
   max-width: 20ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-family: var(--ark-mono);
+  font-size: var(--ark-fs-meta);
+  font-variant-numeric: tabular-nums;
 }
 
 .console-chip__icon {
-  color: var(--ark-text-dim);
+  color: var(--ark-text-faint);
   display: inline-flex;
 }
 
@@ -130,23 +140,24 @@ button.console-chip:hover {
 .console-search {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: min(32vw, 360px);
-  height: 27px;
-  padding: 0 8px;
-  border: 1px solid var(--console-line-soft);
+  gap: 7px;
+  width: min(32vw, 340px);
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--console-line);
   border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-inset);
   color: var(--ark-text-faint);
   font-size: var(--ark-fs-ui);
   cursor: pointer;
   text-align: left;
-  transition: border-color 120ms ease, background 120ms ease;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
 }
 
 .console-search:hover {
   border-color: var(--console-line-strong);
   background: var(--ark-bg-raised);
+  color: var(--ark-text-dim);
 }
 
 .console-search__label {
@@ -158,46 +169,51 @@ button.console-chip:hover {
 .console-search__keys {
   margin-left: auto;
   display: flex;
-  gap: 4px;
+  gap: 3px;
 }
 
 .console-kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
+  min-width: 17px;
+  height: 17px;
   padding: 0 4px;
   border: 1px solid var(--console-line-strong);
-  border-radius: 4px;
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-raised);
   color: var(--ark-text-faint);
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-micro);
+  line-height: 1;
 }
 
 .console-topbar__right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex: none;
 }
 
+/* Liveness is the one fact in the bar that can be live, so it is the one thing
+   that may carry the accent. */
 .console-run-pill {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   height: 24px;
   padding: 0 4px;
   color: var(--ark-text-dim);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
 .console-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--ark-text-faint);
   flex: none;
@@ -226,8 +242,8 @@ button.console-chip:hover {
 }
 
 .console-iconbtn {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -237,6 +253,7 @@ button.console-chip:hover {
   color: var(--ark-text-dim);
   cursor: pointer;
   flex: none;
+  transition: background 120ms ease, color 120ms ease;
 }
 
 .console-iconbtn:hover {
@@ -246,7 +263,7 @@ button.console-chip:hover {
 
 .console-divider {
   width: 1px;
-  height: 18px;
+  height: 16px;
   background: var(--console-line);
   flex: none;
 }
@@ -279,8 +296,8 @@ button.console-chip:hover {
 .console-col--left {
   width: var(--ark-left);
   flex: none;
-  border-right: 1px solid var(--console-line);
-  background: var(--ark-bg-canvas);
+  border-right: 1px solid var(--ark-sidebar-border);
+  background: var(--ark-sidebar-gradient);
   /* Anchors the in-column collapse button without affecting list layout. */
   position: relative;
 }
@@ -290,8 +307,8 @@ button.console-chip:hover {
    never competes with the header actions or row menus. */
 .console-sidebar-collapse {
   position: absolute;
-  right: 8px;
-  bottom: 38px;
+  right: 6px;
+  bottom: 34px;
   width: 22px;
   height: 22px;
   display: inline-flex;
@@ -303,17 +320,20 @@ button.console-chip:hover {
   color: var(--ark-text-faint);
   cursor: pointer;
   z-index: 2;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
 .console-sidebar-collapse:hover {
   background: var(--ark-bg-hover);
+  border-color: var(--console-line-strong);
   color: var(--ark-text);
 }
 
 .console-col--center {
   flex: 1;
   min-width: 480px;
-  background: var(--ark-bg);
+  /* Flat on purpose: the chat backdrop owns every pixel of imagery here. */
+  background: var(--ark-stage-gradient);
   position: relative;
 }
 
@@ -336,15 +356,17 @@ button.console-chip:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 10px;
+  height: 34px;
+  padding: 0 6px 0 10px;
   border-bottom: 1px solid var(--console-line);
   flex: none;
 }
 
 .console-inspector__title {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 650;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
 .console-inspector__summary {
@@ -375,38 +397,46 @@ button.console-chip:hover {
   display: none;
 }
 
+/* The slot owns the bottom hairline (workbench-panel.css), so the inner Tabs
+   must not draw a second one right above it. */
 .console-inspector .ark-panelslot .ark-tabs {
   gap: 2px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--console-line);
+  padding: 4px 6px 0;
+  border-bottom: 0;
   background: var(--ark-bg-canvas);
   flex-wrap: wrap;
 }
 
 .console-inspector .ark-panelslot .ark-tabs__tab:nth-child(4) {
-  margin-left: 10px;
-  padding-left: 12px;
+  margin-left: 8px;
+  padding-left: 10px;
   border-left: 1px solid var(--console-line);
 }
 
+/* Tab labels are labels, not sentences: condensed, tracked, and marked only by
+   the accent line the shared primitive already draws. */
 .console-inspector .ark-panelslot .ark-tabs__tab {
-  padding: 5px 9px;
-  border-radius: var(--ark-radius-sm);
+  padding: 6px 8px 7px;
+  border-radius: 0;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
-.console-inspector .ark-panelslot .ark-tabs__tab.is-active {
-  background: var(--ark-chip-bg);
-  color: var(--ark-text);
+/* The slot's tab strip scrolls, so the primitive's energy line would lose its
+   last pixel to the scroll container's clip edge. Pull it inside the tab. */
+.console-inspector .ark-panelslot .ark-tabs__tab.is-active::after {
+  bottom: 0;
 }
 
 .console-inspector-toggle {
   position: absolute;
-  top: 10px;
-  right: 12px;
+  top: 8px;
+  right: 10px;
   z-index: 3;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -415,24 +445,32 @@ button.console-chip:hover {
   background: var(--ark-bg-canvas);
   color: var(--ark-text-dim);
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
 .console-inspector-toggle:hover {
   background: var(--ark-bg-hover);
+  border-color: var(--console-line-strong);
   color: var(--ark-text);
 }
 
 /* ---------- status bar ---------- */
 
+/* A readout, not a toolbar: condensed labels, tabular numbers, one hairline
+   per cluster. */
 .console-status {
   display: flex;
   align-items: center;
   gap: var(--ark-space-3);
-  padding: 0 12px;
+  padding: 0 10px;
   border-top: 1px solid var(--console-line);
   background: var(--ark-bg-canvas);
   color: var(--ark-text-faint);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   min-width: 0;
 }
@@ -471,9 +509,12 @@ button.console-chip:hover {
   flex: 1;
 }
 
+/* The workspace root is a path, so it drops back to mono inside the readout. */
 .console-status b {
   color: var(--ark-text-dim);
-  font-weight: 500;
+  font-family: var(--ark-mono);
+  font-weight: 400;
+  letter-spacing: 0;
 }
 
 .console-status__button {
@@ -487,6 +528,7 @@ button.console-chip:hover {
   color: inherit;
   font: inherit;
   cursor: pointer;
+  transition: color 120ms ease;
 }
 
 .console-status__button:hover {
@@ -496,11 +538,13 @@ button.console-chip:hover {
 .console-status__button:focus-visible {
   outline: 2px solid var(--ark-accent);
   outline-offset: 2px;
-  border-radius: 2px;
+  border-radius: var(--ark-radius-sm);
 }
 
 .console-status__version {
   font-family: var(--ark-mono);
+  font-weight: 400;
+  letter-spacing: 0;
 }
 
 .console-status__command {
@@ -515,8 +559,8 @@ button.console-chip:hover {
 
 @media (max-width: 640px) {
   .console-topbar {
-    gap: 6px;
-    padding: 0 10px;
+    gap: 4px;
+    padding: 0 8px;
   }
 
   .console-topbar > .console-chip:not(button),
@@ -539,4 +583,3 @@ button.console-chip:hover {
     min-width: 0;
   }
 }
-

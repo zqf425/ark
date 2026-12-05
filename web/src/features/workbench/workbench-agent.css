@@ -1,7 +1,9 @@
 /**
- * Layout refinements layered over workbench.css. The workbench now paints its
- * own glass sidebar and stage gradient, so this file only styles the panel
- * slot chrome on top of the drawer.
+ * Panel-slot chrome for the agent shell variant.
+ *
+ * Layered over workbench-panel.css: the slot head becomes a section header
+ * (condensed title, hairline under) and the tab strip drops its own rule so the
+ * slot owns the single bottom hairline. Colours come from design tokens only.
  */
 
 .ark-shell .ark-panelslot {
@@ -12,21 +14,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 44px;
-  padding: 0 11px 0 14px;
-  border-bottom: 1px solid var(--ark-border-muted);
+  min-height: 34px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--ark-border);
 }
 
 .ark-shell .ark-panelslot__head h2 {
   margin: 0;
   color: var(--ark-text);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
 .ark-shell .ark-panelslot__close {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border: 0;
   border-radius: var(--ark-radius-sm);
   background: transparent;
@@ -34,6 +38,7 @@
   cursor: pointer;
   font-size: var(--ark-fs-title);
   line-height: 1;
+  transition: background 120ms ease, color 120ms ease;
 }
 
 .ark-shell .ark-panelslot__close:hover {
@@ -42,12 +47,16 @@
 }
 
 .ark-shell .ark-panelslot .ark-tabs {
-  gap: 8px;
-  padding: 0 14px;
+  gap: 6px;
+  padding: 0 10px;
+  border-bottom: 0;
   background: var(--ark-bg-raised);
 }
 
 .ark-shell .ark-panelslot .ark-tabs__tab {
-  padding: 8px 0;
+  padding: 7px 0;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }

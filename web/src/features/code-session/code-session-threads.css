@@ -3,6 +3,11 @@
  * plus per-turn rewind controls. Project headings divide the list; the active
  * session repeats the execution timeline's left status rail.
  *
+ * ARK // APEX: a ledger, not a list of cards. Rows are compact, separated by
+ * nothing but spacing and the hairline between project groups; the accent marks
+ * exactly two states — the active session (edge tick) and a live turn (filled
+ * tag). Condensed display type carries every label, count and timestamp.
+ *
  * Part of the Code screen stylesheet; split to stay under the 1000-line
  * per-file limit (design §7.10.2). Colors come from styles/tokens.css
  * (theme.css for dark) only.
@@ -24,7 +29,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 14px 12px 10px;
+  padding: 12px 10px 8px;
   flex: none;
 }
 
@@ -40,13 +45,14 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border: 1px solid transparent;
   border-radius: var(--ark-radius-sm);
   background: transparent;
   color: var(--ark-text-dim);
   cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .ark-threadlist__iconbtn:hover {
@@ -57,10 +63,11 @@
 
 .ark-threadlist__title {
   margin: 0;
-  font-weight: 650;
+  font-family: var(--ark-display);
+  font-weight: 700;
   font-size: var(--ark-fs-body);
   color: var(--ark-text);
-  letter-spacing: -0.01em;
+  letter-spacing: 0.03em;
 }
 
 .ark-threadlist__body {
@@ -73,7 +80,7 @@
   display: flex;
   gap: 6px;
   align-items: center;
-  padding: 10px 12px;
+  padding: 10px;
   color: var(--ark-text-faint);
   font-size: var(--ark-fs-ui);
 }
@@ -85,7 +92,7 @@
 .ark-threadlist__nav {
   display: flex;
   flex-direction: column;
-  padding: 2px 6px 14px;
+  padding: 2px 4px 12px;
   gap: 1px;
 }
 
@@ -99,6 +106,7 @@
   color: var(--ark-text);
   text-align: left;
   position: relative;
+  transition: background 120ms ease;
 }
 
 .ark-threadrow:hover {
@@ -110,20 +118,20 @@
 }
 
 .ark-threadrow.is-active .ark-threadrow__title {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--ark-text);
 }
 
+/* The active row's edge tick is the rail's only accent mark: a 2px full-height
+   rule, so a long title can never push it out of the row. */
 .ark-threadrow.is-active::before {
   content: '';
   position: absolute;
   left: 0;
-  top: 50%;
-  width: 3px;
-  height: 22px;
-  border-radius: 2px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
   background: var(--ark-accent);
-  transform: translateY(-50%);
 }
 
 .ark-threadrow__main {
@@ -137,12 +145,12 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 3px;
+  gap: 2px;
   flex: 1 1 auto;
   min-width: 0;
   border: 0;
   background: none;
-  padding: 8px 6px 8px 10px;
+  padding: 6px 6px 6px 10px;
   cursor: pointer;
   color: inherit;
   text-align: left;
@@ -152,8 +160,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -163,11 +173,19 @@
 .ark-threadrow__meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   max-width: 100%;
   font-size: var(--ark-fs-meta);
   color: var(--ark-text-faint);
   white-space: nowrap;
+}
+
+/* Relative timestamps are readouts: condensed and tabular so a column of them
+   lines up. */
+.ark-threadrow__meta time {
+  font-family: var(--ark-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
 }
 
 .ark-threadrow__fork {
@@ -175,7 +193,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  max-width: 18ch;
+  max-width: 16ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -187,10 +205,18 @@
 }
 
 .ark-threadrow__archived {
-  padding: 0 5px;
+  padding: 0 4px;
+  border: 1px solid var(--ark-border);
   border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-inset);
+  color: var(--ark-text-faint);
+  font-family: var(--ark-display);
+  font-size: var(--ark-fs-micro);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 15px;
 }
+
 .ark-threadrow__select:focus-visible {
   outline: 2px solid var(--ark-accent);
   outline-offset: -2px;
@@ -213,43 +239,37 @@
   }
 }
 
-.ark-threadrow__meta {
-  display: flex;
-  gap: 8px;
-  font-size: var(--ark-fs-meta);
-  color: var(--ark-text-faint);
-}
-
-.ark-threadrow__fork {
-  max-width: 16ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ark-accent);
-}
-
+/* A live turn is the rail's one loud state: a filled accent tag with the
+   signature cut, so it reads at a glance without hovering. */
 .ark-threadrow__running {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
-  border: 1px solid var(--ark-sidebar-row-ring);
-  border-radius: 999px;
-  background: var(--ark-accent-soft);
-  color: var(--ark-accent);
-  font-size: var(--ark-fs-meta);
-  font-weight: 650;
-  line-height: 1.3;
+  padding: 1px 6px;
+  background: var(--ark-gradient-accent);
+  color: var(--ark-accent-ink);
+  font-family: var(--ark-display);
+  font-size: var(--ark-fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 15px;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--ark-chamfer-sm)) 0,
+    100% var(--ark-chamfer-sm),
+    100% 100%,
+    0 100%
+  );
 }
 
 .ark-threadrow__running::before {
   content: '';
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   flex: none;
   border-radius: 50%;
-  background: var(--ark-accent);
+  background: var(--ark-accent-ink);
   animation: ark-threadrow-pulse 1.2s ease-in-out infinite;
 }
 
@@ -264,7 +284,7 @@
   align-self: center;
   flex: 0 0 auto;
   width: 24px;
-  height: 30px;
+  height: 28px;
   margin-right: 4px;
   border: 0;
   border-radius: var(--ark-radius-sm);
@@ -322,8 +342,8 @@
   display: flex;
   flex-direction: column;
   min-width: 180px;
-  padding: 5px;
-  gap: 2px;
+  padding: 4px;
+  gap: 1px;
   background: var(--ark-bg-raised);
   border: 1px solid var(--ark-border-strong);
   border-radius: var(--ark-radius);
@@ -333,13 +353,14 @@
 .ark-threadrow__menu button {
   border: 0;
   background: none;
-  padding: 7px 9px;
+  padding: 5px 8px;
   border-radius: var(--ark-radius-sm);
   color: var(--ark-text);
   font: inherit;
   font-size: var(--ark-fs-ui);
   text-align: left;
   cursor: pointer;
+  transition: background 120ms ease;
 }
 
 .ark-threadrow__menu button:hover:not(:disabled),
@@ -366,7 +387,7 @@
 
 .ark-threadrow__menu-hint {
   margin-top: 3px;
-  padding: 5px 9px 0;
+  padding: 5px 8px 0;
   border-top: 1px solid var(--ark-border-muted);
   color: var(--ark-text-faint);
   font-size: var(--ark-fs-micro);
@@ -379,7 +400,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 9px 7px;
+  padding: 0 8px 6px;
 }
 
 .ark-threadrow__rename {
@@ -402,13 +423,14 @@
 }
 
 .ark-projectgroup + .ark-projectgroup {
-  margin-top: 7px;
-  padding-top: 7px;
+  margin-top: 6px;
+  padding-top: 6px;
   border-top: 1px solid var(--ark-sidebar-divider);
 }
 
 /* The header row wraps the toggle button and the per-project actions so the
-   buttons can sit at the trailing edge without nesting buttons (invalid HTML). */
+   buttons can sit at the trailing edge without nesting buttons (invalid HTML).
+   Sticky, so it must repaint the column's own surface. */
 .ark-projectgroup__row {
   display: flex;
   align-items: center;
@@ -416,7 +438,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--ark-bg-canvas);
+  background: var(--ark-sidebar-gradient);
 }
 
 .ark-projectgroup__head {
@@ -427,13 +449,17 @@
   min-width: 0;
   border: 0;
   background: none;
-  padding: 7px 8px;
+  padding: 6px 8px;
   border-radius: var(--ark-radius-sm);
   color: var(--ark-text-dim);
   font: inherit;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   text-align: left;
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
 }
 
 /* Per-project actions: invisible until the row is hovered or focused so the
@@ -441,8 +467,8 @@
 .ark-projectgroup__actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-left: 6px;
+  gap: 4px;
+  margin-left: 4px;
   flex: none;
   opacity: 0;
   transition: opacity 120ms ease;
@@ -463,8 +489,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 1px solid var(--ark-border);
   border-radius: var(--ark-radius-sm);
@@ -472,6 +498,7 @@
   color: var(--ark-text-dim);
   cursor: pointer;
   box-shadow: var(--ark-shadow-ctl);
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .ark-projectgroup__action:hover:not(:disabled) {
@@ -507,14 +534,13 @@
 
 .ark-projectgroup__head:focus-visible {
   outline: 2px solid var(--ark-accent);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 .ark-projectgroup__head svg {
   flex: none;
-  /* Keep the folder icon in step with the enlarged header face. */
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   color: var(--ark-text-faint);
 }
 
@@ -524,7 +550,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--ark-text);
 }
 
@@ -540,8 +566,11 @@
 .ark-projectgroup__count {
   flex: none;
   color: var(--ark-text-faint);
-  font-family: var(--ark-mono);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
 /* Sessions sit slightly indented under their project ledger heading. */
@@ -557,8 +586,8 @@
 .ark-threadlist__controls {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 0 12px 10px;
+  gap: 8px;
+  padding: 0 10px 8px;
 }
 
 .ark-threadlist__search {
@@ -566,8 +595,8 @@
   align-items: center;
   width: 100%;
   gap: 7px;
-  height: 30px;
-  padding: 0 9px;
+  height: 28px;
+  padding: 0 8px;
   border: 1px solid var(--ark-sidebar-divider);
   border-radius: var(--ark-radius-sm);
   background: var(--ark-sidebar-field-bg);
@@ -592,7 +621,7 @@
   outline: 0;
   background: transparent;
   color: var(--ark-text);
-  padding: 6px 0;
+  padding: 5px 0;
   font-size: var(--ark-fs-ui);
   appearance: none;
   -webkit-appearance: none;
@@ -605,6 +634,7 @@
 .ark-threadlist__shortcut {
   flex: none;
   color: var(--ark-text-placeholder);
+  font-family: var(--ark-mono);
   font-size: var(--ark-fs-micro);
   white-space: nowrap;
 }
@@ -615,6 +645,8 @@
   border-bottom: 1px solid var(--ark-sidebar-divider);
 }
 
+/* Scope tabs are labels: condensed, tracked, and marked by the accent rule
+   under the active one instead of a colour swap alone. */
 .ark-threadlist__scope button {
   display: inline-flex;
   align-items: center;
@@ -626,9 +658,13 @@
   background: transparent;
   color: var(--ark-text-faint);
   cursor: pointer;
-  padding: 4px 6px 7px;
+  padding: 3px 6px 6px;
   text-align: left;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: color 120ms ease, border-color 120ms ease;
 }
 
 .ark-threadlist__scope button:hover {
@@ -636,23 +672,25 @@
 }
 
 .ark-threadlist__scope button.is-active {
-  color: var(--ark-accent);
+  color: var(--ark-text);
   border-bottom-color: var(--ark-accent);
-  font-weight: 550;
+  font-weight: 700;
 }
 
 .ark-threadlist__scope button:focus-visible {
   outline: 2px solid var(--ark-accent);
   outline-offset: 1px;
-  border-radius: 2px 2px 0 0;
+  border-radius: var(--ark-radius-sm) var(--ark-radius-sm) 0 0;
 }
 
 .ark-threadlist__scope span {
   color: var(--ark-text-faint);
-  font-family: var(--ark-mono);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
-  font-weight: 400;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
+
 .ark-threadlist__scope .ark-threadlist__refresh {
   display: inline-flex;
   flex: none;
@@ -660,14 +698,17 @@
   justify-content: center;
   align-self: center;
   gap: 4px;
-  min-height: 24px;
-  margin: 0 0 5px 4px;
-  padding: 2px 7px;
+  min-height: 22px;
+  margin: 0 0 4px 4px;
+  padding: 2px 6px;
   border: 1px solid var(--ark-border);
   border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-raised);
   color: var(--ark-text-dim);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   line-height: 1;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
@@ -691,8 +732,10 @@
 }
 
 .ark-threadlist__count {
-  font-family: var(--ark-mono);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--ark-text-faint);
 }
 
@@ -714,6 +757,8 @@
   opacity: 1;
 }
 
+/* This card sits on the conversation canvas, so it stays translucent and lets
+   the chat backdrop read through it. */
 .ark-rewind--confirm {
   display: grid;
   gap: 4px;
@@ -721,12 +766,14 @@
   border: 1px solid var(--ark-border-muted);
   border-radius: var(--ark-radius);
   padding: 8px 10px;
-  background: var(--ark-card-soft);
+  background: color-mix(in srgb, var(--ark-bg-raised) 88%, transparent);
 }
 
 .ark-rewind__title {
   margin: 0;
-  font-weight: 600;
+  font-family: var(--ark-display);
+  font-weight: 700;
+  letter-spacing: 0.01em;
 }
 
 .ark-rewind__body {

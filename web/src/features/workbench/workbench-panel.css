@@ -1,6 +1,11 @@
 /**
  * Context drawer content primitives (Plan/Changes/File/Terminal slots).
  * Split from workbench.css to respect the 1000-line file limit.
+ *
+ * ARK // APEX: the inspector is an instrument cluster. Every panel is a stack
+ * of hairline-separated sections, labels are condensed and tracked, numbers are
+ * tabular, and paths / commands / output stay in mono. Nothing here paints a
+ * plate when a 1px rule would do.
  */
 
 /* ---------- right panel slot (inside the drawer) ---------- */
@@ -18,8 +23,8 @@
   display: flex;
   align-items: flex-end;
   gap: var(--ark-space-3);
-  padding: 10px 10px 0;
-  border-bottom: 1px solid var(--ark-border-muted);
+  padding: 8px 8px 0;
+  border-bottom: 1px solid var(--ark-border);
   flex: none;
   overflow-x: auto;
 }
@@ -27,15 +32,18 @@
 .ark-panelslot__tabgroup {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   flex: none;
 }
 
 .ark-panelslot__tabgroup-label {
-  padding-left: 10px;
+  padding-left: 8px;
   color: var(--ark-text-faint);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
-  letter-spacing: 0.02em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .ark-panelslot__tabs .ark-tabs {
@@ -55,36 +63,44 @@
 .ark-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--ark-space-2);
   min-height: 0;
-  padding: 12px;
+  padding: 10px;
 }
 
+/* Panel head is a section header: title left, readout right, rule under. */
 .ark-panel__head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--ark-border-muted);
   color: var(--ark-text-faint);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
 .ark-panel__head h2 {
   margin: 0;
   color: var(--ark-text);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
 .ark-panel__hint,
 .ark-panel__error {
-  margin: 12px;
+  margin: 10px;
   color: var(--ark-text-faint);
   font-size: var(--ark-fs-ui);
 }
 
 .ark-panel__hint--flush {
-  margin: -4px 0 2px;
+  margin: -2px 0 2px;
 }
 
 .ark-panel__error {
@@ -93,14 +109,17 @@
 
 .ark-panel__label {
   color: var(--ark-text-dim);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .ark-panel__actions,
 .ark-panel__add {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 
 .ark-panel__add .ark-field__input {
@@ -112,7 +131,7 @@
 .ark-terminal__list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .ark-panel__row {
@@ -123,14 +142,16 @@
   text-align: left;
   border: 1px solid var(--ark-border);
   border-radius: var(--ark-radius-sm);
-  padding: 7px 8px;
+  padding: 5px 8px;
   background: var(--ark-bg-inset);
   color: var(--ark-text);
   cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
 }
 
 .ark-panel__row:hover {
   background: var(--ark-bg-hover);
+  border-color: var(--ark-border-strong);
 }
 
 .ark-panel__row code,
@@ -146,13 +167,16 @@
 .ark-terminal summary > span:last-child {
   flex: none;
   color: var(--ark-text-faint);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
 .ark-panel__code {
   margin: 0;
   overflow: auto;
-  padding: 9px;
+  padding: 8px;
   border: 1px solid var(--ark-border);
   border-radius: var(--ark-radius-sm);
   background: var(--ark-terminal-bg);
@@ -167,8 +191,8 @@
   align-items: center;
   gap: 7px;
   min-width: 0;
-  padding: 5px 0;
-  border-bottom: 1px solid var(--ark-border);
+  padding: 4px 0;
+  border-bottom: 1px solid var(--ark-border-muted);
   font-size: var(--ark-fs-ui);
 }
 
@@ -183,14 +207,21 @@
   text-decoration: line-through;
 }
 
+/* A square status key, not a round checkbox: this is a console, not a form. */
 .ark-plan__status {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  padding: 0;
   border: 1px solid var(--ark-border-strong);
-  border-radius: 50%;
+  border-radius: var(--ark-radius-sm);
   background: transparent;
   color: var(--ark-text-dim);
+  font-family: var(--ark-mono);
+  font-size: var(--ark-fs-micro);
+  line-height: 1;
   cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease;
 }
 
 .ark-plan__status.is-completed {
@@ -214,7 +245,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 7px 8px;
+  padding: 5px 8px;
   cursor: pointer;
 }
 
@@ -226,11 +257,12 @@
 /* ---------- redesigned inspector primitives ---------- */
 
 .ark-panel__section {
-  margin: 2px 0 6px;
+  margin: 2px 0 4px;
   color: var(--ark-text-dim);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 
 .ark-panel__head--file {
@@ -263,8 +295,16 @@
   background: none;
   color: var(--ark-text-dim);
   cursor: pointer;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   padding: 0;
+  transition: color 120ms ease;
+}
+
+.ark-workspace-switch__toggle:hover {
+  color: var(--ark-text);
 }
 
 .ark-workspace-switch__toggle svg {
@@ -286,7 +326,7 @@
 }
 
 .ark-terminal.is-failed {
-  border-left: 3px solid var(--ark-error);
+  border-left: 2px solid var(--ark-error);
 }
 
 .ark-terminal .ark-panel__code {
