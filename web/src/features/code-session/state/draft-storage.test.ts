@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest'
-import { loadPersistedDrafts, persistDrafts } from './draft-storage'
+import { flushPersistedDrafts, loadPersistedDrafts, persistDrafts } from './draft-storage'
 import { useCodeSessionStore } from './store'
 
 const STORAGE_KEY = 'ark.composer.drafts'
@@ -67,12 +67,22 @@ describe('runtime slice draft persistence', () => {
     useCodeSessionStore.setState({ drafts: {} })
   })
 
-  it('setDraft / clearDraft 同步镜像到 localStorage', () => {
+  it('setDraft / clearDraft 镜像到 localStorage（防抖窗口后落地）', () => {
     useCodeSessionStore.getState().setDraft(A, '未发送的内容')
+    // The mirror lands on a trailing window, not per keystroke.
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull()
+    flushPersistedDrafts()
     expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!)).toEqual({ [A]: '未发送的内容' })
 
     useCodeSessionStore.getState().clearDraft(A)
+    flushPersistedDrafts()
     expect(window.localStorage.getItem(STORAGE_KEY)).toBe('{}')
+  })
+
+  it('一串按键只序列化一次镜像', () => {
+    for (const text of ['未', '未发', '未发送']) useCodeSessionStore.getState().setDraft(A, text)
+    flushPersistedDrafts()
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!)).toEqual({ [A]: '未发送' })
   })
 
   it('hydrateDrafts 从 localStorage 恢复各线程草稿', () => {

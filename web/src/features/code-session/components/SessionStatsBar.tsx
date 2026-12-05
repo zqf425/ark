@@ -81,7 +81,6 @@ export function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.
     }
   }, [threadId, beginThreadUsage, cancelThreadUsage, noteThreadUsage, noteThreadRounds])
 
-  if (!threadId) return null
   const visible = stats.owner === threadId ? stats : null
   const turns = visible?.turns ?? usageTurns ?? null
   // The store aggregate is authoritative and already includes every live sample;
@@ -129,6 +128,11 @@ export function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.
     return seedMs ?? 0
   })()
   const totalClock = useDurationFormat(totalMs, roundsCount != null && totalMs > 0)
+
+  // Every hook above must run on every render: an early return in front of them
+  // is a white screen the moment the guard becomes reachable (no thread selected
+  // while the strip is mounted).
+  if (!threadId) return null
 
   const number = (value: number): string => new Intl.NumberFormat(locale).format(value)
 

@@ -30,6 +30,11 @@
   （含每个 text delta token）都递增，作为 effect 依赖会让每个 token 触发约 6 次 HTTP 全量重取；
   只有 `goal/todos` 与 `tool_call_started/finished` 这些会改变服务端投影的事件才递增 revision，
   detail 播种、重置与 `thread_rewound` 另做单调推进。
+  Changes 面板的**工作区 Git 投影**（`GET /v1/workspace` + `GET /v1/workspace/diff`，整仓读取）不随
+  每个 revision 立即重取，而是落在 400ms 尾随窗口里合并：一次工具调用突发只付一次全量 diff 读取，
+  窗口结束时仍会重取故不会丢更新；线程切换、手动「刷新差异」与切换工作区立即重取。面板的
+  线程级 `GET /v1/threads/{id}/changes` 仍按 revision 立即重取（它就是逐次工具调用变化的投影）。
+  工作区读取与 File 预览一样带取消 + 单调票：旧响应即使 transport 忽略 abort 也不得覆盖新响应。
 - SSE 空闲看门狗以“是否收到字节”为存活依据，不以“是否解析出事件帧”为依据：`stream()` 在每次
   `reader.read()` 拿到非空字节时上报活动，订阅层据此重置 75s 看门狗。只到达 `: keep-alive` 注释帧的
   空闲线程因此保持同一条连接；只有真正无字节静默超过阈值才 abort 并从最后 `seq` 重连。注释帧不进入
@@ -338,11 +343,15 @@
   压过其它行，多会话并行时表现为"点开谁谁置顶"。行内活动键的陈旧由下一次列表刷新（服务器权威）
   纠偏。Plan、Changes、File、Terminal 是常驻
   检查器的 Tab（收起用 `hidden` 保挂载，面板草稿与服务端读模型不得因折叠丢失），不再使用带
-  遮罩的浮动抽屉。Tab 条按两组渲染并各带组标签：「会话」（变更 / 计划 / 子代理）与「工作区」
+  遮罩的浮动抽屉。五个 Tab 的面板**全部常驻挂载**，非活动面板只加 `hidden`（不进可访问性树、
+  不参与命中测试），因此切换 Tab 不再卸载其它面板——展开的差异行、终端条目与 Plan 草稿跨 Tab
+  保留。Tab 条按两组渲染并各带组标签：「会话」（变更 / 计划 / 子代理）与「工作区」
   （文件 / 终端），各组是独立 `tablist`（`workbench.slot.groupSessionAria` /
   `groupWorkspaceAria`）；此前第四个 Tab 用字面 `│` 前缀做分组，在标签里读作杂字符，已删除。
   中栏最小宽度 480px（原先 320px 会把会话挤成不可读的一列）；窗口宽度 ≤1180px 时左列在**进入**该区间
-  时自动收起一次，之后不再自动展开——用户在窄窗口里重新展开的选择不会被效果再压回去。`review`、`new`、`settings` 是同一 shell 下的全屏场景，由 `view-slice` 的 `view`
+  时自动收起一次，之后不再自动展开——用户在窄窗口里重新展开的选择不会被效果再压回去，且"已自动收起过"
+  这一事实按页面会话存活：进出 `settings` 等全屏场景会卸载 `WorkbenchLayout`，不得因此把返回工作台
+  当成再次进入窄区间而重新收起。`review`、`new`、`settings` 是同一 shell 下的全屏场景，由 `view-slice` 的 `view`
   选择；`commandOpen` 控制 ⌘K 命令面板。设置场景的返回不依赖记忆 ⌘K：顶栏右侧齿轮按钮按场景
   变义——工作台下是「设置」入口，settings 场景下变为「返回工作台」（`console.top.backToWorkbench`，
   undo 图标）；设置页自身 hero 行右缘还有常驻「返回工作台」按钮（`settings.backToWorkbench`，
@@ -517,7 +526,9 @@
   localStorage（键 `ark.composer.drafts`，≤100 条、单条 ≤100k 字符，读写失败静默降级），`main.tsx`
   渲染前 `hydrateDrafts()` 恢复——渲染器整页重载（arkd 重启拖垮连接后外壳重开窗口、HMR、崩溃）
   对用户即"某个会话完成后其它输入框全被清空"，因此草稿必须跨页面存活；store 仍是运行期唯一真源，
-  镜像只服务水合。清空以"删除条目"表示，不会在下次水合时复活旧内容。
+  镜像只服务水合。镜像写入按**尾随窗口（300ms）合并**，而不是每次按键同步序列化整张映射（那正是输入
+  卡顿的来源），存储可用性只探测一次；`pagehide`/`beforeunload` 与每次读取前都会 flush 窗口内的待写
+  映射，重载后仍能恢复最后一次按键。清空以"删除条目"表示，不会在下次水合时复活旧内容。
 - 附件经 `POST /v1/attachments`（Base64 JSON）上传后以 id 列表随 `TurnRequest.attachment_ids` 提交；
   上传失败走命令错误提示，已传 id 可在发送前移除（服务端无删除路由，孤儿附件由运行时清理策略负责）。
 - 附件可视化预览由 `AttachmentThumb`（缩略图）与 `AttachmentLightbox`（全屏查看器）统一提供，消息画布

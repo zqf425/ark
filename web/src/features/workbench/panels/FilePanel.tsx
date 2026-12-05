@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
 import type { WorkspaceFilePreview } from '../../../shared/contracts'
@@ -21,22 +21,33 @@ export function FilePanel(): JSX.Element {
   const setActivePanel = useCodeSessionStore((state) => state.setActivePanel)
   const [file, setFile] = useState<WorkspaceFilePreview | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /**
+   * Newest preview request. Abort alone is not enough: a transport that ignores
+   * the signal would still let a slow older response paint over a newer one.
+   */
+  const latestLoad = useRef(0)
 
   useEffect(() => {
     if (!threadId || !path) {
+      // Retire anything in flight so a late response cannot repaint the
+      // cleared panel.
+      latestLoad.current += 1
       setFile(null)
       setError(null)
       return
     }
     const controller = new AbortController()
+    const ticket = latestLoad.current + 1
+    latestLoad.current = ticket
+    const isCurrent = (): boolean => !controller.signal.aborted && latestLoad.current === ticket
     void getWorkspaceFilePreview(path, threadId, controller.signal).then((next) => {
+      if (!isCurrent()) return
       setFile(next)
       setError(null)
     }).catch((reason) => {
-      if (!controller.signal.aborted) {
-        setFile(null)
-        setError(describe(reason))
-      }
+      if (!isCurrent()) return
+      setFile(null)
+      setError(describe(reason))
     })
     return () => controller.abort()
   }, [threadId, path, workbenchRevision])
