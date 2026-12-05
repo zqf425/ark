@@ -1,7 +1,11 @@
 /**
- * Approval / user-input gates and the floating composer, ported from the
- * Composer: a 24px-radius frosted shell with an in-shell toolbar
- * row, centered on the canvas reading measure.
+ * Approval / user-input gates, the floating composer shell and the child-run
+ * rows.
+ *
+ * ARK // APEX: a gate is an instrument panel waiting for a verdict — a
+ * hairline plate, a display-face title, and the semantic status colour only
+ * where a verdict exists. The composer keeps its floating shadow (it is the one
+ * layer that sits above the canvas) but loses the pill radii.
  *
  * Part of the Code screen stylesheet; split to stay under the 1000-line
  * per-file limit (design §7.10.2). Code-session.css is the entry. Colors come
@@ -13,18 +17,20 @@
 
 .ark-gate {
   border: 1px solid var(--ark-border);
-  border-radius: var(--ark-radius-lg);
-  background: var(--ark-card-strong);
-  box-shadow: var(--ark-shadow-ctl);
-  padding: 12px 14px;
+  border-radius: var(--ark-radius);
+  background: color-mix(in srgb, var(--ark-bg-raised) 88%, transparent);
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   max-width: 100%;
 }
 
+/* A pending approval is a warning state, not a themed surface: the semantic
+   warn hue carries it, and the console-warn alias in console-overrides.css is
+   the same value, so this file stays the single source. */
 .ark-gate--approval {
-  border-color: transparent;
+  border-color: var(--ark-warn-line);
   background: var(--ark-warn-wash);
 }
 
@@ -35,8 +41,10 @@
 }
 
 .ark-gate__title {
-  font-weight: 600;
+  font-family: var(--ark-display);
+  font-weight: 700;
   font-size: var(--ark-fs-ui);
+  letter-spacing: 0.02em;
 }
 
 .ark-gate__tool {
@@ -61,7 +69,7 @@
 
 .ark-gate__actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .ark-gate__form {
@@ -85,10 +93,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid transparent;
+  border: 1px solid var(--ark-error-line);
   background: var(--ark-error-wash);
-  border-radius: var(--ark-radius);
-  padding: 5px 10px;
+  border-radius: var(--ark-radius-sm);
+  padding: 4px 10px;
   color: var(--ark-error-strong);
   font-size: var(--ark-fs-ui);
 }
@@ -101,14 +109,13 @@
   cursor: pointer;
 }
 
-/* The floating shell: a 24px-radius
-   near-opaque card, 12px side / 8px vertical padding, 4px inner rhythm, and a
-   shadow that deepens on focus. */
+/* The floating shell: a translucent plate on a hairline, 12px side / 8px
+   vertical padding, 4px inner rhythm, and a shadow that deepens on focus. */
 .ark-composer__box {
   position: relative;
   border: 1px solid var(--ark-border);
-  border-radius: var(--ark-radius-composer);
-  background: var(--ark-card-strong);
+  border-radius: var(--ark-radius);
+  background: color-mix(in srgb, var(--ark-card-strong) 92%, transparent);
   box-shadow: var(--ark-composer-shadow);
   padding: 8px 12px;
   display: flex;
@@ -217,7 +224,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 36px;
+  min-height: 34px;
   border-top: 1px solid var(--ark-border-muted);
   padding-top: 6px;
 }
@@ -230,7 +237,8 @@
   min-width: 0;
 }
 
-/* Round toolbar button (attach / stop), 36px. */
+/* Toolbar button (attach / stop), 36px square: a chamfered control, not a
+   round knob. */
 .ark-composer__round {
   display: inline-flex;
   flex: none;
@@ -239,7 +247,7 @@
   width: 36px;
   height: 36px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--ark-radius-sm);
   background: transparent;
   color: var(--ark-text-dim);
   cursor: pointer;
@@ -272,11 +280,11 @@
   line-height: 1;
 }
 
-/* Quiet text pill (skills) next to the round buttons. */
+/* Quiet text control (skills) next to the toolbar buttons. */
 .ark-composer__chipbtn {
   flex: none;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--ark-radius-sm);
   background: transparent;
   color: var(--ark-text-dim);
   cursor: pointer;
@@ -295,7 +303,7 @@
   cursor: not-allowed;
 }
 
-/* The circular gradient send button — the composer's primary action. */
+/* The gradient send button — the composer's primary action. */
 .ark-composer__sendbtn {
   display: inline-flex;
   flex: none;
@@ -304,7 +312,7 @@
   width: 36px;
   height: 36px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-gradient-primary);
   color: var(--ark-primary-text);
   box-shadow: var(--ark-primary-shadow);
@@ -331,7 +339,7 @@
 
 /* ---------- running-state delivery chooser (steer / queue) ---------- */
 
-/* Anchor for the popover, itself a quiet pill like the toolbar pickers. */
+/* Anchor for the popover, itself a quiet control like the toolbar pickers. */
 .ark-composer__delivery {
   position: relative;
   display: inline-flex;
@@ -345,7 +353,7 @@
   height: 32px;
   padding: 0 10px;
   border: 1px solid var(--ark-border-muted);
-  border-radius: 999px;
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-card-strong);
   color: var(--ark-text-dim);
   font-size: var(--ark-fs-ui);
@@ -378,11 +386,11 @@
   gap: 8px;
   width: 100%;
   border: 0;
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   background: transparent;
   color: var(--ark-text);
   text-align: left;
-  padding: 7px 8px;
+  padding: 6px 8px;
   cursor: pointer;
   transition: background 120ms ease;
 }
@@ -506,17 +514,17 @@
 }
 
 /* ---------- child runs (subagent rows) ----------
-   Claude-style quiet rows instead of bordered cards: dot + label + duration +
-   meta + a status chip only while it carries information, expanding into a
-   dark inset console. Settled runs sink below the active ones and overflow
-   into one expandable count. Colors come from styles/tokens.css (theme.css
-   for dark) only — a literal hex here is a review blocker because it breaks
-   light/dark parity. */
+   Quiet rows instead of bordered cards: dot + label + duration + meta + a
+   status chip only while it carries information, expanding into a dark inset
+   console. Settled runs sink below the active ones and overflow into one
+   expandable count. Colors come from styles/tokens.css (theme.css for dark)
+   only — a literal hex here is a review blocker because it breaks light/dark
+   parity. */
 
 .ark-childruns {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   margin: 6px 0;
   max-width: 100%;
 }
@@ -526,7 +534,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 12px;
+  padding: 0 10px;
 }
 
 .ark-childruns__heading {
@@ -534,18 +542,19 @@
   align-items: center;
   gap: 6px;
   color: var(--ark-text-dim);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 .ark-childruns__heading strong {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--ark-text-faint);
 }
 
 /* The panel glyph: a small branching icon so the group reads as "delegation",
-   mirroring the glyph discs the tool cards use. */
+   mirroring the glyph plates the tool cards use. */
 .ark-childruns__glyph {
   display: inline-block;
   width: 12px;
@@ -558,9 +567,12 @@
 }
 
 .ark-childruns__count {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   color: var(--ark-text-faint);
-  font-family: var(--ark-mono);
 }
 
 .ark-childruns__count[data-active='yes'] {
@@ -577,7 +589,7 @@
    open-state left rule are the only chrome, so a stack of rows reads as a
    task list, not a pile of cards. */
 .ark-childrow {
-  border-radius: var(--ark-radius-md);
+  border-radius: var(--ark-radius-sm);
   overflow: hidden;
   border-left: 2px solid transparent;
 }
@@ -598,7 +610,7 @@
   width: 100%;
   border: 0;
   background: none;
-  padding: 6px 10px;
+  padding: 5px 10px;
   cursor: pointer;
   text-align: left;
   font: inherit;
@@ -630,8 +642,11 @@
 
 .ark-childrow__duration {
   flex: none;
-  font-family: var(--ark-mono);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   color: var(--ark-text-faint);
 }
 
@@ -668,11 +683,11 @@
 }
 
 .ark-childrow__viewerTitle {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   color: var(--ark-text-faint);
-  font-weight: 600;
 }
 
 .ark-childrow__viewerHead .ark-dot {
@@ -731,14 +746,15 @@
 
 /* ---------- child run status dot ----------
    Shape-language shared by the card row, the loading hint and the live footer:
-   running spins, queued blinks, the outcomes are solid colored dots. */
+   the running state is a solid accent square with a ring, the outcomes are
+   solid status colours. No looping animation — a colour is the state. */
 
 .ark-childdot {
   display: inline-flex;
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-text-faint);
 }
 
@@ -757,18 +773,10 @@
 .ark-childdot.is-running {
   background: var(--ark-accent);
   box-shadow: 0 0 0 2px var(--ark-accent-soft);
-  animation: ark-childdot-pulse 1.6s ease-in-out infinite;
 }
 
 .ark-childdot.is-queued {
   background: var(--ark-warn);
-  animation: ark-childdot-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes ark-childdot-pulse {
-  50% {
-    opacity: 0.4;
-  }
 }
 
 /* ---------- child run execution viewer rows ---------- */
@@ -816,11 +824,4 @@
   margin: 0;
   font-size: var(--ark-fs-meta);
   color: var(--ark-accent);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ark-childdot.is-running,
-  .ark-childdot.is-queued {
-    animation: none;
-  }
 }

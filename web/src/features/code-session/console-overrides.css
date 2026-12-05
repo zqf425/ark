@@ -3,44 +3,48 @@
  *
  * Loaded last from code-session.css so it refines (never rewrites) the legacy
  * stylesheets. Kept deliberately narrow: it only touches container-level
- * classes. The composer pickers (ark-composer__pill / __pick / __option) are
- * owned by code-session-composer.css and are NOT overridden here, so in-flight
- * work on those controls stays intact.
+ * classes that no other stylesheet owns. The composer pickers
+ * (ark-composer__pill / __pick / __option) are owned by
+ * code-session-composer.css and are NOT overridden here, so in-flight work on
+ * those controls stays intact.
  *
  * The user turn used to be re-pinned here as a right-aligned 14px bubble, which
  * silently overrode code-session-bubbles.css and kept the design language's
  * "left-aligned quote card" from ever rendering. The quote card is now owned by
  * code-session-bubbles.css alone; do not re-introduce a second source of truth.
+ * The same rule now applies to the radii and the approval-gate wash: their
+ * owning files set them, so this file no longer restates them.
  */
 
-/* Tool/process cards, gates and the composer shell: tighten radii. */
-.ark-tool,
-.ark-toolresult,
-.ark-gate,
-.ark-childruns,
-.ark-childrow,
-.ark-hero-stage__window {
-  border-radius: var(--ark-radius);
-}
-
-.ark-gate--approval {
-  border-color: var(--console-warn-line);
-  background: var(--console-warn-wash);
-}
-
-.ark-composer__box {
-  border-radius: var(--ark-radius-lg);
-  box-shadow: var(--ark-composer-shadow);
-}
-
-.ark-composer__sendbtn {
-  border-radius: var(--ark-radius-sm);
-}
-
-/* Stream header: flat panel with a ruled bottom edge. */
+/* Stream header: a translucent panel on a ruled bottom edge, so the chat
+   backdrop keeps reading through the densest text band of the canvas. */
 .ark-threadfocus {
   border-bottom: 1px solid var(--ark-border);
-  background: var(--ark-bg-canvas);
+  background: color-mix(in srgb, var(--ark-bg-canvas) 82%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+/* Live is a state: the header's rule takes the accent hairline while a turn
+   runs, and nothing else in the header changes. */
+.ark-threadfocus.is-live {
+  border-bottom-color: var(--ark-hairline-accent);
+}
+
+/* The thread title is the canvas's one heading, so it takes the display face. */
+.ark-threadfocus h1 {
+  font-family: var(--ark-display);
+  font-size: var(--ark-fs-title);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+/* The live / turn-count line is a metric: display face, tabular figures. */
+.ark-threadfocus p {
+  font-family: var(--ark-display);
+  font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The old statusbar chrome is replaced by the shell status bar. */
