@@ -9,6 +9,7 @@ import { formatClock } from '../../../shared/format'
 import { useI18n } from '../../../shared/i18n'
 import { useDurationFormat } from '../hooks/use-duration-words'
 import { Markdown } from '../../../shared/ui/Markdown'
+import { BrandMark } from '../../../shared/ui/BrandMark'
 import { CopyButton } from '../../../shared/ui/copy'
 import { useThreadSkills } from '../hooks/use-thread-skills'
 import { splitSkillMentions } from './skill-mention'
@@ -173,7 +174,7 @@ export const AssistantBubble = memo(function AssistantBubble({
     <article className={`ark-msg ark-msg--assistant${failed ? ' is-failed' : ''}`}>
       <header className="ark-msg__head">
         <span className="ark-msg__avatar ark-msg__avatar--assistant" aria-hidden="true">
-          ark
+          <BrandMark size={14} variant="glyph" />
         </span>
         <span className="ark-msg__author">ark</span>
         <time className="ark-msg__time">{formatClock(item.created_at, locale)}</time>

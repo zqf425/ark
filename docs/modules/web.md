@@ -108,11 +108,17 @@
   对话框初始化焦点、在 Tab/Shift+Tab 循环中显式 trap，关闭时恢复触发器。Provider 更多菜单、Provider
   删除确认与线程行菜单共用这些 hook；不得再叠 document Escape 关闭路径，outside click 仍负责指针关闭。
 - 消息行带身份标识（对齐主流 agent 画布）：助手元信息行前置 18px 圆形头像盘——hairline 圆环内嵌
-  "ark" 字标，纯 CSS 无位图（`ark-msg__avatar`）；助手正文 `padding-left: 25px` 与头像后的作者名
-  对齐，形成稳定的纵向导轨。用户气泡不渲染头像与「你」作者行：右侧独立气泡卡本身已表明说话者，
-  冗余的作者标签是重复信息——气泡 meta 行退化为底部一行（时间 + 模型标签 + 复制按钮；模型标签
-  `ark-msg__model` 渲染 `ThreadItem.model`，即该回合实际使用的 `provider:model`，缺失时省略），
-  `canvas.author.you` 与 `canvas.author.youInitial` 键已随行为删除；助手字标 "ark" 是产品名，不进 i18n。
+  `BrandMark` 的线性字形（`variant="glyph"`，14px），纯 CSS + 内联 svg 无位图（`ark-msg__avatar`）；
+  此前环内是 7.5px 的 "ark" 文本字标，实际不可读，已随 `BrandMark` 移除。助手正文 `padding-left: 25px`
+  与头像后的作者名对齐，形成稳定的纵向导轨。用户请求不渲染头像与「你」作者行：左对齐引用卡本身的
+  2px 左竖线已表明说话者，冗余的作者标签是重复信息——卡片 meta 行退化为底部一行（时间 + 模型标签 +
+  复制按钮；模型标签 `ark-msg__model` 渲染 `ThreadItem.model`，即该回合实际使用的 `provider:model`，
+  缺失时省略），`canvas.author.you` 与 `canvas.author.youInitial` 键已随行为删除；助手字标 "ark" 是
+  产品名，不进 i18n。
+- 用户请求是**左对齐引用卡**（`align-self: stretch` + `--ark-radius` 7px + 1px 描边 + 左侧 2px
+  `--ark-user-border` 竖线 + `--ark-user-message` 淡底），不是右对齐圆角气泡：`console-overrides.css`
+  曾把右对齐 14px 气泡再钉一遍并覆盖 `code-session-bubbles.css`，使设计语言的"引用卡"从未真正渲染；
+  该重复定义已删除，引用卡由 `code-session-bubbles.css` 唯一拥有。
 - 本回合的模型耗时显示在**过程卡头部行**、紧跟步数之后（`ark-process__duration` 排在
   `ark-process__meta` 之后，故整行读作“执行过程 · 47 步 · 耗时 10分45秒”）：实测耗时是描述"本回合
   做了什么"的那一行的成本，属于摘要行，不贴最右（头部 `::after` 箭头仍由自己的 `margin-left: auto`
@@ -373,7 +379,11 @@
   现已在 `scale.css` 补齐。阴影三档为 control / card / float（`--ark-shadow-ctl` / `-card` / `-float`），
   `--ark-shadow-1` 与 `--ark-shadow-2` 是仍在使用的旧别名。ARK Console 语言是扁平、高对比的开发者控制台：
   无渐变玻璃、无氛围光晕、无浮动大圆角输入框；1px 硬边框定义层级，实心主行动按钮，用户消息是左对齐
-  引用卡而非右对齐气泡。shell 专用的 `--console-*` 令牌与 diff 语法色 `--tk-*` 同样在 tokens/theme 两侧定义。顶栏的工作区与 Git 信息使用无边框紧凑
+  引用卡而非右对齐气泡。折叠摘要只有一种形态（`.ark-checkpoint` / `.ark-reasoning` /
+  `.ark-answeredgate` / `.ark-foldedtools` 共用 1px 实线 `--ark-border-muted` + 7px 圆角 + hover
+  `--ark-bg-hover`）；虚线边框只保留给"继承/外部"语义（`ark-stream__inherited`）。过程卡时间线导轨用
+  `--ark-border`（此前 `--ark-border-muted` 与 `--ark-bg-raised` 只差 1.03:1，导轨实际不可见）。
+  shell 专用的 `--console-*` 令牌与 diff 语法色 `--tk-*` 同样在 tokens/theme 两侧定义。顶栏的工作区与 Git 信息使用无边框紧凑
   记录，运行态只保留状态点与文字；状态栏分两组（连接/工作区/变更 一组，版本/命令入口 另一组，
   组间用 1px 竖线分隔），不再串联点号。会话列按项目 ledger 分组：项目标题只显示名称、计数与 hover/focus 动作，完整路径留在 title；
   会话选中态复用执行时间线的左侧 2px 状态轨，不使用绿色标题、ring 或阴影；行内 seq 不进入视觉层，

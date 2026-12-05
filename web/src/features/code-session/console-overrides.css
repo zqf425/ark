@@ -6,28 +6,12 @@
  * classes. The composer pickers (ark-composer__pill / __pick / __option) are
  * owned by code-session-composer.css and are NOT overridden here, so in-flight
  * work on those controls stays intact.
+ *
+ * The user turn used to be re-pinned here as a right-aligned 14px bubble, which
+ * silently overrode code-session-bubbles.css and kept the design language's
+ * "left-aligned quote card" from ever rendering. The quote card is now owned by
+ * code-session-bubbles.css alone; do not re-introduce a second source of truth.
  */
-
-/* User turn: a bubble hugging the right edge, like other agent clients.
-   The base rules live in code-session-bubbles.css; this only pins the
-   alignment here so a later layout pass cannot stretch it back to full width. */
-.ark-msg--user {
-  align-self: flex-end;
-  align-items: flex-end;
-  max-width: min(100%, 72%);
-  border: 1px solid var(--ark-user-border);
-  border-left: 1px solid var(--ark-user-border);
-  border-radius: 14px 14px 4px 14px;
-  background: var(--ark-user-message);
-  box-shadow: var(--ark-shadow-ctl);
-  padding: 10px 14px;
-}
-
-.ark-msg--user .ark-msg__body {
-  font-size: var(--ark-fs-body);
-  font-weight: 500;
-  line-height: 1.65;
-}
 
 /* Tool/process cards, gates and the composer shell: tighten radii. */
 .ark-tool,
