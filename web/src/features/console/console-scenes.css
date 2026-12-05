@@ -1,3 +1,12 @@
+/**
+ * ARK Console full-screen scenes — command palette, new-task page and the
+ * changes review.
+ *
+ * Same language as the shell: 1px hairlines, token radii, condensed display
+ * type for labels / counts / pane heads, mono for anything that is a path or
+ * code, and the accent only where a row or a control is actually selected.
+ */
+
 /* ---------- command palette ---------- */
 
 .console-palette {
@@ -15,7 +24,7 @@
   width: min(600px, 92vw);
   margin-top: 11vh;
   border: 1px solid var(--console-line-strong);
-  border-radius: var(--ark-radius-xl);
+  border-radius: var(--ark-radius-lg);
   background: var(--ark-bg-canvas);
   box-shadow: var(--ark-shadow-2);
   overflow: hidden;
@@ -25,9 +34,10 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 48px;
-  padding: 0 14px;
+  height: 44px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--console-line);
+  color: var(--ark-text-faint);
 }
 
 .console-palette__input input {
@@ -44,15 +54,17 @@
 }
 
 .console-palette__list {
-  padding: 7px 7px 9px;
+  padding: 5px 5px 7px;
   max-height: 350px;
   overflow: auto;
 }
 
+/* Group headings are labels, so they get the display face and real tracking. */
 .console-palette__group {
-  padding: 9px 9px 5px;
+  padding: 8px 8px 4px;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
-  letter-spacing: 0.8px;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ark-text-faint);
   font-weight: 700;
@@ -61,9 +73,9 @@
 .console-palette__item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 34px;
-  padding: 0 9px;
+  gap: 9px;
+  min-height: 30px;
+  padding: 0 8px;
   border-radius: var(--ark-radius-sm);
   font-size: var(--ark-fs-ui);
   cursor: pointer;
@@ -72,6 +84,11 @@
 .console-palette__item.is-selected,
 .console-palette__item:hover {
   background: var(--ark-sidebar-row-active);
+}
+
+/* The selected row repeats the rail's language: an accent tick on the edge. */
+.console-palette__item.is-selected {
+  box-shadow: inset 2px 0 0 var(--ark-accent);
 }
 
 .console-palette__item-icon {
@@ -90,7 +107,9 @@
 
 .console-palette__item-sub {
   color: var(--ark-text-faint);
+  font-family: var(--ark-mono);
   font-size: var(--ark-fs-meta);
+  font-variant-numeric: tabular-nums;
   flex: none;
 }
 
@@ -108,8 +127,8 @@
 .console-palette__foot {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 8px 13px;
+  gap: 12px;
+  padding: 6px 11px;
   border-top: 1px solid var(--console-line);
   background: var(--ark-bg-raised);
   color: var(--ark-text-faint);
@@ -148,32 +167,36 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   color: var(--ark-text-faint);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  margin-bottom: 14px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin-bottom: 12px;
 }
 
 .console-new h2 {
   text-align: center;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-display);
-  letter-spacing: -0.6px;
-  margin: 0 0 8px;
-  font-weight: 680;
+  letter-spacing: 0.01em;
+  margin: 0 0 6px;
+  font-weight: 700;
 }
 
 .console-new__sub {
   text-align: center;
   color: var(--ark-text-dim);
   font-size: var(--ark-fs-ui);
-  margin: 0 0 24px;
+  margin: 0 0 20px;
 }
 
 .console-new__box {
   border: 1px solid var(--console-line-strong);
-  border-radius: var(--ark-radius-xl);
+  border-radius: var(--ark-radius-lg);
   background: var(--ark-bg-raised);
-  padding: 12px;
+  padding: 10px;
   box-shadow: var(--ark-composer-shadow);
 }
 
@@ -212,24 +235,25 @@
 
 .console-new__examples {
   display: flex;
-  gap: 7px;
-  margin-top: 18px;
+  gap: 6px;
+  margin-top: 16px;
   flex-wrap: wrap;
   justify-content: center;
 }
 
 .console-new__examples button {
   border: 1px solid var(--console-line);
-  border-radius: 20px;
-  padding: 5px 11px;
+  border-radius: var(--ark-radius-sm);
+  padding: 4px 10px;
   color: var(--ark-text-dim);
   font-size: var(--ark-fs-meta);
   background: var(--ark-bg-canvas);
   cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease;
 }
 
 .console-new__examples button:hover {
-  border-color: var(--ark-accent);
+  border-color: var(--console-line-strong);
   color: var(--ark-text);
 }
 
@@ -237,8 +261,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  margin-top: 26px;
+  gap: 8px;
+  margin-top: 22px;
   color: var(--ark-text-faint);
   font-size: var(--ark-fs-meta);
 }
@@ -283,19 +307,22 @@
   min-height: 0;
 }
 
+/* Pane heads are section headers: display face, hairline under, tight. */
 .console-panehead {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 42px;
-  padding: 0 12px;
+  min-height: 34px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--console-line);
   flex: none;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
+  letter-spacing: 0.02em;
 }
 
 .console-panehead b {
-  font-weight: 650;
+  font-weight: 700;
 }
 
 .console-panehead__grow {
@@ -303,26 +330,35 @@
 }
 
 .console-panehead__count {
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
-  padding: 1px 6px;
-  border-radius: 4px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 0 5px;
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-chip-bg);
   border: 1px solid var(--console-line);
   color: var(--ark-text-dim);
+  line-height: 16px;
 }
 
 .console-review__filter {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin: 10px 10px 4px;
-  padding: 0 9px;
-  height: 28px;
+  gap: 6px;
+  margin: 8px 8px 4px;
+  padding: 0 8px;
+  height: 26px;
   border: 1px solid var(--console-line);
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-inset);
   color: var(--ark-text-faint);
   font-size: var(--ark-fs-meta);
+  transition: border-color 120ms ease;
+}
+
+.console-review__filter:focus-within {
+  border-color: var(--ark-accent-dim);
 }
 
 .console-review__filter input {
@@ -342,27 +378,28 @@
 .console-review__files {
   flex: 1;
   overflow: auto;
-  padding: 6px 8px 12px;
+  padding: 4px 6px 10px;
   min-height: 0;
 }
 
 .console-review__grouplabel {
-  padding: 10px 8px 5px;
+  padding: 9px 8px 4px;
   color: var(--ark-text-faint);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
   font-weight: 700;
-  letter-spacing: 0.8px;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
 .console-filerow {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   width: 100%;
-  min-height: 27px;
-  padding: 0 8px;
+  min-height: 24px;
+  padding: 0 7px;
   border: 0;
   border-radius: var(--ark-radius-sm);
   background: transparent;
@@ -370,6 +407,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 120ms ease;
 }
 
 .console-filerow:hover {
@@ -378,11 +416,13 @@
 
 .console-filerow.is-selected {
   background: var(--ark-sidebar-row-active);
+  box-shadow: inset 2px 0 0 var(--ark-accent);
 }
 
 .console-filerow__status {
-  width: 13px;
+  width: 12px;
   text-align: center;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
   font-weight: 700;
 }
@@ -420,9 +460,9 @@
 .console-review__codehead {
   display: flex;
   align-items: center;
-  gap: 9px;
-  height: 42px;
-  padding: 0 12px;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--console-line);
   background: var(--ark-bg-canvas);
   flex: none;
@@ -439,26 +479,38 @@
   gap: 2px;
   background: var(--ark-bg-inset);
   border: 1px solid var(--console-line);
-  border-radius: var(--ark-radius);
+  border-radius: var(--ark-radius-sm);
   padding: 2px;
   flex: none;
 }
 
 .console-segmented button {
-  height: 22px;
-  padding: 0 9px;
+  height: 20px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--ark-radius-sm);
   background: transparent;
   color: var(--ark-text-dim);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
 }
 
+/* The mode switch is this view's one stateful control, so it takes the
+   signature cut; the fill is the accent wash, never a decorative accent. */
 .console-segmented button.is-active {
-  background: var(--ark-chip-bg);
+  background: var(--ark-chip-active);
   color: var(--ark-text);
-  font-weight: 600;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--ark-chamfer-sm)) 0,
+    100% var(--ark-chamfer-sm),
+    100% 100%,
+    0 100%
+  );
 }
 
 .console-diff {
@@ -486,14 +538,18 @@
 .console-diff__colhead {
   position: sticky;
   top: 0;
-  height: 26px;
+  height: 24px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 12px;
+  gap: 6px;
+  padding: 0 10px;
   background: var(--ark-bg-canvas);
   border-bottom: 1px solid var(--console-line);
-  font-size: var(--ark-fs-meta);
+  font-family: var(--ark-display);
+  font-size: var(--ark-fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--ark-text-faint);
   z-index: 1;
 }
@@ -501,17 +557,18 @@
 .console-diffln {
   display: grid;
   grid-template-columns: 34px 34px 14px minmax(max-content, 1fr);
-  min-height: 19px;
+  min-height: 18px;
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-meta);
-  line-height: 19px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
   white-space: pre;
 }
 
 .console-diffln--split {
   grid-template-columns: 38px 14px minmax(max-content, 1fr);
-  height: 19px;
-  min-height: 19px;
+  height: 18px;
+  min-height: 18px;
 }
 
 .console-diffln__num {
@@ -555,10 +612,10 @@
 .console-review__notes-body {
   flex: 1;
   overflow: auto;
-  padding: 14px;
+  padding: 12px;
   color: var(--ark-text-dim);
   font-size: var(--ark-fs-ui);
-  line-height: 1.65;
+  line-height: 1.6;
 }
 
 .console-review__notes-body p {
@@ -567,10 +624,10 @@
 
 .console-review__foot {
   border-top: 1px solid var(--console-line);
-  padding: 10px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   flex: none;
 }
 

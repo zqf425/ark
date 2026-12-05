@@ -1,14 +1,29 @@
-/* Line-level diff view. Colors follow the workspace-status conventions:
-   theme tokens only, additions green, deletions red. */
+/**
+ * Line-level diff view inside the Changes panel.
+ *
+ * ARK // APEX: one hairline frame, a condensed count bar, mono rows with
+ * tabular line numbers, and semantic washes for additions / deletions — status
+ * hues are fixed, never themed. Colours come from design tokens only.
+ */
 
 .ark-diff {
-  margin: 0.4em 0 0.6em;
+  margin: 4px 0 6px;
   overflow-x: auto;
+  border: 1px solid var(--ark-code-block-border);
+  border-radius: var(--ark-radius-sm);
+  background: var(--ark-code-block-bg);
 }
 
 .ark-diff__summary {
-  margin: 0 0 0.25em;
+  margin: 0;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--ark-code-block-border);
+  background: var(--ark-code-block-bar-bg);
+  font-family: var(--ark-display);
   font-size: 0.85em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
 .ark-diff__add { color: var(--ark-ok); }
@@ -16,7 +31,7 @@
 
 .ark-diff__table {
   border-collapse: collapse;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--ark-mono);
   font-size: 0.85em;
   min-width: 100%;
 }
@@ -27,6 +42,7 @@
   padding: 0 0.5em;
   user-select: none;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   border-right: 1px solid var(--ark-border);
 }
 
@@ -35,6 +51,6 @@
   padding: 0 0.6em;
 }
 
-.ark-diff__line--add .ark-diff__cell { background: color-mix(in srgb, var(--ark-ok) 16%, transparent); }
-.ark-diff__line--remove .ark-diff__cell { background: color-mix(in srgb, var(--ark-error) 16%, transparent); }
+.ark-diff__line--add .ark-diff__cell { background: var(--console-add); }
+.ark-diff__line--remove .ark-diff__cell { background: var(--console-del); }
 .ark-diff__line--meta .ark-diff__cell { color: var(--ark-text-faint); }

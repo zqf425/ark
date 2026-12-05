@@ -1,11 +1,13 @@
 @import './workbench-panel.css';
 
 /*
- * Workbench scene layout (ARK Console, proposal A).
+ * Workbench scene layout (ARK // APEX).
  *
  * The scene is a flex row: thread list, conversation, resident inspector. The
  * shell owns the rail/top bar/status bar; this file only owns the columns and
- * the keyboard-operable resizer. Colours come from design tokens only.
+ * the keyboard-operable resizer. The gutters are invisible until the user
+ * reaches for them, and the accent only answers that reach. Colours come from
+ * design tokens only.
  */
 
 .ark-resizer {
@@ -42,18 +44,21 @@
 
 /* Collapsed thread list: a slim rail button to bring it back. */
 .console-sidebar-tab {
-  width: 26px;
+  width: 24px;
   flex: none;
   border: 0;
   border-right: 1px solid var(--console-line);
   background: var(--ark-bg-canvas);
   color: var(--ark-text-faint);
   cursor: pointer;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-body);
+  font-weight: 700;
+  transition: color 120ms ease, background 120ms ease;
 }
 
 .console-sidebar-tab:hover {
-  color: var(--ark-accent);
+  color: var(--ark-text);
   background: var(--ark-bg-hover);
 }
 
