@@ -125,7 +125,6 @@ name = "ark-desktop"
 version = "0.2.0"
 dependencies = [
  "anyhow",
- "log",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

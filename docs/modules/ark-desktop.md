@@ -17,6 +17,9 @@ Tauri 2.12 及其 shell plugin 的最低 Rust 版本为 1.90，因此 `ark-deskt
 - 开发：根目录 `npm run dev` 调用 `apps/ark-desktop` 的 `tauri dev`；Tauri 启动既有 Vite 服务（以
   `ARK_RUNTIME_PORT=18791` 重定向 proxy），并从仓库根启动
   `cargo run -p arkd -- serve --port 18791 --data-dir ~/.arkd/data --workspace ~/.arkd/workspace`。
+  外壳不安装 logger，`arkd` 子进程的 stdout/stderr 与就绪失败原因直接写到 debug 控制台（即 `tauri dev`
+  所在终端）：`cargo run` 编译失败、构建目录锁等待或冷编译超出就绪预算（默认 120s，可用
+  `ARK_DESKTOP_READY_TIMEOUT_SECS` 调整）都在那里可见，不再静默。
   Windows 下 supervisor 用当前 Node 直接执行 `@tauri-apps/cli/tauri.js`；npm 生成的无扩展名 `#!/bin/sh`
   shim 无法由 `CreateProcess` 启动，直接用 `spawn` 会报 `ENOENT`。Unix 继续走 `.bin/tauri`，两种路径
   启动的都是同一个 `tauri dev` 进程树，退出回收语义不变。

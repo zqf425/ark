@@ -12,7 +12,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 anyhow = "1"
-log = "0.4"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 # System-level session notifications (Windows toast / macOS NSUserNotification

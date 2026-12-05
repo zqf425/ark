@@ -10,6 +10,10 @@
 //! `HTTP 500` error in the thread list (retry-only recovery). Gating the window
 //! on the same health probe the shell already trusts removes the race at its
 //! source instead of papering over it in the renderer.
+//!
+//! Supervision diagnostics go straight to the console: the shell installs no
+//! logger, so a `log` record would be dropped and a runtime that never binds
+//! would leave no trace of why.
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -87,13 +91,13 @@ pub fn launch(app: &AppHandle) -> tauri::Result<()> {
             while let Some(event) = events.recv().await {
                 match event {
                     CommandEvent::Stdout(line) => {
-                        log::info!("arkd: {}", String::from_utf8_lossy(&line))
+                        console(&format!("arkd: {}", String::from_utf8_lossy(&line)))
                     }
                     CommandEvent::Stderr(line) => {
-                        log::warn!("arkd: {}", String::from_utf8_lossy(&line))
+                        console(&format!("arkd: {}", String::from_utf8_lossy(&line)))
                     }
                     CommandEvent::Terminated(payload) => {
-                        log::warn!("arkd exited: {payload:?}");
+                        console(&format!("arkd exited: {payload:?}"));
                         exited.store(true, Ordering::Release);
                     }
                     _ => {}
@@ -114,16 +118,34 @@ pub fn launch(app: &AppHandle) -> tauri::Result<()> {
 /// show its own error state instead of the app appearing not to start.
 async fn readiness_watch(app: AppHandle, exited: Arc<AtomicBool>) {
     let timeout = ready_timeout();
-    let ready = wait_until_ready(probe_existing_listener, exited, timeout).await;
+    let ready = wait_until_ready(probe_existing_listener, exited.clone(), timeout).await;
     if !ready {
-        log::warn!(
-            "arkd did not answer /health within {}s; opening the window anyway",
-            timeout.as_secs()
-        );
+        // This console is the only diagnosis surface for a failed dev start:
+        // the shell installs no logger, so a `log` record would be dropped and
+        // the child output forwarded above is all the user can act on.
+        if exited.load(Ordering::Acquire) {
+            console(&format!(
+                "arkd exited before binding {RUNTIME_ADDRESS}; read the arkd output above. Opening the window anyway"
+            ));
+        } else {
+            console(&format!(
+                "arkd did not answer /health within {}s; a cold `cargo run` build can take longer (raise {READY_TIMEOUT_ENV}). Opening the window anyway",
+                timeout.as_secs()
+            ));
+        }
     }
     if let Err(error) = create_main_window(&app) {
-        log::error!("failed to create the main window: {error}");
+        console(&format!("failed to create the main window: {error}"));
     }
+}
+
+/// Write one diagnostic line to the console.
+///
+/// `println!` panics when the handle is invalid, and a release build is a
+/// GUI-subsystem process with no console attached: a failed write must never
+/// take the shell down with it.
+fn console(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
 }
 
 /// Poll the health probe until it reports a verified arkd, the process exits,
@@ -184,7 +206,9 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
             if is_internal_url(url, dev_origin.as_ref()) {
                 return true;
             }
-            log::info!("opening external navigation in the system browser: {url}");
+            console(&format!(
+                "opening external navigation in the system browser: {url}"
+            ));
             open_in_browser(&navigator, url);
             false
         })
@@ -232,11 +256,13 @@ fn same_origin(left: &tauri::Url, right: &tauri::Url) -> bool {
 /// decision: the window simply stays where it was, which is the safe outcome.
 fn open_in_browser(app: &AppHandle, url: &tauri::Url) {
     if !matches!(url.scheme(), "http" | "https") {
-        log::warn!("refusing to open a non-web url externally: {url}");
+        console(&format!("refusing to open a non-web url externally: {url}"));
         return;
     }
     if let Err(error) = app.opener().open_url(url.as_str(), None::<&str>) {
-        log::warn!("failed to open {url} in the system browser: {error}");
+        console(&format!(
+            "failed to open {url} in the system browser: {error}"
+        ));
     }
 }
 
@@ -281,7 +307,7 @@ pub fn shutdown(app: &AppHandle) {
             std::thread::sleep,
         );
         if let Err(error) = result {
-            log::warn!("failed to stop the managed arkd process: {error}");
+            console(&format!("failed to stop the managed arkd process: {error}"));
         }
     }
 }
@@ -315,7 +341,9 @@ fn wait_for_runtime_shutdown(
         return kill_owned_group();
     }
     if let Err(error) = request_shutdown() {
-        log::warn!("failed to request graceful arkd shutdown: {error}");
+        console(&format!(
+            "failed to request graceful arkd shutdown: {error}"
+        ));
     }
     let mut waited = Duration::ZERO;
     while !has_exited() && waited < timeout {
