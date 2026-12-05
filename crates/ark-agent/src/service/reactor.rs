@@ -125,6 +125,10 @@ pub struct Reactor {
     events: TurnEvents,
     cancel: CancelToken,
     tools_schema: Vec<serde_json::Value>,
+    /// Unscaled token cost of every entry in `tools_schema`, same order.
+    /// Any writer of `tools_schema` must recompute this: the cache is only
+    /// valid for the catalogue it was computed from.
+    tools_schema_cost: Vec<u64>,
     temperature: Option<f32>,
     max_tokens: Option<u32>,
     reasoning_effort: Option<String>,
@@ -286,6 +290,11 @@ impl Reactor {
             concurrency,
             steer_attachment_resolver,
         } = config;
+        let tools_schema_cost = seed
+            .tools
+            .iter()
+            .map(TokenEstimator::tool_schema_cost)
+            .collect();
         Self {
             model_label: model_label_of(model.as_ref()),
             model,
@@ -296,6 +305,7 @@ impl Reactor {
             events,
             cancel,
             tools_schema: seed.tools,
+            tools_schema_cost,
             temperature: seed.temperature,
             reasoning_effort: seed.reasoning_effort,
             max_tokens: seed.max_tokens,
@@ -498,7 +508,7 @@ impl Reactor {
         // just-persisted user message here, otherwise an oversized initial
         // prompt bypasses compaction until after it has already reached the
         // provider.
-        let estimate = self.estimator().estimate_request(&self.request());
+        let estimate = self.estimate_request(&self.request());
         self.machine.set_prompt_estimate(estimate);
         Ok(())
     }
@@ -530,17 +540,8 @@ impl Reactor {
     }
 
     fn request(&self) -> ModelRequest {
-        let mut messages = self.history.clone();
-        // Staged corrections travel with the request but are committed to
-        // `history` only once the stream confirms the model consumed them.
-        // Each entry owns only the images resolved from its own attachment ids.
-        for staged in &self.staged_steering {
-            let mut message = ModelMessage::user(staged.text.clone());
-            message.images = staged.images.clone();
-            messages.push(message);
-        }
         ModelRequest {
-            messages,
+            messages: self.request_messages(),
             tools: self.tools_schema.clone(),
             temperature: self.temperature,
             max_tokens: self.max_tokens,
@@ -548,12 +549,42 @@ impl Reactor {
         }
     }
 
+    /// The model-visible messages: the history plus the corrections staged for
+    /// the in-flight round. Split out so a caller that already built the
+    /// request can refresh only the messages after the history changed.
+    fn request_messages(&self) -> Vec<ModelMessage> {
+        let mut messages = self.history.clone();
+        messages.extend(self.staged_messages());
+        messages
+    }
+
+    /// Staged corrections travel with the request but are committed to
+    /// `history` only once the stream confirms the model consumed them.
+    /// Each entry owns only the images resolved from its own attachment ids.
+    fn staged_messages(&self) -> Vec<ModelMessage> {
+        self.staged_steering
+            .iter()
+            .map(|staged| {
+                let mut message = ModelMessage::user(staged.text.clone());
+                message.images = staged.images.clone();
+                message
+            })
+            .collect()
+    }
+
     fn estimator(&self) -> TokenEstimator {
         TokenEstimator::new().with_scale(self.token_scale)
     }
 
+    /// Estimate one request with the cached tool-schema costs, so neither a
+    /// round nor a compaction re-serialises the catalogue.
+    fn estimate_request(&self, request: &ModelRequest) -> u64 {
+        self.estimator()
+            .estimate_request_with_schema_costs(request, &self.tools_schema_cost)
+    }
+
     fn refresh_prompt_estimate(&mut self) {
-        let estimate = self.estimator().estimate_request(&self.request());
+        let estimate = self.estimate_request(&self.request());
         self.machine.set_prompt_estimate(estimate);
     }
 
@@ -602,7 +633,7 @@ impl Reactor {
             return;
         }
         self.token_scale = self.estimator().with_scale(calibrated).scale();
-        let recalculated = self.estimator().estimate_request(&self.request());
+        let recalculated = self.estimate_request(&self.request());
         self.machine.set_prompt_estimate(recalculated.max(limit));
     }
 
@@ -766,7 +797,7 @@ impl Reactor {
         // Clone the Arc so the stream borrows a local, not `self`.
         let model = Arc::clone(&self.model);
         let request = self.request();
-        self.last_prompt_estimate = self.estimator().estimate_request(&request);
+        self.last_prompt_estimate = self.estimate_request(&request);
         let stream = model.stream(request, sender);
         tokio::pin!(stream);
         let started = tokio::time::Instant::now();

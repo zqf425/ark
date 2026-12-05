@@ -21,7 +21,10 @@ impl Reactor {
     /// the next turn (`arkd::wiring::history::conversation_history`).
     pub(super) async fn compact(&mut self, keep_recent: usize) -> Result<TurnInput> {
         self.writer.append(self.events.compaction_started()).await?;
-        let prompt_tokens_before = self.estimator().estimate_request(&self.request());
+        // One request snapshot serves both estimates: rebuilding it deep-clones
+        // the whole history, and only the messages change across the fold.
+        let mut request = self.request();
+        let prompt_tokens_before = self.estimate_request(&request);
         let (removed, checkpoint, microcompacted_tool_outputs) = self.compact_history(keep_recent);
         if removed > 0 {
             // The forced retry this flag guards is spent by the fold that just
@@ -36,7 +39,8 @@ impl Reactor {
         // fold that brought the prefix back under the limit is the threshold
         // working as designed and may repeat as the turn grows.
         let estimator = self.estimator();
-        let estimate = estimator.estimate_request(&self.request());
+        request.messages = self.request_messages();
+        let estimate = self.estimate_request(&request);
         self.machine.set_prompt_estimate(estimate);
         if estimate >= self.machine.limits().context_limit_tokens {
             self.machine.note_compaction(removed);
@@ -84,7 +88,7 @@ impl Reactor {
         let checkpoint = crate::context::ContextCheckpoint::from_compaction_history(&self.history);
         let plan = checkpoint.plan_restate();
         let estimator = self.estimator();
-        let mut fixed_tokens = estimator.estimate_request(&self.fixed_request(&parts.protected));
+        let mut fixed_tokens = self.estimate_request(&self.fixed_request(&parts.protected));
         if let Some(plan) = &plan {
             fixed_tokens += estimator.estimate_message(&ModelMessage::system(plan.clone()));
         }
@@ -140,11 +144,17 @@ impl Reactor {
     }
 
     fn fixed_request(&self, protected: &[ModelMessage]) -> ModelRequest {
-        let mut request = self.request();
-        let staged = request.messages.split_off(self.history.len());
-        request.messages = protected.to_vec();
-        request.messages.extend(staged);
-        request
+        // Built from the protected rows directly: cloning the whole history just
+        // to throw it away again is what the request builder used to do here.
+        let mut messages = protected.to_vec();
+        messages.extend(self.staged_messages());
+        ModelRequest {
+            messages,
+            tools: self.tools_schema.clone(),
+            temperature: self.temperature,
+            max_tokens: self.max_tokens,
+            reasoning_effort: self.reasoning_effort.clone(),
+        }
     }
 }
 
@@ -248,21 +258,37 @@ fn legal_tail_count(
     estimator: &TokenEstimator,
 ) -> Option<usize> {
     let maximum = max_tail_count(messages, requested);
-    for count in (1..=maximum).rev() {
-        let mut start = messages.len() - count;
-        while start > 0 && messages[start].role == ModelRole::Tool {
-            start -= 1;
+    if maximum == 0 {
+        return None;
+    }
+    // One pass over the foldable region builds both tables the walk below
+    // reads: the cost of every suffix and the nearest non-tool row at or before
+    // each index. Re-estimating the whole candidate tail per count it tries is
+    // quadratic in the tail, and this picks exactly the same tail.
+    let len = messages.len();
+    let mut suffix_costs = vec![0u64; len + 1];
+    for index in (0..len).rev() {
+        suffix_costs[index] =
+            suffix_costs[index + 1] + estimator.estimate_message(&messages[index]);
+    }
+    let mut nearest_non_tool = vec![usize::MAX; len];
+    let mut last = usize::MAX;
+    for (index, message) in messages.iter().enumerate() {
+        if message.role != ModelRole::Tool {
+            last = index;
         }
-        if start == 0 {
+        nearest_non_tool[index] = last;
+    }
+    for count in (1..=maximum).rev() {
+        // A tail may not start on a tool result: back the cut up to the row
+        // that declares the call. `usize::MAX` means the region is tools only,
+        // which is the same dead end as a cut at index 0.
+        let start = nearest_non_tool[len - count];
+        if start == 0 || start == usize::MAX {
             continue;
         }
-        let count = messages.len() - start;
-        let cost: u64 = messages[start..]
-            .iter()
-            .map(|message| estimator.estimate_message(message))
-            .sum();
-        if cost <= budget {
-            return Some(count);
+        if suffix_costs[start] <= budget {
+            return Some(len - start);
         }
     }
     None
