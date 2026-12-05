@@ -1,13 +1,40 @@
 /**
- * Composer toolbar pills: a round
- * + trigger on the left with the amber autonomy pill; workspace, context ring
- * and the combined provider:model/effort pill on the right. Popovers float
- * above the toolbar as cards.
- * Split from code-session-gates.css to stay under the 1000-line per-file limit
- * (design §7.10.2). Colors come from styles/tokens.css (theme.css for dark)
- * only — a literal hex here is a review blocker because it breaks light/dark
- * parity.
+ * Composer shell refinements, toolbar pills, their popovers and the skill
+ * palette.
+ *
+ * ARK // APEX: the shell is a translucent plate so the chat backdrop keeps
+ * reading through the conversation canvas; the toolbar is one ruled row of
+ * square instrument chips on 1px hairlines, and the send button carries the
+ * single chamfer of this view. Accent appears only where a control is open,
+ * selected or live — never as decoration.
+ *
+ * The shell itself (`.ark-composer__box`, `__round`, `__sendbtn`, `__delivery-*`)
+ * is declared in code-session-gates.css; this file is imported after it, so the
+ * rules below are the deliberate refinement layer for that geometry and must
+ * stay scoped under `.ark-composer` to outrank console-overrides.css.
+ * Colors come from styles/tokens.css only — a literal hex here breaks
+ * light/dark parity (design §7.10.2).
  */
+
+/* ---------- shell: translucent plate over the backdrop ---------- */
+
+.ark-composer .ark-composer__box {
+  border-color: var(--ark-border);
+  background: color-mix(in srgb, var(--ark-bg-raised) 88%, transparent);
+}
+
+.ark-composer .ark-composer__box:focus-within,
+.ark-composer .ark-composer__box.is-dragover {
+  border-color: var(--ark-hairline-accent);
+  box-shadow: var(--ark-composer-shadow-focus);
+}
+
+/* The toolbar is a ruled row inside the plate, not a second card. */
+.ark-composer .ark-composer__actions {
+  min-height: 32px;
+  padding-top: 5px;
+  border-top-color: var(--ark-border-muted);
+}
 
 /* ---------- toolbar pickers ---------- */
 
@@ -25,26 +52,40 @@
 
 /* ---------- pill trigger (shared) ---------- */
 
-/* 32px rounded pill with a hairline border. */
-.ark-composer__pill {
+/* 28px instrument chip: square corners, 1px hairline, no fill until it is
+   hovered or open. The delivery chooser shares the geometry. */
+.ark-composer__pill,
+.ark-composer__delivery-trigger {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   max-width: 230px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--ark-border-muted);
-  border-radius: 999px;
-  background: var(--ark-card-strong);
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius-sm);
+  background: transparent;
   color: var(--ark-text-dim);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.ark-composer__pill:hover:not(:disabled) {
+.ark-composer__pill:hover:not(:disabled),
+.ark-composer__delivery-trigger:hover {
   background: var(--ark-bg-hover);
-  border-color: var(--ark-border);
+  border-color: var(--ark-border-strong);
+  color: var(--ark-text);
+}
+
+/* Open is a state, so it is the one place the accent shows on the toolbar. */
+.ark-composer__pill[aria-expanded='true'],
+.ark-composer__delivery-trigger[aria-expanded='true'] {
+  border-color: var(--ark-hairline-accent);
+  background: var(--ark-accent-soft);
   color: var(--ark-text);
 }
 
@@ -53,7 +94,8 @@
   cursor: not-allowed;
 }
 
-.ark-composer__pill:focus-visible {
+.ark-composer__pill:focus-visible,
+.ark-composer__delivery-trigger:focus-visible {
   outline: 2px solid var(--ark-accent);
   outline-offset: 1px;
 }
@@ -63,7 +105,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 550;
+  font-variant-numeric: tabular-nums;
 }
 
 .ark-composer__pill-caret {
@@ -74,44 +116,110 @@
 .ark-composer__pill-effort {
   flex: none;
   color: var(--ark-text-faint);
-  font-size: var(--ark-fs-ui);
+  font-size: var(--ark-fs-meta);
+  font-weight: 600;
 }
 
-/* Amber autonomy pill: the warn wash reads as an amber chip in
-   both themes (light amber / dark amber come from the token pair). */
+/* Autonomy is a permission level, so it keeps the semantic warn wash with a
+   warn hairline instead of the neutral chip border. */
 .ark-composer__pill--autonomy {
-  border-color: transparent;
+  border-color: var(--ark-warn-line);
   background: var(--ark-warn-wash);
   color: var(--ark-warn);
 }
 
 .ark-composer__pill--autonomy:hover:not(:disabled) {
-  background: var(--ark-warn-wash);
   border-color: var(--ark-warn);
+  background: var(--ark-warn-wash);
   color: var(--ark-warn);
-  filter: brightness(0.97);
+}
+
+/* ---------- round toolbar glyphs (attach / stop) ---------- */
+
+/* Square hit areas: the gauge/glyph is round, the control is an instrument. */
+.ark-composer .ark-composer__round {
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: var(--ark-radius-sm);
+}
+
+.ark-composer .ark-composer__round:hover:not(:disabled) {
+  border-color: var(--ark-border);
+  background: var(--ark-bg-hover);
+  color: var(--ark-text);
+}
+
+/* Interrupt is the live-turn control: solid ink on the plate, hairline frame. */
+.ark-composer .ark-composer__round--stop {
+  border-color: var(--ark-border-strong);
+  background: var(--ark-text);
+  color: var(--ark-bg-raised);
+}
+
+/* ---------- send: the one chamfered control in this view ---------- */
+
+/* clip-path cuts the outer shadow and the focus outline, so the primary state
+   is carried by the gradient alone and focus by an inset ring. */
+.ark-composer .ark-composer__sendbtn {
+  width: 32px;
+  height: 32px;
+  border-radius: 0;
+  box-shadow: none;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--ark-chamfer-sm)) 0,
+    100% var(--ark-chamfer-sm),
+    100% 100%,
+    0 100%
+  );
+}
+
+.ark-composer .ark-composer__sendbtn:hover:not(:disabled) {
+  filter: brightness(1.08) saturate(1.05);
+}
+
+.ark-composer .ark-composer__sendbtn:disabled {
+  background: var(--ark-bg-inset);
+  color: var(--ark-text-faint);
+  opacity: 1;
+}
+
+.ark-composer .ark-composer__sendbtn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--ark-accent-ink);
+}
+
+.ark-composer .ark-composer__sendbtn:disabled:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ark-accent);
 }
 
 /* ---------- context capacity ring ---------- */
 
-/* 32px hit area around the 26px ring; the number sits centered. */
+/* 28px hit area around the 26px ring; the number sits centered. */
 .ark-composer__ring {
   position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: 999px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--ark-radius-sm);
   background: transparent;
   cursor: pointer;
-  transition: background 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease;
 }
 
 .ark-composer__ring:hover {
+  border-color: var(--ark-border);
   background: var(--ark-bg-hover);
+}
+
+.ark-composer__ring[aria-expanded='true'] {
+  border-color: var(--ark-hairline-accent);
+  background: var(--ark-accent-soft);
 }
 
 .ark-composer__ring:focus-visible {
@@ -125,8 +233,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   color: var(--ark-text-dim);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
@@ -141,51 +251,68 @@
 .ark-composer__reasoning {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   border-top: 1px solid var(--ark-border-muted);
-  padding-top: 6px;
+  padding-top: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ark-composer__pill,
-  .ark-composer__ring {
+  .ark-composer__delivery-trigger,
+  .ark-composer__ring,
+  .ark-composer__option {
     transition: none;
   }
 }
 
-/* Popover opens above the toolbar, floating card menu. */
+/* Popover opens above the toolbar: an opaque plate on a hairline, because it
+   floats over the transcript and must stay readable. */
 .ark-composer__popover {
   position: absolute;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 6px);
   left: 0;
   z-index: 30;
-  min-width: 250px;
+  min-width: 240px;
   max-width: 330px;
-  border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius-lg);
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius);
   background: var(--ark-bg-raised);
-  box-shadow: var(--ark-shadow-2);
-  padding: 8px;
+  box-shadow: var(--ark-shadow-float);
+  padding: 5px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .ark-composer__field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  color: var(--ark-text-dim);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ark-text-faint);
 }
 
+/* The control itself is a value, not a label: prose type, inset well. */
 .ark-composer__field select,
 .ark-composer__field input {
   color: var(--ark-text);
   border: 1px solid var(--ark-border);
   border-radius: var(--ark-radius-sm);
-  background: var(--ark-bg-raised);
+  background: var(--ark-bg-inset);
   padding: 4px 6px;
+  font-family: var(--ark-font);
+  font-size: var(--ark-fs-ui);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.ark-composer__field input:focus-visible {
+  outline: none;
+  border-color: var(--ark-accent-dim);
+  box-shadow: 0 0 0 3px var(--ark-accent-soft);
 }
 
 .ark-composer__popover-actions {
@@ -200,15 +327,17 @@
 .ark-composer__option {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   text-align: left;
   border: 1px solid transparent;
   border-radius: var(--ark-radius-sm);
   background: none;
   color: var(--ark-text);
   cursor: pointer;
-  padding: 6px 8px;
+  padding: 5px 8px;
   font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  transition: background 120ms ease, border-color 120ms ease;
 }
 
 /* One-line menu entries with a trailing count badge (skills). */
@@ -221,11 +350,13 @@
 .ark-composer__option-badge {
   min-width: 16px;
   padding: 0 4px;
-  border-radius: 999px;
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-skill-soft);
   color: var(--ark-skill);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
-  font-weight: 600;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   line-height: 15px;
   text-align: center;
 }
@@ -239,6 +370,7 @@
   cursor: not-allowed;
 }
 
+/* Selected is state: accent hairline plus the soft wash, nothing else. */
 .ark-composer__option[aria-selected='true'] {
   border-color: var(--ark-accent-dim);
   background: var(--ark-accent-soft);
@@ -246,6 +378,7 @@
 
 .ark-composer__option-desc {
   font-size: var(--ark-fs-meta);
+  font-weight: 400;
   color: var(--ark-text-faint);
 }
 
@@ -258,23 +391,23 @@
 /* ---------- skill mention palette ---------- */
 
 /*
- * The palette replaces the old inline chip cloud: a floating card above the
- * toolbar with a search field, a scrollable row list and a footer, like the
- * slash menus of mainstream agent canvases. Colors come from theme tokens only.
+ * A floating card above the toolbar with a search field, a scrollable row list
+ * and a footer, like the slash menus of mainstream agent canvases. Colors come
+ * from theme tokens only.
  */
 .ark-skill-palette {
   position: absolute;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 6px);
   left: 0;
   z-index: 30;
-  width: min(480px, calc(100vw - 96px));
-  max-height: 420px;
+  width: min(460px, calc(100vw - 96px));
+  max-height: 400px;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius-lg);
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius);
   background: var(--ark-bg-raised);
-  box-shadow: var(--ark-shadow-2);
+  box-shadow: var(--ark-shadow-float);
   overflow: hidden;
 }
 
@@ -282,7 +415,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 8px 12px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--ark-border-muted);
   color: var(--ark-text-faint);
 }
@@ -305,30 +438,27 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px;
+  padding: 4px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .ark-skill-palette__row {
+  position: relative;
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: start;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
   border: 0;
   border-radius: var(--ark-radius-sm);
   background: none;
   color: var(--ark-text);
   cursor: pointer;
-  padding: 8px 10px 8px 12px;
+  padding: 6px 9px 6px 10px;
   text-align: left;
   transition: background 100ms ease;
-}
-
-.ark-skill-palette__row {
-  position: relative;
 }
 
 /* Active row: a skill-tinted rail on the left edge plus a faint wash, so the
@@ -341,10 +471,9 @@
   content: '';
   position: absolute;
   left: 0;
-  top: 6px;
-  bottom: 6px;
+  top: 5px;
+  bottom: 5px;
   width: 2px;
-  border-radius: 2px;
   background: var(--ark-skill);
 }
 
@@ -383,6 +512,7 @@
   min-width: 0;
 }
 
+/* The skill id is an identifier, so it stays mono. */
 .ark-skill-palette__id {
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-ui);
@@ -410,7 +540,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   font-size: var(--ark-fs-meta);
-  line-height: 1.5;
+  line-height: 1.45;
   color: var(--ark-text-faint);
 }
 
@@ -422,10 +552,13 @@
 
 .ark-skill-palette__tag {
   border: 1px solid var(--ark-border-muted);
-  border-radius: 999px;
-  padding: 0 6px;
+  border-radius: var(--ark-radius-sm);
+  padding: 0 5px;
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-micro);
-  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 15px;
   color: var(--ark-text-faint);
   white-space: nowrap;
 }
@@ -443,7 +576,7 @@
 }
 
 .ark-skill-palette__empty {
-  padding: 18px 10px;
+  padding: 14px 10px;
   text-align: center;
   font-size: var(--ark-fs-ui);
   color: var(--ark-text-faint);
@@ -454,7 +587,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 7px 12px;
+  padding: 5px 10px;
   border-top: 1px solid var(--ark-border-muted);
   background: var(--ark-card-ghost);
 }

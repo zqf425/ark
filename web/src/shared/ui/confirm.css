@@ -2,6 +2,8 @@
  * Confirm dialog, shared by every destructive gate (delete project, delete
  * thread, settings pages). Reuses the schedule dialog's language: full-screen
  * fixed overlay, raised panel, hairline borders, centered narrow panel.
+ * ARK // APEX: the heading is the only display-type element; the panel stays a
+ * quiet hairline plate so the destructive verb in the footer is what stands out.
  * Colors come from styles/tokens.css (theme.css for dark) only — a literal
  * hex here would break light/dark parity (design §7.10.2).
  */
@@ -28,19 +30,22 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  width: min(360px, 100%);
-  border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius-xl);
+  gap: 8px;
+  width: min(340px, 100%);
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius-lg);
   background: var(--ark-bg-raised);
   box-shadow: var(--ark-shadow-2);
-  padding: 16px 18px 14px;
+  padding: 14px 16px 12px;
 }
 
 .ark-confirmdialog__title {
   color: var(--ark-text);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-read);
-  line-height: 1.45;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
 }
 
 .ark-confirmdialog__detail {
@@ -53,6 +58,6 @@
 .ark-confirmdialog__actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
   margin-top: 2px;
 }

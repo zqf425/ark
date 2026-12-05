@@ -3,6 +3,11 @@
  * the canvas. The canvas, composer and thread-rail styling moved to their own
  * stylesheet layers; the runtime, plugin bus and wire contracts remain outside
  * this layer.
+ *
+ * ARK // APEX: the session header is a translucent ruled band so the chat
+ * backdrop reads through the top of the canvas, and its title / live line are
+ * set in the condensed display face. `console-overrides.css` is imported after
+ * this file, so the header rules stay scoped under `.ark-stream`.
  */
 
 /* ---------- app chrome (the settings view keeps a slim top bar) ---------- */
@@ -11,11 +16,10 @@
   height: var(--ark-topbar);
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--ark-border-muted);
-  background: var(--ark-card-ghost);
-  backdrop-filter: blur(10px) saturate(1.1);
+  gap: 12px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--ark-border);
+  background: var(--ark-bg-canvas);
   flex: none;
 }
 
@@ -25,9 +29,10 @@
 
 .ark-statusbar__logo {
   color: var(--ark-text);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-read);
-  font-weight: 650;
-  letter-spacing: -0.04em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 .ark-statusbar__mode,
@@ -47,7 +52,10 @@
 
 .ark-statusbar__label {
   color: var(--ark-text-faint);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .ark-statusbar__label.is-warning {
@@ -69,8 +77,8 @@
 }
 
 .ark-statusbar__refresh {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border: 0;
   border-radius: var(--ark-radius-sm);
   background: transparent;
@@ -78,6 +86,7 @@
   cursor: pointer;
   font-size: var(--ark-fs-read);
   line-height: 1;
+  transition: background 120ms ease, color 120ms ease;
 }
 
 .ark-statusbar__refresh:hover {
@@ -93,8 +102,13 @@
   flex: none;
   display: flex;
   align-items: center;
-  min-height: 52px;
-  padding: 8px max(24px, calc((100% - var(--ark-canvas-width)) / 2));
+  min-height: 46px;
+  padding: 6px max(24px, calc((100% - var(--ark-canvas-width)) / 2));
+}
+
+.ark-stream .ark-threadfocus {
+  border-bottom: 1px solid var(--ark-border-muted);
+  background: color-mix(in srgb, var(--ark-bg-canvas) 70%, transparent);
 }
 
 .ark-threadfocus::after,
@@ -110,9 +124,10 @@
   max-width: min(62vw, 720px);
   margin: 0;
   color: var(--ark-text);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-read);
-  font-weight: 620;
-  letter-spacing: -0.015em;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -121,13 +136,17 @@
 .ark-threadfocus p {
   margin: 1px 0 0;
   color: var(--ark-text-faint);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Live state: the accent pill treatment from the titlebar. */
+/* Live state: the accent is the state, nothing else in the header carries it. */
 .ark-threadfocus p.is-live {
   color: var(--ark-accent);
-  font-weight: 550;
+  font-weight: 700;
 }
 
 .ark-threadfocus__review {
@@ -143,5 +162,11 @@
 
   .ark-threadfocus {
     padding-right: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ark-statusbar__refresh {
+    transition: none;
   }
 }

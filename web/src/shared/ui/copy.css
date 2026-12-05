@@ -1,7 +1,9 @@
 /*
  * Shared copy-button styling: one quiet icon button used by message bubbles,
- * the composer draft, queued chips and any future surface. Colors come from
- * styles/tokens.css (theme.css for dark) only.
+ * the composer draft, queued chips and any future surface. ARK // APEX: a
+ * square 24px instrument key that only announces itself on hover / focus, and
+ * turns to the semantic ok colour while the copy is confirmed.
+ * Colors come from styles/tokens.css (theme.css for dark) only.
  */
 
 .ark-copy {
@@ -9,14 +11,14 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border: 0;
   border-radius: var(--ark-radius-sm);
   background: transparent;
   color: var(--ark-text-faint);
   cursor: pointer;
-  opacity: 0.72;
+  opacity: 0.6;
   transition: background 120ms ease, color 120ms ease, opacity 120ms ease;
 }
 

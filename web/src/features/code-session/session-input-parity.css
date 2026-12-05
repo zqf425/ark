@@ -1,25 +1,31 @@
 /**
- * Styles for the session input surfaces: top statistics strip,
- * context structure popover and the "pick an existing project" menu.
+ * Session input surfaces: the top telemetry strip, the context-structure
+ * popover and the "pick an existing project" menu.
  *
+ * ARK // APEX: the strip is a translucent ruled readout so the chat backdrop
+ * keeps showing through, and every count / duration / token figure is set in
+ * the condensed display face with tabular figures. Paths and ids stay mono.
  * All colors come from the shared light/dark token pair; no literal color is
  * allowed in feature CSS. Loaded after the composer stylesheet.
  */
 
-/* ---------- top statistics strip ---------- */
+/* ---------- top telemetry strip ---------- */
 
 .ark-stats-bar {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 14px;
-  min-height: 30px;
-  padding: 5px max(24px, calc((100% - var(--ark-canvas-width)) / 2));
+  gap: 12px;
+  min-height: 26px;
+  padding: 3px max(24px, calc((100% - var(--ark-canvas-width)) / 2));
   overflow-x: auto;
   border-bottom: 1px solid var(--ark-border-muted);
-  background: var(--ark-bg-canvas);
+  background: color-mix(in srgb, var(--ark-bg-canvas) 72%, transparent);
   color: var(--ark-text-faint);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   scrollbar-width: thin;
 }
@@ -28,7 +34,7 @@
 .ark-stats-bar__summary {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   flex: none;
   padding: 0;
   border: 0;
@@ -36,6 +42,11 @@
   font: inherit;
   color: inherit;
   cursor: pointer;
+  transition: color 120ms ease;
+}
+
+.ark-stats-bar__summary:hover {
+  color: var(--ark-text-dim);
 }
 
 .ark-stats-bar__chevron {
@@ -53,9 +64,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Merged stream-health segments (formerly .ark-streamfooter). */
+/* Merged stream-health segments (formerly .ark-streamfooter). The rate is a raw
+   runtime reading, so it keeps the mono face. */
 .ark-stats-bar__item.is-mono {
   font-family: var(--ark-mono);
+  font-weight: 500;
+  letter-spacing: normal;
 }
 
 .ark-stats-bar__item.is-error {
@@ -69,15 +83,15 @@
 /* ---------- workspace project menu ---------- */
 
 .ark-workspace-menu {
-  min-width: 320px;
-  max-width: 360px;
+  min-width: 300px;
+  max-width: 340px;
 }
 
 .ark-workspace-menu__list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-height: 280px;
+  gap: 1px;
+  max-height: 260px;
   overflow-y: auto;
 }
 
@@ -86,7 +100,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 6px 8px;
+  padding: 5px 8px;
   border: 1px solid transparent;
   border-radius: var(--ark-radius-sm);
   background: none;
@@ -94,6 +108,7 @@
   font-size: var(--ark-fs-ui);
   text-align: left;
   cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
 }
 
 .ark-workspace-menu__option:hover:not(:disabled) {
@@ -105,6 +120,7 @@
   cursor: not-allowed;
 }
 
+/* Current project is state: accent hairline plus the soft wash. */
 .ark-workspace-menu__option.is-current {
   border-color: var(--ark-accent-dim);
   background: var(--ark-accent-soft);
@@ -116,13 +132,23 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 550;
+  font-family: var(--ark-display);
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
-.ark-workspace-menu__context,
-.ark-workspace-menu__check {
+/* The parent directory is a path, so it reads mono; the check is the accent
+   confirmation of the current row. */
+.ark-workspace-menu__context {
   flex: none;
   color: var(--ark-text-faint);
+  font-family: var(--ark-mono);
+  font-size: var(--ark-fs-micro);
+}
+
+.ark-workspace-menu__check {
+  flex: none;
+  color: var(--ark-accent);
   font-size: var(--ark-fs-meta);
 }
 
@@ -139,25 +165,29 @@
   justify-content: space-between;
   gap: 8px;
   color: var(--ark-text-dim);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-ui);
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .ark-context-popover__head strong {
   color: var(--ark-text);
   font-size: var(--ark-fs-body);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .ark-context-popover__head span {
   font-variant-numeric: tabular-nums;
 }
 
+/* A square-cornered meter: it is an instrument scale, not a pill. */
 .ark-context-popover__bar {
   display: flex;
   position: relative;
-  height: 8px;
+  height: 6px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-inset);
 }
 
@@ -192,7 +222,10 @@
 .ark-context-popover__status {
   margin: 0;
   color: var(--ark-ok);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .ark-context-popover__status.is-warn {
@@ -202,12 +235,12 @@
 .ark-context-popover__rows {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
 }
 
 .ark-context-popover__row {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
   align-items: center;
   gap: 7px;
   padding: 2px 0;
@@ -216,6 +249,7 @@
 }
 
 .ark-context-popover__row.is-free {
+  margin-top: 2px;
   border-top: 1px solid var(--ark-border-muted);
   color: var(--ark-text-faint);
 }
@@ -224,7 +258,7 @@
   width: 9px;
   height: 9px;
   border: 1px solid var(--ark-border-strong);
-  border-radius: 2px;
+  border-radius: var(--ark-radius-sm);
 }
 
 .ark-context-popover__label {
@@ -232,11 +266,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-family: var(--ark-display);
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .ark-context-popover__value {
   color: var(--ark-text-faint);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -253,5 +292,13 @@
     gap: 10px;
     padding-left: 14px;
     padding-right: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ark-stats-bar__summary,
+  .ark-stats-bar__chevron,
+  .ark-workspace-menu__option {
+    transition: none;
   }
 }

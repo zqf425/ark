@@ -3,6 +3,11 @@
  * works inside the settings forms and the composer toolbar without importing
  * either feature's stylesheet. Kept in its own file so the composer's own
  * in-progress CSS is never touched.
+ *
+ * ARK // APEX: the trigger is an inset well on a 1px hairline, the menu is a
+ * hairline plate with square rows, and the accent marks only the selected
+ * provider/model pair. Provider and model ids stay mono; the captions are
+ * display-face labels.
  */
 
 .ark-mpm {
@@ -23,12 +28,13 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 7px 11px;
+  padding: 5px 9px;
   border: 1px solid var(--ark-border);
-  border-radius: var(--ark-radius-lg);
-  background: var(--ark-card-strong);
+  border-radius: var(--ark-radius-sm);
+  background: var(--ark-bg-inset);
   color: var(--ark-text);
-  font-size: var(--ark-fs-body);
+  font-family: var(--ark-mono);
+  font-size: var(--ark-fs-ui);
   text-align: left;
   cursor: pointer;
   box-shadow: var(--ark-shadow-ctl);
@@ -36,7 +42,7 @@
 }
 
 .ark-mpm__trigger:hover:not(:disabled) {
-  border-color: var(--ark-accent-dim);
+  border-color: var(--ark-border-strong);
 }
 
 .ark-mpm__trigger:focus-visible {
@@ -66,12 +72,16 @@
 
 .ark-mpm__default-badge {
   flex: none;
-  padding: 1px 6px;
+  padding: 0 5px;
   border: 1px solid var(--ark-chip-border);
   border-radius: var(--ark-radius-sm);
   background: var(--ark-chip-bg);
   color: var(--ark-text-dim);
-  font-size: var(--ark-fs-meta);
+  font-family: var(--ark-display);
+  font-size: var(--ark-fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 16px;
 }
 
 /* Floating card: left = providers, right = models of the active provider. */
@@ -82,20 +92,20 @@
   z-index: 40;
   display: flex;
   flex-direction: column;
-  min-width: 380px;
-  max-width: min(520px, 90vw);
-  max-height: 340px;
-  border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius-lg);
+  min-width: 360px;
+  max-width: min(500px, 90vw);
+  max-height: 320px;
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius);
   background: var(--ark-bg-raised);
-  box-shadow: var(--ark-shadow-2);
+  box-shadow: var(--ark-shadow-float);
   overflow: hidden;
 }
 
 /* The composer toolbar opens its menu above the pill, right-aligned. */
 .ark-mpm__menu--above-end {
   top: auto;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 6px);
   left: auto;
   right: 0;
 }
@@ -111,7 +121,7 @@
   flex: 1 1 50%;
   min-width: 0;
   overflow-y: auto;
-  padding: 6px;
+  padding: 4px;
 }
 
 .ark-mpm__left {
@@ -123,8 +133,8 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 32px;
-  padding: 6px 9px;
+  min-height: 28px;
+  padding: 4px 8px;
   border: 1px solid transparent;
   border-radius: var(--ark-radius-sm);
   background: none;
@@ -132,6 +142,7 @@
   font-size: var(--ark-fs-ui);
   text-align: left;
   cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .ark-mpm__item:hover:not(:disabled),
@@ -140,6 +151,7 @@
   color: var(--ark-text);
 }
 
+/* The selected pair is the one accent state inside the menu. */
 .ark-mpm__item--selected {
   border-color: var(--ark-accent-dim);
   background: var(--ark-accent-soft);
@@ -154,6 +166,7 @@
   white-space: nowrap;
 }
 
+/* Model rows are identifiers. */
 .ark-mpm__model .ark-mpm__item-label {
   font-family: var(--ark-mono);
 }
@@ -162,6 +175,10 @@
 .ark-mpm__check {
   flex: none;
   color: var(--ark-text-faint);
+}
+
+.ark-mpm__item--selected .ark-mpm__check {
+  color: var(--ark-accent);
 }
 
 .ark-mpm__item--clear {
@@ -177,7 +194,7 @@
 
 .ark-mpm__header,
 .ark-mpm__footer {
-  padding: 8px 10px;
+  padding: 6px 8px;
   border-top: 1px solid var(--ark-border-muted);
 }
 
@@ -198,7 +215,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ark-mpm__trigger {
+  .ark-mpm__trigger,
+  .ark-mpm__item {
     transition: none;
   }
 }
@@ -206,14 +224,14 @@
 /* Search sits above the two columns and never closes them while typing. */
 .ark-mpm__search {
   display: block;
-  padding: 8px 10px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--ark-border-muted);
 }
 
 .ark-mpm__search input {
   width: 100%;
   min-width: 0;
-  padding: 5px 8px;
+  padding: 4px 7px;
   border: 1px solid var(--ark-border);
   border-radius: var(--ark-radius-sm);
   background: var(--ark-bg-inset);
@@ -222,8 +240,9 @@
 }
 
 .ark-mpm__search input:focus-visible {
-  outline: 2px solid var(--ark-accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--ark-accent-dim);
+  box-shadow: 0 0 0 3px var(--ark-accent-soft);
 }
 
 /* ---------- flyout variant (session composer) ----------
@@ -233,9 +252,9 @@
  * escape the menu card's rounded bounds.
  */
 .ark-mpm__menu--flyout {
-  width: 232px;
+  width: 224px;
   min-width: 0;
-  max-width: 232px;
+  max-width: 224px;
   max-height: none;
   overflow: visible;
 }
@@ -249,7 +268,7 @@
 .ark-mpm__menu--flyout .ark-mpm__left {
   flex: 1 1 100%;
   border-right: 0;
-  max-height: 340px;
+  max-height: 320px;
 }
 
 /* Floating model submenu: an independent card to the LEFT of the provider list
@@ -263,26 +282,27 @@
   right: calc(100% + 6px);
   left: auto;
   flex: none;
-  width: 260px;
-  max-height: 340px;
+  width: 252px;
+  max-height: 320px;
   overflow-y: auto;
-  padding: 6px;
-  border: 1px solid var(--ark-border-muted);
-  border-radius: var(--ark-radius-lg);
+  padding: 4px;
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius);
   background: var(--ark-bg-raised);
-  box-shadow: var(--ark-shadow-2);
+  box-shadow: var(--ark-shadow-float);
 }
 
 .ark-mpm__flyout-title {
   position: sticky;
   top: 0;
   z-index: 1;
-  margin: -6px -6px 4px;
-  padding: 8px 9px 6px;
+  margin: -4px -4px 3px;
+  padding: 6px 8px 5px;
   border-bottom: 1px solid var(--ark-border-muted);
   background: var(--ark-bg-raised);
+  font-family: var(--ark-display);
   font-size: var(--ark-fs-meta);
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--ark-text-faint);
 }
