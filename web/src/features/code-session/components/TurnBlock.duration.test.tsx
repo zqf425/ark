@@ -38,6 +38,9 @@ function group(items: ThreadItem[]): { turnId: string; state: 'completed'; items
 function seedRounds(): void {
   useCodeSessionStore.setState({
     rounds: [{ turnId: TURN, durationMs: 101_000, activeMs: 101_000 }],
+    // The store keeps the constant-time lookup next to the ordered rows; a
+    // fixture that seeds only `rounds` would not be a state the reducer writes.
+    roundIndex: { [TURN]: 0 },
     turnLastEventAt: {}
   })
 }
@@ -46,7 +49,7 @@ describe('TurnBlock renders the turn duration in the process header', () => {
   beforeEach(seedRounds)
 
   afterEach(() => {
-    useCodeSessionStore.setState({ rounds: [], turnLastEventAt: {} })
+    useCodeSessionStore.setState({ rounds: [], roundIndex: {}, turnLastEventAt: {} })
     document.body.innerHTML = ''
   })
 
