@@ -13,11 +13,11 @@ use serde::Deserialize;
 
 use ark_contract::{
     FolderPickResponse, McpServerEntry, McpServerListResponse, McpServerTestResponse,
-    PluginEnableRequest, PluginHostReport, PluginProvisionView, ProviderContextWindow,
-    ProviderEntry, ProviderListResponse, ProviderModelCatalogRequest, ProviderModelCatalogResponse,
-    ProviderTestRequest, ProviderTestResponse, SkillDiagnostics, SwitchWorkspaceRequest,
-    ThreadSkillsResponse, WorkspaceDiff, WorkspaceFilePreview, WorkspaceStatus,
-    WorkspaceValidateResponse, WorkspaceView,
+    PluginEnableRequest, PluginHostReport, PluginInstallRequest, PluginProvisionView,
+    ProviderContextWindow, ProviderEntry, ProviderListResponse, ProviderModelCatalogRequest,
+    ProviderModelCatalogResponse, ProviderTestRequest, ProviderTestResponse, SkillDiagnostics,
+    SwitchWorkspaceRequest, ThreadSkillsResponse, WorkspaceDiff, WorkspaceFilePreview,
+    WorkspaceStatus, WorkspaceValidateResponse, WorkspaceView,
 };
 use chrono::Utc;
 
@@ -558,6 +558,78 @@ pub async fn plugins_report(
         .as_ref()
         .ok_or_else(|| missing("plugin"))?;
     Ok(Json(service.report()))
+}
+
+/// `POST /v1/runtime/plugins/install` — copy a plugin directory into the
+/// plugin root and load it now (requirements/plugin-installation.md).
+pub async fn plugin_install(
+    State(state): State<AppState>,
+    Json(request): Json<PluginInstallRequest>,
+) -> Result<Json<PluginHostReport>, ApiError> {
+    let service = state
+        .base
+        .plugins
+        .as_ref()
+        .ok_or_else(|| missing("plugin"))?;
+    Ok(Json(
+        service.install(std::path::Path::new(&request.source_path))?,
+    ))
+}
+
+/// `DELETE /v1/runtime/plugins/{id}` — unregister and delete the directory.
+pub async fn plugin_uninstall(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<PluginHostReport>, ApiError> {
+    let service = state
+        .base
+        .plugins
+        .as_ref()
+        .ok_or_else(|| missing("plugin"))?;
+    Ok(Json(service.uninstall(&id)?))
+}
+
+/// `POST /v1/runtime/plugins/{id}/reload` — re-read the directory.
+pub async fn plugin_reload(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<PluginHostReport>, ApiError> {
+    let service = state
+        .base
+        .plugins
+        .as_ref()
+        .ok_or_else(|| missing("plugin"))?;
+    Ok(Json(service.reload(&id)?))
+}
+
+/// `POST /v1/runtime/plugins/{id}/activate` — clear the disabled marker.
+///
+/// Named `activate` rather than `enable` because `/enable` is taken by the
+/// provision flow, which installs an *external MCP server* for a plugin. This
+/// one only flips the plugin itself on or off.
+pub async fn plugin_activate(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<PluginHostReport>, ApiError> {
+    let service = state
+        .base
+        .plugins
+        .as_ref()
+        .ok_or_else(|| missing("plugin"))?;
+    Ok(Json(service.activate(&id)?))
+}
+
+/// `POST /v1/runtime/plugins/{id}/deactivate` — write the disabled marker.
+pub async fn plugin_deactivate(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<PluginHostReport>, ApiError> {
+    let service = state
+        .base
+        .plugins
+        .as_ref()
+        .ok_or_else(|| missing("plugin"))?;
+    Ok(Json(service.deactivate(&id)?))
 }
 
 /// `GET /v1/runtime/plugins/{id}/provision` — enable-flow state of one plugin.
