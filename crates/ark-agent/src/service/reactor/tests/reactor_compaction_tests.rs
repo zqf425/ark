@@ -46,10 +46,16 @@ fn compaction_budget_includes_tools_dynamic_context_and_staged_steering() {
         context_limit_tokens: 3_000,
         ..crate::domain::TurnLimits::tiny()
     });
-    reactor.tools_schema = vec![serde_json::json!({
+    let schema = vec![serde_json::json!({
         "name": "read",
         "description": "schema ".repeat(200),
     })];
+    // The catalogue and its cached token costs must move together.
+    reactor.tools_schema_cost = schema
+        .iter()
+        .map(TokenEstimator::tool_schema_cost)
+        .collect();
+    reactor.tools_schema = schema;
     let queue = Arc::new(SteerQueue::new());
     queue.push("steering ".repeat(160));
     reactor = reactor.with_steering(queue);

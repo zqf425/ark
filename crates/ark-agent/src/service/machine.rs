@@ -174,17 +174,20 @@ impl TurnMachine {
         if self.state.is_terminal() {
             return Err(MachineError::AlreadyTerminal { state: self.state });
         }
-        if target == TurnState::AwaitingModel {
-            if self.model_in_flight {
-                return Err(MachineError::ConcurrentModelRound);
-            }
-            self.progress.rounds = self.progress.rounds.saturating_add(1);
+        if target == TurnState::AwaitingModel && self.model_in_flight {
+            return Err(MachineError::ConcurrentModelRound);
         }
         if !self.state.can_enter(target) {
             return Err(MachineError::IllegalTransition {
                 from: self.state,
                 to: target,
             });
+        }
+        // Counted only once the transition is accepted: a refused move never
+        // ran a model round, so charging it would burn `max_rounds` on a turn
+        // that is about to fail for an unrelated reason.
+        if target == TurnState::AwaitingModel {
+            self.progress.rounds = self.progress.rounds.saturating_add(1);
         }
         self.model_in_flight = target == TurnState::AwaitingModel;
         self.state = target;

@@ -82,11 +82,9 @@ impl ContextCheckpoint {
                 out.absorb_checkpoint_text(text);
                 continue;
             }
-            let mut extracted = Self::from_texts([text]);
-            if message.role == ModelRole::Tool {
-                extracted.identifiers.clear();
-                extracted.seen_identifiers.clear();
-            }
+            // A tool row's identifiers are dropped on purpose (see below), so
+            // the per-line pass must not pay for extracting them.
+            let extracted = Self::from_texts_inner([text], message.role != ModelRole::Tool);
             let failure_keys: Vec<String> = extracted
                 .failures
                 .iter()
@@ -155,7 +153,11 @@ impl ContextCheckpoint {
             // identifier section and can re-copy bulky data the evidence pass
             // deliberately omitted.
             if message.role != ModelRole::Tool {
-                for identifier in identifiers_in(text) {
+                // The per-line pass above already collected every identifier
+                // word; whole-text quoting is the only view that can still add
+                // a value, because a quote left open on one line pairs with a
+                // later one here. A second word scan would only repeat work.
+                for identifier in quoted_values(text) {
                     push_unique(&mut out.identifiers, &mut out.seen_identifiers, identifier);
                 }
             }
@@ -209,6 +211,15 @@ impl ContextCheckpoint {
     /// a genuine diagnostic, so a stack trace keeps its frames but `Boolean(`
     /// fragments dropped by a formatter never enter the note.
     pub fn from_texts<'a>(texts: impl IntoIterator<Item = &'a str>) -> Self {
+        Self::from_texts_inner(texts, true)
+    }
+
+    /// [`Self::from_texts`] with the per-line identifier pass optional, for a
+    /// caller that scans identifiers itself and must not pay for them twice.
+    fn from_texts_inner<'a>(
+        texts: impl IntoIterator<Item = &'a str>,
+        scan_identifiers: bool,
+    ) -> Self {
         let mut out = Self::default();
         for text in texts {
             let mut failure_armed = false;
@@ -224,8 +235,10 @@ impl ContextCheckpoint {
                     // Disarm so unrelated later lines are not captured either.
                     failure_armed = false;
                 }
-                for identifier in identifiers_in(line) {
-                    push_unique(&mut out.identifiers, &mut out.seen_identifiers, identifier);
+                if scan_identifiers {
+                    for identifier in identifiers_in(line) {
+                        push_unique(&mut out.identifiers, &mut out.seen_identifiers, identifier);
+                    }
                 }
             }
         }
@@ -836,7 +849,7 @@ fn is_structured_line(line: &str) -> bool {
 /// refused` survives (review finding S1; capitalised keys covered, M6).
 pub(crate) fn is_failure_line(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
-    if is_code_shaped(line) {
+    if is_code_shaped(line, &lower) {
         return false;
     }
     let keyword_prefixes = ["error", "failed", "failure"];
@@ -856,7 +869,7 @@ pub(crate) fn is_failure_line(line: &str) -> bool {
 /// example a path with parentheses) must stay. The arrow arm demands a bare
 /// match-arm / body shape — rustc diagnostics quote signatures in backticks
 /// and must survive (M5).
-fn is_code_shaped(line: &str) -> bool {
+fn is_code_shaped(line: &str, lower: &str) -> bool {
     let trimmed = line.trim_end();
     if trimmed.ends_with(';') || trimmed.ends_with("),") {
         return true;
@@ -873,15 +886,15 @@ fn is_code_shaped(line: &str) -> bool {
     // Serialized-JS key/value lines always terminate in `,` or `;`; a real
     // diagnostic sentence does not. Requiring the terminator is what keeps
     // `failed: connect 127.0.0.1 refused` alive while `failed: null,` dies
-    // (review S1). Matching runs on the lowercased line so capitalized keys
-    // (`Failure: null,`) are caught too (M6); single-quoted values (`failed:
-    // 'x',`) are caught by the value whitelist below (recheck N1).
+    // (review S1). Matching runs on the caller's lowercased line so capitalized
+    // keys (`Failure: null,`) are caught too (M6); single-quoted values
+    // (`failed: 'x',`) are caught by the value whitelist below (recheck N1).
     if !(trimmed.ends_with(',') || trimmed.ends_with(';')) {
         return false;
     }
-    let lower = trimmed.to_ascii_lowercase();
-    keyword_colon_with_code_value(&lower, "failed:")
-        || keyword_colon_with_code_value(&lower, "failure:")
+    let lower = lower.trim_end();
+    keyword_colon_with_code_value(lower, "failed:")
+        || keyword_colon_with_code_value(lower, "failure:")
 }
 
 /// `keyword: <code value><,|;>` shape: the text after the colon starts like an
@@ -899,21 +912,7 @@ fn keyword_colon_with_code_value(line: &str, keyword: &str) -> bool {
 }
 
 fn identifiers_in(text: &str) -> Vec<String> {
-    let mut identifiers = Vec::new();
-    let mut quoted = None;
-    for (index, character) in text.char_indices() {
-        match (quoted, character) {
-            (None, '"' | '\'') => quoted = Some((character, index + character.len_utf8())),
-            (Some((quote, start)), character) if character == quote => {
-                let value = text[start..index].trim();
-                if is_short_quoted_value(value) {
-                    identifiers.push(value.to_owned());
-                }
-                quoted = None;
-            }
-            _ => {}
-        }
-    }
+    let mut identifiers = quoted_values(text);
     identifiers.extend(
         text.split_whitespace()
             .map(|word| word.trim_matches(|character: char| !is_identifier_character(character)))
@@ -926,6 +925,31 @@ fn identifiers_in(text: &str) -> Vec<String> {
         push_unique(&mut unique, &mut seen, value);
     }
     unique
+}
+
+/// Quoted values short enough to count as identifiers.
+///
+/// Quote pairing is stateful, so this view differs from a per-line one: a quote
+/// left open on one line closes on a later one here. Values spanning a line
+/// break carry a control character and are rejected, but the shifted pairing
+/// can still expose pairs a per-line scan never sees.
+fn quoted_values(text: &str) -> Vec<String> {
+    let mut values = Vec::new();
+    let mut quoted = None;
+    for (index, character) in text.char_indices() {
+        match (quoted, character) {
+            (None, '"' | '\'') => quoted = Some((character, index + character.len_utf8())),
+            (Some((quote, start)), character) if character == quote => {
+                let value = text[start..index].trim();
+                if is_short_quoted_value(value) {
+                    values.push(value.to_owned());
+                }
+                quoted = None;
+            }
+            _ => {}
+        }
+    }
+    values
 }
 
 pub(crate) fn is_generated_checkpoint(message: &ModelMessage) -> bool {

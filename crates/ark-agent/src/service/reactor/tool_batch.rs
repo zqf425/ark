@@ -36,7 +36,7 @@ impl Reactor {
         // step checks the compaction threshold on `ToolsSettled`, and the
         // previous round's estimate predates the very output that just grew the
         // prefix. Without this the check lags one round behind reality.
-        let estimate = self.estimator().estimate_request(&self.request());
+        let estimate = self.estimate_request(&self.request());
         self.machine.set_prompt_estimate(estimate);
         Ok(self.input_of(InputKind::ToolsSettled { executions }))
     }

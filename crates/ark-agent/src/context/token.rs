@@ -63,18 +63,7 @@ impl TokenEstimator {
 
     /// Estimate tokens for one string.
     pub fn estimate_text(&self, text: &str) -> u64 {
-        let mut ascii = 0u64;
-        let mut wide = 0u64;
-        for ch in text.chars() {
-            if ch.is_ascii() {
-                ascii += 1;
-            } else {
-                wide += 1;
-            }
-        }
-        let ascii_tokens = ascii.div_ceil(ASCII_CHARS_PER_TOKEN);
-        let wide_tokens = wide.div_ceil(WIDE_CHARS_PER_TOKEN);
-        self.scale_tokens(ascii_tokens + wide_tokens)
+        self.scale_tokens(unscaled_text_tokens(text))
     }
 
     fn scale_tokens(&self, tokens: u64) -> u64 {
@@ -114,15 +103,40 @@ impl TokenEstimator {
     /// Estimate the whole request prefix, tool schemas included. Schemas are
     /// serialised compactly because they travel with every request.
     pub fn estimate_request(&self, request: &ModelRequest) -> u64 {
+        let schema_costs: Vec<u64> = request.tools.iter().map(Self::tool_schema_cost).collect();
+        self.estimate_request_with_schema_costs(request, &schema_costs)
+    }
+
+    /// Unscaled token cost of one tool schema.
+    ///
+    /// The catalogue travels with every request, so re-serialising it on each
+    /// round and each compaction is pure repeat work: a caller holding a stable
+    /// schema list computes this once and passes the costs to
+    /// [`Self::estimate_request_with_schema_costs`]. The value is scale-free
+    /// because the calibrated multiplier is applied per schema at estimate
+    /// time, exactly as `estimate_text` does.
+    pub fn tool_schema_cost(schema: &serde_json::Value) -> u64 {
+        unscaled_text_tokens(&schema.to_string())
+    }
+
+    /// [`Self::estimate_request`] with the per-schema costs already computed.
+    ///
+    /// `schema_costs` must hold the costs of `request.tools` in the same order;
+    /// the result is identical to `estimate_request`, so both stay one
+    /// estimator rather than two disagreeing estimates.
+    pub fn estimate_request_with_schema_costs(
+        &self,
+        request: &ModelRequest,
+        schema_costs: &[u64],
+    ) -> u64 {
         let messages: u64 = request
             .messages
             .iter()
             .map(|m| self.estimate_message(m))
             .sum();
-        let tools: u64 = request
-            .tools
+        let tools: u64 = schema_costs
             .iter()
-            .map(|schema| self.estimate_text(&schema.to_string()))
+            .map(|cost| self.scale_tokens(*cost))
             .sum();
         messages + tools + REQUEST_OVERHEAD_TOKENS
     }
@@ -153,6 +167,20 @@ impl TokenEstimator {
     pub fn is_system(message: &ModelMessage) -> bool {
         message.role == ModelRole::System
     }
+}
+
+/// Tokens one string costs before the calibrated multiplier is applied.
+fn unscaled_text_tokens(text: &str) -> u64 {
+    let mut ascii = 0u64;
+    let mut wide = 0u64;
+    for ch in text.chars() {
+        if ch.is_ascii() {
+            ascii += 1;
+        } else {
+            wide += 1;
+        }
+    }
+    ascii.div_ceil(ASCII_CHARS_PER_TOKEN) + wide.div_ceil(WIDE_CHARS_PER_TOKEN)
 }
 
 #[cfg(test)]
@@ -277,6 +305,32 @@ mod tests {
             MESSAGE_OVERHEAD_TOKENS + 1 + REQUEST_OVERHEAD_TOKENS
         );
         assert!(estimator.estimate_request(&with_tool) > estimator.estimate_request(&bare));
+    }
+
+    #[test]
+    fn cached_schema_costs_match_a_fresh_serialisation() {
+        // The cached path exists only to stop re-serialising the catalogue; it
+        // must not become a second estimate that disagrees with the gate.
+        let request = ModelRequest {
+            messages: vec![user("abcd")],
+            tools: vec![
+                serde_json::json!({ "name": "read", "description": "x".repeat(120) }),
+                serde_json::json!({ "name": "bash", "description": "\u{5de5}\u{5177}" }),
+            ],
+            ..Default::default()
+        };
+        let costs: Vec<u64> = request
+            .tools
+            .iter()
+            .map(TokenEstimator::tool_schema_cost)
+            .collect();
+        for scale in [0.25, 1.0, 2.5, 4.0] {
+            let estimator = TokenEstimator::new().with_scale(scale);
+            assert_eq!(
+                estimator.estimate_request_with_schema_costs(&request, &costs),
+                estimator.estimate_request(&request)
+            );
+        }
     }
 
     #[test]
