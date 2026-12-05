@@ -16,6 +16,16 @@ function describe(error: unknown): string {
   return describeError(error, translateNow)
 }
 
+/**
+ * Trailing window for revision-driven workspace reloads. `workbenchRevision`
+ * advances on every `tool_call_started`/`tool_call_finished`, and the Git
+ * projection is a whole-workspace read, so a busy turn used to re-fetch it per
+ * tool call. Coalescing keeps the panel correct (the last bump still reloads)
+ * without paying a full diff read per call. Thread switches, the manual refresh
+ * and a workspace switch reload immediately.
+ */
+const WORKSPACE_REFRESH_DEBOUNCE_MS = 400
+
 export function ChangesPanel(): JSX.Element {
   const { t } = useI18n()
   const threadId = useCodeSessionStore((state) => state.activeThreadId)
@@ -40,6 +50,11 @@ export function ChangesPanel(): JSX.Element {
    */
   const [rowsFor, setRowsFor] = useState<ThreadId | null>(threadId)
   const latestLoad = useRef<{ threadId: ThreadId | null; ticket: number }>({ threadId, ticket: 0 })
+  /** Newest workspace read, so a slower older response cannot repaint over it. */
+  const latestWorkspace = useRef(0)
+  const workspaceController = useRef<AbortController | null>(null)
+  const workspaceTimer = useRef<number | null>(null)
+  const workspaceSeen = useRef<{ threadId: ThreadId | null; revision: number } | null>(null)
 
   // Switching threads drops the previous thread's rows in the same commit, and
   // the thread change in `latestLoad` invalidates every request still in flight
@@ -81,25 +96,63 @@ export function ChangesPanel(): JSX.Element {
     return () => controller.abort()
   }, [threadId, workbenchRevision])
 
-  useEffect(() => {
+  /**
+   * One workspace read (view + Git projection). The previous read is aborted
+   * and its ticket retired, so a slow older response can never paint over a
+   * newer one even if the transport ignores the abort.
+   */
+  const loadWorkspace = (): void => {
+    workspaceController.current?.abort()
     const controller = new AbortController()
+    workspaceController.current = controller
+    const ticket = latestWorkspace.current + 1
+    latestWorkspace.current = ticket
+    const isCurrent = (): boolean => !controller.signal.aborted && latestWorkspace.current === ticket
     void Promise.all([getWorkspaceView(controller.signal), getWorkspaceDiff(controller.signal)]).then(([view, diff]) => {
+      if (!isCurrent()) return
       setWorkspaceView(view)
       setWorkspaceDiff(diff)
       setWorkspaceDraft((current) => current || view.active?.path || '')
       setWorkspaceError(null)
     }).catch((reason) => {
-      if (!controller.signal.aborted) setWorkspaceError(describe(reason))
+      if (!isCurrent()) return
+      setWorkspaceError(describe(reason))
     })
-    return () => controller.abort()
+  }
+
+  useEffect(() => {
+    const seen = workspaceSeen.current
+    workspaceSeen.current = { threadId, revision: workbenchRevision }
+    // A thread switch (or the first paint) must show this thread's workspace at
+    // once; only revision bumps — a burst of tool calls — wait for the window.
+    if (seen !== null && seen.threadId === threadId) {
+      workspaceTimer.current = window.setTimeout(() => {
+        workspaceTimer.current = null
+        loadWorkspace()
+      }, WORKSPACE_REFRESH_DEBOUNCE_MS)
+    } else {
+      loadWorkspace()
+    }
+    return () => {
+      if (workspaceTimer.current !== null) {
+        window.clearTimeout(workspaceTimer.current)
+        workspaceTimer.current = null
+      }
+    }
   }, [threadId, workbenchRevision])
 
+  // Unmount only: a pending read must not land on a dead panel, and a scheduled
+  // reload must not fire after the panel is gone.
+  useEffect(() => () => {
+    workspaceController.current?.abort()
+    if (workspaceTimer.current !== null) {
+      window.clearTimeout(workspaceTimer.current)
+      workspaceTimer.current = null
+    }
+  }, [])
+
   const refreshWorkspace = (): void => {
-    void Promise.all([getWorkspaceView(), getWorkspaceDiff()]).then(([view, diff]) => {
-      setWorkspaceView(view)
-      setWorkspaceDiff(diff)
-      setWorkspaceError(null)
-    }).catch((reason) => setWorkspaceError(describe(reason)))
+    loadWorkspace()
   }
 
   const changeWorkspace = async (): Promise<void> => {
@@ -107,11 +160,10 @@ export function ChangesPanel(): JSX.Element {
     if (!path) return
     setSwitching(true)
     try {
-      const view = await switchWorkspace({ path })
-      const diff = await getWorkspaceDiff()
-      setWorkspaceView(view)
-      setWorkspaceDiff(diff)
-      setWorkspaceError(null)
+      await switchWorkspace({ path })
+      // Re-read through the guarded loader: the switch itself is a mutation,
+      // only the newest read may paint the new root's projection.
+      loadWorkspace()
     } catch (reason) {
       setWorkspaceError(describe(reason))
     } finally {

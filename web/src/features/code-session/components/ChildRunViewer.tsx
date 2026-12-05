@@ -35,6 +35,12 @@ import { FoldedProcessRow, StreamRow } from './TurnBlock'
 /** Shared no-op whitelist: child transcripts render without prose chips. */
 const EMPTY_PATHS: readonly string[] = []
 
+/**
+ * Shared no-op chip handler. A fresh closure per render would defeat `StreamRow`'s
+ * `memo` and re-render every transcript row on each poll.
+ */
+const NOOP_FILE_CHIP = (): void => undefined
+
 /** Poll cadence while the child is still active. */
 export const ACTIVE_POLL_INTERVAL_MS = 1_500
 
@@ -65,6 +71,9 @@ export function ChildRunViewer({
     const ticket = generation.current + 1
     generation.current = ticket
     const alive = (): boolean => !controller.signal.aborted && generation.current === ticket
+    // The pending poll timer, so unmount (or a deps change) does not leave a
+    // callback that fires into a dead viewer.
+    let timer: number | null = null
 
     const poll = async (lastSeq: number, intervalMs: number): Promise<void> => {
       if (controller.signal.aborted) return
@@ -81,11 +90,11 @@ export function ChildRunViewer({
           return folded
         })
         setError(null)
-        if (active) window.setTimeout(() => void poll(next.highest_seq, intervalMs), intervalMs)
+        if (active) timer = window.setTimeout(() => void poll(next.highest_seq, intervalMs), intervalMs)
       } catch (requestError) {
         if (!alive() || controller.signal.aborted) return
         setError(describeError(requestError, translateNow))
-        if (active) window.setTimeout(() => void poll(lastSeq, intervalMs), intervalMs)
+        if (active) timer = window.setTimeout(() => void poll(lastSeq, intervalMs), intervalMs)
       }
     }
 
@@ -110,6 +119,7 @@ export function ChildRunViewer({
     void run()
     return () => {
       controller.abort()
+      if (timer !== null) window.clearTimeout(timer)
     }
   }, [threadId, childId, active])
 
@@ -163,7 +173,7 @@ export function ChildRunViewer({
               key={item.item_id}
               item={item}
               threadId={null}
-              onFileChip={() => undefined}
+              onFileChip={NOOP_FILE_CHIP}
               writtenPaths={EMPTY_PATHS}
             />
           ))}
@@ -179,7 +189,7 @@ export function ChildRunViewer({
               key={item.item_id}
               item={item}
               threadId={null}
-              onFileChip={() => undefined}
+              onFileChip={NOOP_FILE_CHIP}
               writtenPaths={EMPTY_PATHS}
             />
           ))}

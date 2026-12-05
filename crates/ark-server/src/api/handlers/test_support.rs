@@ -153,6 +153,14 @@ impl SessionStore for GatedStore {
         self.inner.replay_attachment_events(thread).await
     }
 
+    async fn replay_events_of_kinds(
+        &self,
+        thread: ThreadId,
+        kinds: &[ark_contract::EventKind],
+    ) -> Result<ark_ports::ProjectionReplay> {
+        self.inner.replay_events_of_kinds(thread, kinds).await
+    }
+
     async fn highest_seq(&self, thread: ThreadId) -> Result<u64> {
         if self.fail_highest_seq.load(Ordering::Acquire) {
             return Err(ark_common::ArkError::internal("injected watermark failure"));

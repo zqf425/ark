@@ -4,13 +4,15 @@
 //! allocation, the durable append and the subscribe watermark all share one
 //! serialization point (design 7.4.3).
 
+use crate::domain::layout::ThreadPaths;
 use crate::domain::thread_file::ThreadFile;
 use crate::service::store::FileSessionStore;
 use crate::store::child_store::rebuild_child_index_blocking;
-use crate::store::index::IndexEntry;
+use crate::store::index::{IndexEntry, ThreadIndex};
 use ark_common::{ArkError, ArkErrorCode, Result, ThreadId};
 use ark_contract::{RuntimeEvent, ThreadItem};
 use ark_ports::{ChildRunRecord, SessionStore, SubscribeTicket, ThreadMeta};
+use std::sync::{Arc, Mutex};
 
 impl FileSessionStore {
     /// Attach the derived event watermark to a metadata row.
@@ -100,14 +102,7 @@ impl FileSessionStore {
     /// process before reconcile) falls back to the log so the refresh still
     /// writes the real watermark instead of regressing the index to 0.
     pub(crate) fn highest_seq_of(&self, thread: ThreadId) -> Result<u64> {
-        if let Ok(index) = self.lock_index() {
-            if let Some(entry) = index.get(&thread) {
-                return Ok(entry.indexed_seq);
-            }
-        }
-        // Propagate the log error: falling back to 0 on a corrupt log would
-        // silently rewrite the index watermark while the bad line stays on disk.
-        Ok(crate::store::event_log::read_log_blocking(&self.resolve_paths(thread))?.max_seq)
+        highest_seq_from(&self.index, &self.resolve_paths(thread), thread)
     }
 
     /// Write a forked copy of `(0, upto_seq]` into a brand-new thread directory.
@@ -201,6 +196,41 @@ impl FileSessionStore {
     }
 }
 
+/// Highest durable `seq` from the index watermark, with the log as fallback.
+///
+/// Shared by the blocking metadata paths so an off-thread read and an inline
+/// refresh can never disagree about which number is authoritative.
+fn highest_seq_from(
+    index: &Mutex<ThreadIndex>,
+    paths: &ThreadPaths,
+    thread: ThreadId,
+) -> Result<u64> {
+    if let Ok(index) = index.lock() {
+        if let Some(entry) = index.get(&thread) {
+            return Ok(entry.indexed_seq);
+        }
+    }
+    // Propagate the log error: falling back to 0 on a corrupt log would
+    // silently rewrite the index watermark while the bad line stays on disk.
+    Ok(crate::store::event_log::read_log_blocking(paths)?.max_seq)
+}
+
+/// Read one thread's metadata row plus its durable watermark.
+///
+/// Blocking by design: `thread.json` and the log fallback are file reads, so
+/// the async facade runs this on the blocking pool instead of an async worker.
+fn read_thread_meta(
+    paths: &ThreadPaths,
+    index: &Mutex<ThreadIndex>,
+    thread: ThreadId,
+) -> Result<ThreadMeta> {
+    let file = crate::domain::thread_file::read(paths)
+        .ok_or_else(|| ArkError::not_found(format!("thread {thread} does not exist")))?;
+    let mut meta = file.to_meta();
+    meta.last_seq = Some(highest_seq_from(index, paths, thread)?);
+    Ok(meta)
+}
+
 fn entry_to_meta(entry: &IndexEntry) -> ThreadMeta {
     ThreadMeta {
         thread_id: entry.thread_id,
@@ -238,7 +268,13 @@ impl SessionStore for FileSessionStore {
     }
 
     async fn get_thread(&self, thread: ThreadId) -> Result<ThreadMeta> {
-        self.meta_with_seq(&self.require_thread_file(thread)?)
+        // `thread.json` and the log fallback are blocking reads: keep them off
+        // the async worker, since every turn-start and detail read calls this.
+        let paths = self.resolve_paths(thread);
+        let index = Arc::clone(&self.index);
+        tokio::task::spawn_blocking(move || read_thread_meta(&paths, &index, thread))
+            .await
+            .map_err(|error| ArkError::internal(format!("thread metadata task failed: {error}")))?
     }
 
     async fn rename_thread(&self, thread: ThreadId, title: &str) -> Result<ThreadMeta> {
@@ -310,6 +346,17 @@ impl SessionStore for FileSessionStore {
         let paths = self.resolve_paths(thread);
         let writer = self.registry.writer_for(thread, &paths)?;
         writer.attachment_events().await
+    }
+
+    async fn replay_events_of_kinds(
+        &self,
+        thread: ThreadId,
+        kinds: &[ark_contract::EventKind],
+    ) -> Result<ark_ports::ProjectionReplay> {
+        let paths = self.resolve_paths(thread);
+        let writer = self.registry.writer_for(thread, &paths)?;
+        let (events, watermark) = writer.events_of_kinds(kinds.to_vec()).await?;
+        Ok(ark_ports::ProjectionReplay { events, watermark })
     }
 
     async fn highest_seq(&self, thread: ThreadId) -> Result<u64> {

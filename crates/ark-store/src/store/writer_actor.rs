@@ -12,7 +12,7 @@
 
 use crate::store::writer_state::{Snapshot, WriterState};
 use ark_common::{ArkError, Result, ThreadId};
-use ark_contract::{RewindResponse, RuntimeEvent, ThreadItem};
+use ark_contract::{EventKind, RewindResponse, RuntimeEvent, ThreadItem};
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
@@ -61,6 +61,10 @@ pub enum WriterCmd {
     },
     AttachmentEvents {
         reply: oneshot::Sender<Result<Vec<RuntimeEvent>>>,
+    },
+    EventsOfKinds {
+        kinds: Vec<EventKind>,
+        reply: oneshot::Sender<Result<(Vec<RuntimeEvent>, u64)>>,
     },
     Events {
         reply: oneshot::Sender<Result<Vec<RuntimeEvent>>>,
@@ -167,6 +171,13 @@ impl WriterHandle {
     pub async fn attachment_events(&self) -> Result<Vec<RuntimeEvent>> {
         let (reply, rx) = oneshot::channel();
         self.send(WriterCmd::AttachmentEvents { reply })?;
+        rx.await.map_err(|_| self.closed())?
+    }
+
+    /// Reads only the records of `kinds`, with the watermark of the same read.
+    pub async fn events_of_kinds(&self, kinds: Vec<EventKind>) -> Result<(Vec<RuntimeEvent>, u64)> {
+        let (reply, rx) = oneshot::channel();
+        self.send(WriterCmd::EventsOfKinds { kinds, reply })?;
         rx.await.map_err(|_| self.closed())?
     }
 
@@ -280,6 +291,14 @@ async fn run(
             }
             WriterCmd::AttachmentEvents { reply } => {
                 let result = read_after_recovery(&mut state, WriterState::attachment_events);
+                let _ = reply.send(result);
+            }
+            WriterCmd::EventsOfKinds { kinds, reply } => {
+                // Watermark and rows come from one command, so a caller can
+                // report the exact `last_seq` its projection was folded from.
+                let result = read_after_recovery(&mut state, |state| {
+                    (state.events_of_kinds(&kinds), state.watermark())
+                });
                 let _ = reply.send(result);
             }
             WriterCmd::Events { reply } => {

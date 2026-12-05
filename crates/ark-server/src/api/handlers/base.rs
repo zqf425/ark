@@ -285,6 +285,10 @@ pub struct WorkspaceQuery {
 /// No `path` means "no workspace selected": the response is the contract's empty
 /// status, which is what the old runtime answered, so the renderer's empty state
 /// keeps working.
+///
+/// `status` shells out to `git` (hard 3 s bound per invocation), so it runs in
+/// `spawn_blocking` like the other workspace routes instead of stalling an async
+/// worker for the whole probe.
 pub async fn workspace_status(
     State(state): State<AppState>,
     Query(query): Query<WorkspaceQuery>,
@@ -293,9 +297,18 @@ pub async fn workspace_status(
         .base
         .workspace
         .as_ref()
+        .cloned()
         .ok_or_else(|| missing("workspace"))?;
     let raw = query.path.unwrap_or_default();
-    Ok(Json(service.status(&raw)))
+    let status = tokio::task::spawn_blocking(move || service.status(&raw))
+        .await
+        .map_err(|error| {
+            ApiError::new(
+                ark_common::ArkErrorCode::InternalError,
+                format!("workspace status task failed: {error}"),
+            )
+        })?;
+    Ok(Json(status))
 }
 
 /// `POST /v1/workspace/validate`.
@@ -408,6 +421,10 @@ pub async fn workspace_switch(
 }
 
 /// `GET /v1/workspace/diff` for the active canonical root only.
+///
+/// The diff shells out to `git`, so the whole read (including the generation it
+/// is stamped with) runs in `spawn_blocking`; the response is the same pair the
+/// blocking call would have produced.
 pub async fn workspace_diff(
     State(state): State<AppState>,
 ) -> Result<Json<WorkspaceDiff>, ApiError> {
@@ -415,9 +432,20 @@ pub async fn workspace_diff(
         .base
         .workspace
         .as_ref()
+        .cloned()
         .ok_or_else(|| missing("workspace"))?;
-    let mut diff = service.diff()?;
-    diff.generation = service.view().generation;
+    let diff = tokio::task::spawn_blocking(move || {
+        let mut diff = service.diff()?;
+        diff.generation = service.view().generation;
+        Ok::<_, ark_common::ArkError>(diff)
+    })
+    .await
+    .map_err(|error| {
+        ApiError::new(
+            ark_common::ArkErrorCode::InternalError,
+            format!("workspace diff task failed: {error}"),
+        )
+    })??;
     Ok(Json(diff))
 }
 

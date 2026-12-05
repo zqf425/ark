@@ -8,14 +8,25 @@ use std::collections::HashMap;
 
 use ark_common::ArkError;
 use ark_contract::{
-    FilePreview, PlanView, RuntimeEvent, TerminalEntriesResponse, TerminalEntry, TodoEntry,
-    TodoStatus, WorkspaceChange, WorkspaceChangesResponse,
+    EventKind, FilePreview, PlanView, RuntimeEvent, TerminalEntriesResponse, TerminalEntry,
+    TodoEntry, TodoStatus, WorkspaceChange, WorkspaceChangesResponse,
 };
 
 /// Maximum todos one plan holds. The same bound guards every write path.
 const MAX_TODOS: usize = 200;
 /// Maximum Unicode scalar values in one title, shared by HTTP and model writes.
 pub const MAX_TODO_TITLE_CHARS: usize = 500;
+
+/// Durable kinds [`plan`] folds, so a plan read never replays a transcript.
+pub const PLAN_EVENT_KINDS: &[EventKind] = &[
+    EventKind::GoalUpdated,
+    EventKind::GoalCleared,
+    EventKind::TodosUpdated,
+    EventKind::TodosCleared,
+];
+/// Durable kinds [`changes`], [`terminal`] and [`file_preview`] fold.
+pub const TOOL_EVENT_KINDS: &[EventKind] =
+    &[EventKind::ToolCallStarted, EventKind::ToolCallFinished];
 
 /// Fold the latest goal and todo snapshots from a thread event stream.
 pub fn plan(events: &[RuntimeEvent]) -> PlanView {

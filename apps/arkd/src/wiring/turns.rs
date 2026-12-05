@@ -274,7 +274,12 @@ impl AgentTurnRunner {
         recovery: Option<u32>,
     ) -> Result<PreparedParentTurn> {
         let history = conversation_history(&self.store.read_items(job.thread_id).await?);
-        let plan = ark_server::plan(&self.store.replay_events(job.thread_id, 0).await?);
+        let plan_events = self
+            .store
+            .replay_events_of_kinds(job.thread_id, ark_server::PLAN_EVENT_KINDS)
+            .await?
+            .events;
+        let plan = ark_server::plan(&plan_events);
         let thread = self.store.get_thread(job.thread_id).await?;
         let (source_text, user_text) = turn_source_texts(&job.source);
         let user_text = without_duplicate_recovery_text(&job.source, &history, user_text);
