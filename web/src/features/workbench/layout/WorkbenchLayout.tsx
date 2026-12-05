@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, type KeyboardEvent, type ReactNode } from 'react'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
 import { Icon } from '../../../shared/ui'
 import { useCodeSessionStore } from '../../code-session/state/store'
@@ -52,6 +52,13 @@ export type WorkbenchLayoutProps = {
 }
 
 /**
+ * Below this width the centre column cannot hold a readable conversation next
+ * to both side columns (its own floor is 480px), so the thread list collapses
+ * on the way in.
+ */
+const NARROW_WORKBENCH = '(max-width: 1180px)'
+
+/**
  * Workbench scene of the approved ARK Console shell: thread list, conversation
  * and the resident inspector side by side. The inspector is a column, not the
  * old floating drawer — it stays mounted while collapsed via `hidden` so panel
@@ -67,6 +74,24 @@ export function WorkbenchLayout({ left, center, right }: WorkbenchLayoutProps): 
   const setRightWidth = useCodeSessionStore((s) => s.setRightWidth)
   const toggleLeft = useCodeSessionStore((s) => s.toggleLeft)
   const toggleRight = useCodeSessionStore((s) => s.toggleRight)
+
+  // Auto-collapse only on the way *into* the narrow range, and never expand
+  // again: a user who re-opens the list in a narrow window keeps that choice,
+  // and an effect that toggles on every render would fight them.
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia(NARROW_WORKBENCH)
+    let wasNarrow = false
+    const apply = (narrow: boolean): void => {
+      const state = useCodeSessionStore.getState()
+      if (narrow && !wasNarrow && !state.leftCollapsed) state.toggleLeft()
+      wasNarrow = narrow
+    }
+    apply(query.matches)
+    const onChange = (event: MediaQueryListEvent): void => apply(event.matches)
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }, [])
 
   return (
     <div

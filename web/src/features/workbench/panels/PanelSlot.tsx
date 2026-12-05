@@ -17,6 +17,24 @@ const PANEL_TABS: { id: PanelId; labelKey: MessageKey }[] = [
   { id: 'terminal', labelKey: 'workbench.panel.terminal' }
 ]
 
+/**
+ * Two labelled groups instead of one flat strip. The fourth tab used to carry a
+ * literal `│` prefix as a grouping hack, which read as a stray glyph in the
+ * label and told the user nothing about why the strip was split.
+ */
+const PANEL_GROUPS: { labelKey: MessageKey; ariaKey: MessageKey; tabs: PanelId[] }[] = [
+  {
+    labelKey: 'workbench.slot.groupSession',
+    ariaKey: 'workbench.slot.groupSessionAria',
+    tabs: ['changes', 'plan', 'subagents']
+  },
+  {
+    labelKey: 'workbench.slot.groupWorkspace',
+    ariaKey: 'workbench.slot.groupWorkspaceAria',
+    tabs: ['file', 'terminal']
+  }
+]
+
 function PanelBody({ panel }: { panel: PanelId }): ReactNode {
   switch (panel) {
     case 'changes':
@@ -63,19 +81,29 @@ export function PanelSlot(): JSX.Element {
           ×
         </button>
       </header>
-      <Tabs
-        items={PANEL_TABS.map((tab, index) => ({
-          id: tab.id,
-          label: index === 3 ? `│ ${t(tab.labelKey)}` : t(tab.labelKey),
-          badge:
-            tab.id === 'subagents' && activeChildRuns > 0 ? (
-              <span className="ark-tabs__badge is-live">{activeChildRuns}</span>
-            ) : undefined
-        }))}
-        active={activePanel}
-        onChange={setActivePanel}
-        label={t('workbench.slot.tabsAria')}
-      />
+      <div className="ark-panelslot__tabs">
+        {PANEL_GROUPS.map((group) => (
+          <div className="ark-panelslot__tabgroup" key={group.labelKey}>
+            <span className="ark-panelslot__tabgroup-label">{t(group.labelKey)}</span>
+            <Tabs
+              items={group.tabs.map((id) => {
+                const tab = PANEL_TABS.find((row) => row.id === id)
+                return {
+                  id,
+                  label: t(tab?.labelKey ?? 'workbench.panel.changes'),
+                  badge:
+                    id === 'subagents' && activeChildRuns > 0 ? (
+                      <span className="ark-tabs__badge is-live">{activeChildRuns}</span>
+                    ) : undefined
+                }
+              })}
+              active={activePanel}
+              onChange={setActivePanel}
+              label={t(group.ariaKey)}
+            />
+          </div>
+        ))}
+      </div>
       <div className="ark-panelslot__body">
         <PanelBody panel={activePanel} />
       </div>

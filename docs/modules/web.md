@@ -237,6 +237,8 @@
   分组规则在 `turn-sections.ts` 纯函数中，可独立单测。回合多于一个时在画布右缘提供逐回合跳转导航条；
   每个按钮取该回合用户输入，先 trim 并把换行折叠为空格，再显示前 15 个字符，超长追加 `...`。
   没有用户文本时回退纯回合号；`title` 与 `aria-label` 共用含该预览的本地化标签。
+  导航条距右缘 16px（原先 6px 紧贴滚动条）；最新回合的短横更长且用强调色，hover/focus 时在左侧浮出
+  同一份标签的预览（`ark-jumprail__preview`，`aria-hidden`，指针事件关闭）。
   过程卡内默认只完整展示最近 3 条活动行（`RECENT_ACTIVITY_ROW_LIMIT`，活动行 =
   `reasoning`/`tool_call`/`tool_result`），更早的步骤折叠为一行"展开较早的 N 步"摘要。折叠
   **运行中即生效**（不只在结束后）：长回合按当前活动扫描，而正在流式的那一行按构造必然是最新活动行，
@@ -332,8 +334,12 @@
   `GET /v1/threads/{id}` 重载）也不同步行内活动键——否则被订阅（即被点开）的运行中会话会持续
   压过其它行，多会话并行时表现为"点开谁谁置顶"。行内活动键的陈旧由下一次列表刷新（服务器权威）
   纠偏。Plan、Changes、File、Terminal 是常驻
-  检查器的四个 Tab（收起用 `hidden` 保挂载，面板草稿与服务端读模型不得因折叠丢失），不再使用带
-  遮罩的浮动抽屉。`review`、`new`、`settings` 是同一 shell 下的全屏场景，由 `view-slice` 的 `view`
+  检查器的 Tab（收起用 `hidden` 保挂载，面板草稿与服务端读模型不得因折叠丢失），不再使用带
+  遮罩的浮动抽屉。Tab 条按两组渲染并各带组标签：「会话」（变更 / 计划 / 子代理）与「工作区」
+  （文件 / 终端），各组是独立 `tablist`（`workbench.slot.groupSessionAria` /
+  `groupWorkspaceAria`）；此前第四个 Tab 用字面 `│` 前缀做分组，在标签里读作杂字符，已删除。
+  中栏最小宽度 480px（原先 320px 会把会话挤成不可读的一列）；窗口宽度 ≤1180px 时左列在**进入**该区间
+  时自动收起一次，之后不再自动展开——用户在窄窗口里重新展开的选择不会被效果再压回去。`review`、`new`、`settings` 是同一 shell 下的全屏场景，由 `view-slice` 的 `view`
   选择；`commandOpen` 控制 ⌘K 命令面板。设置场景的返回不依赖记忆 ⌘K：顶栏右侧齿轮按钮按场景
   变义——工作台下是「设置」入口，settings 场景下变为「返回工作台」（`console.top.backToWorkbench`，
   undo 图标）；设置页自身 hero 行右缘还有常驻「返回工作台」按钮（`settings.backToWorkbench`，
