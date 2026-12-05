@@ -37,7 +37,7 @@
   border-radius: 999px;
   background: var(--ark-card-strong);
   color: var(--ark-text-dim);
-  font-size: calc(12.5px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
@@ -74,7 +74,7 @@
 .ark-composer__pill-effort {
   flex: none;
   color: var(--ark-text-faint);
-  font-size: calc(12px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
 }
 
 /* Amber autonomy pill: the warn wash reads as an amber chip in
@@ -125,7 +125,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: calc(9px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   font-weight: 600;
   color: var(--ark-text-dim);
   font-variant-numeric: tabular-nums;
@@ -175,7 +175,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-text-dim);
 }
 
@@ -208,7 +208,7 @@
   color: var(--ark-text);
   cursor: pointer;
   padding: 6px 8px;
-  font-size: calc(12.5px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
 }
 
 /* One-line menu entries with a trailing count badge (skills). */
@@ -224,7 +224,7 @@
   border-radius: 999px;
   background: var(--ark-skill-soft);
   color: var(--ark-skill);
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   font-weight: 600;
   line-height: 15px;
   text-align: center;
@@ -245,13 +245,13 @@
 }
 
 .ark-composer__option-desc {
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-text-faint);
 }
 
 .ark-composer__hint {
   margin: 0;
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-warn);
 }
 
@@ -294,7 +294,7 @@
   outline: none;
   background: none;
   color: var(--ark-text);
-  font-size: calc(13px * var(--ark-scale));
+  font-size: var(--ark-fs-body);
 }
 
 .ark-skill-palette__filter::placeholder {
@@ -385,7 +385,7 @@
 
 .ark-skill-palette__id {
   font-family: var(--ark-mono);
-  font-size: calc(12.5px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
   font-weight: 500;
   color: var(--ark-text);
   white-space: nowrap;
@@ -400,7 +400,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(11.5px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
   color: var(--ark-text-faint);
 }
 
@@ -409,7 +409,7 @@
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   line-height: 1.5;
   color: var(--ark-text-faint);
 }
@@ -424,14 +424,14 @@
   border: 1px solid var(--ark-border-muted);
   border-radius: 999px;
   padding: 0 6px;
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   line-height: 16px;
   color: var(--ark-text-faint);
   white-space: nowrap;
 }
 
 .ark-skill-palette__insert {
-  font-size: calc(10.5px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-text-faint);
   opacity: 0;
   transition: opacity 100ms ease;
@@ -445,7 +445,7 @@
 .ark-skill-palette__empty {
   padding: 18px 10px;
   text-align: center;
-  font-size: calc(12px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
   color: var(--ark-text-faint);
 }
 
@@ -464,12 +464,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(10.5px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-text-faint);
 }
 
 .ark-skill-palette__warn {
-  font-size: calc(10.5px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-warn);
 }
 

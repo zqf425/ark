@@ -22,7 +22,7 @@
 
 .ark-trace__metric span {
   display: block;
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-text-faint);
 }
 
@@ -50,7 +50,7 @@
 
 .ark-trace__block h4 {
   margin: 0;
-  font-size: calc(12px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
   font-weight: 620;
   color: var(--ark-text-dim);
 }
@@ -73,7 +73,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--ark-mono);
-  font-size: calc(11.5px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
   color: var(--ark-text-dim);
 }
 
@@ -84,7 +84,7 @@
 }
 
 .ark-trace__hbar-value {
-  font-size: calc(11.5px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
   font-variant-numeric: tabular-nums;
   text-align: right;
   color: var(--ark-text);
@@ -148,7 +148,7 @@
   align-self: start;
   font-variant-numeric: tabular-nums;
   color: var(--ark-text-dim);
-  font-size: calc(11.5px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
 }
 
 .ark-trace__turnrow-gauge {
@@ -169,7 +169,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--ark-text-dim);
   white-space: nowrap;
-  font-size: calc(11.5px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
 }
 
 .ark-trace__turnrow-meta {
@@ -178,7 +178,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ark-text-faint);
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
 }
 
 /* Table rows that drill into a turn: the row itself stays quiet, the action
@@ -276,7 +276,7 @@
 .ark-trace__table table {
   width: 100%;
   border-collapse: collapse;
-  font-size: calc(12px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
 }
 
 .ark-trace__table th,
@@ -288,7 +288,7 @@
 }
 
 .ark-trace__table th {
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   font-weight: 500;
   color: var(--ark-text-faint);
   background: var(--ark-bg-raised);
@@ -376,7 +376,7 @@
 
 .ark-gantt__summary {
   margin-bottom: 6px;
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-text-dim);
 }
 
@@ -386,7 +386,7 @@
   column-gap: 8px;
   align-items: end;
   margin-bottom: 2px;
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   color: var(--ark-text-faint);
 }
 
@@ -443,7 +443,7 @@
 .ark-gantt__chevron {
   flex: none;
   color: var(--ark-text-faint);
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   line-height: 1;
 }
 
@@ -459,7 +459,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-text);
 }
 
@@ -497,7 +497,7 @@
   justify-self: end;
   font-variant-numeric: tabular-nums;
   color: var(--ark-text-faint);
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   white-space: nowrap;
 }
 
@@ -512,7 +512,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-text-dim);
 }
 
@@ -523,7 +523,7 @@
 .ark-gantt__detail-text {
   flex-basis: 100%;
   overflow-wrap: anywhere;
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   color: var(--ark-text);
 }
 
@@ -541,7 +541,7 @@
 }
 
 .ark-gantt__detail-title {
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   color: var(--ark-text-faint);
 }
 
@@ -573,7 +573,7 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   color: var(--ark-text-dim);
 }
 
@@ -586,7 +586,7 @@
 }
 
 .ark-gantt__detail-empty {
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   color: var(--ark-text-faint);
 }
 
@@ -595,7 +595,7 @@
    the legend keeps exact numbers. */
 .ark-gantt__token-total {
   flex-basis: 100%;
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-text-dim);
 }
 
@@ -608,17 +608,17 @@
   background: var(--ark-bg-hover);
 }
 
-.ark-gantt__token-segment.is-noncached { background: #3b82f6; }
-.ark-gantt__token-segment.is-miss { background: #06b6d4; }
-.ark-gantt__token-segment.is-hit { background: #10b981; }
-.ark-gantt__token-segment.is-output { background: #f59e0b; }
+.ark-gantt__token-segment.is-noncached { background: var(--ark-chart-noncached); }
+.ark-gantt__token-segment.is-miss { background: var(--ark-chart-miss); }
+.ark-gantt__token-segment.is-hit { background: var(--ark-chart-hit); }
+.ark-gantt__token-segment.is-output { background: var(--ark-chart-output); }
 
 .ark-gantt__token-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 14px;
   flex-basis: 100%;
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   color: var(--ark-text-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -635,10 +635,10 @@
   border-radius: 2px;
 }
 
-.ark-gantt__token-legend-item i.is-noncached { background: #3b82f6; }
-.ark-gantt__token-legend-item i.is-miss { background: #06b6d4; }
-.ark-gantt__token-legend-item i.is-hit { background: #10b981; }
-.ark-gantt__token-legend-item i.is-output { background: #f59e0b; }
+.ark-gantt__token-legend-item i.is-noncached { background: var(--ark-chart-noncached); }
+.ark-gantt__token-legend-item i.is-miss { background: var(--ark-chart-miss); }
+.ark-gantt__token-legend-item i.is-hit { background: var(--ark-chart-hit); }
+.ark-gantt__token-legend-item i.is-output { background: var(--ark-chart-output); }
 
 .ark-gantt__token-legend-item em {
   font-style: normal;
@@ -664,7 +664,7 @@
 
 .ark-trace__token-overview h3 {
   margin: 0;
-  font-size: calc(12px * var(--ark-scale));
+  font-size: var(--ark-fs-ui);
   font-weight: 620;
   color: var(--ark-text-dim);
 }
@@ -673,7 +673,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px 16px;
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-text-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -687,16 +687,16 @@
   background: var(--ark-bg-inset);
 }
 
-.ark-trace__token-segment.is-noncached { background: #3b82f6; }
-.ark-trace__token-segment.is-miss { background: #06b6d4; }
-.ark-trace__token-segment.is-hit { background: #10b981; }
-.ark-trace__token-segment.is-output { background: #f59e0b; }
+.ark-trace__token-segment.is-noncached { background: var(--ark-chart-noncached); }
+.ark-trace__token-segment.is-miss { background: var(--ark-chart-miss); }
+.ark-trace__token-segment.is-hit { background: var(--ark-chart-hit); }
+.ark-trace__token-segment.is-output { background: var(--ark-chart-output); }
 
 .ark-trace__token-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 16px;
-  font-size: calc(11px * var(--ark-scale));
+  font-size: var(--ark-fs-meta);
   color: var(--ark-text-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -713,10 +713,10 @@
   border-radius: 2px;
 }
 
-.ark-trace__token-legend-item i.is-noncached { background: #3b82f6; }
-.ark-trace__token-legend-item i.is-miss { background: #06b6d4; }
-.ark-trace__token-legend-item i.is-hit { background: #10b981; }
-.ark-trace__token-legend-item i.is-output { background: #f59e0b; }
+.ark-trace__token-legend-item i.is-noncached { background: var(--ark-chart-noncached); }
+.ark-trace__token-legend-item i.is-miss { background: var(--ark-chart-miss); }
+.ark-trace__token-legend-item i.is-hit { background: var(--ark-chart-hit); }
+.ark-trace__token-legend-item i.is-output { background: var(--ark-chart-output); }
 
 .ark-trace__token-legend-item em {
   font-style: normal;
@@ -725,10 +725,10 @@
 
 .ark-trace__token-share-note {
   color: var(--ark-text-faint);
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
 }
 
 .ark-trace__token-unreported {
-  font-size: calc(10px * var(--ark-scale));
+  font-size: var(--ark-fs-micro);
   color: var(--ark-text-faint);
 }
