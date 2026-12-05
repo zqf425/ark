@@ -1,5 +1,9 @@
 use super::{is_failure_line, MAX_TOOL_EVIDENCE_CHARS};
 use ark_ports::{ModelMessage, ToolCallRef};
+use serde_json::Value;
+
+/// Largest payload still worth parsing for a JSON summary.
+const MAX_JSON_SUMMARY_BYTES: usize = 64 * 1024;
 
 pub(super) fn tool_call_evidence(call: &ToolCallRef) -> String {
     const KEYS: [&str; 7] = ["path", "file", "command", "query", "url", "pattern", "cwd"];
@@ -41,7 +45,15 @@ pub(super) fn tool_signature(call: &ToolCallRef) -> String {
 
 pub(super) fn tool_result_evidence(message: &ModelMessage) -> Option<String> {
     let content = message.content.trim();
-    if content.is_empty() || content.lines().any(is_failure_line) {
+    let leading = content
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())?;
+    // Only the leading line decides. A successful search or read result often
+    // quotes source lines that start with `error`, and dropping the whole
+    // evidence row for that loses exactly the output the next model needs; the
+    // failure section already carries real diagnostics.
+    if is_failure_line(leading) {
         return None;
     }
     let name = truncate_middle(message.name.as_deref().unwrap_or("tool"), 80);
@@ -58,9 +70,16 @@ pub(super) fn tool_result_evidence(message: &ModelMessage) -> Option<String> {
 /// Extract a compact, type-aware view instead of keeping only the first line,
 /// which is usually `{` for JSON or a file header for a diff.
 fn tool_result_summary(content: &str) -> String {
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(content) {
-        if let Some(summary) = json_result_summary(&value) {
-            return summary;
+    // Only a bounded JSON document is worth parsing: building a full `Value`
+    // tree for a multi-megabyte payload costs more than the summary it yields,
+    // and a payload that does not open with a container cannot parse anyway.
+    if content.len() <= MAX_JSON_SUMMARY_BYTES
+        && (content.starts_with('{') || content.starts_with('['))
+    {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(content) {
+            if let Some(summary) = json_result_summary(&value) {
+                return summary;
+            }
         }
     }
     let lines: Vec<&str> = content
@@ -92,6 +111,23 @@ fn tool_result_summary(content: &str) -> String {
 }
 
 fn json_result_summary(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::Object(object) => Some(object_summary(object)),
+        // An array of records is the shape search and list tools return; the
+        // line-based fallback would keep only `[` and `]`.
+        serde_json::Value::Array(items) => Some(match items.first().and_then(Value::as_object) {
+            Some(first) => format!(
+                "json array of {} items; first: {}",
+                items.len(),
+                object_summary(first)
+            ),
+            None => format!("json array of {} items", items.len()),
+        }),
+        _ => None,
+    }
+}
+
+fn object_summary(object: &serde_json::Map<String, serde_json::Value>) -> String {
     const KEYS: [&str; 12] = [
         "status",
         "ok",
@@ -106,7 +142,6 @@ fn json_result_summary(value: &serde_json::Value) -> Option<String> {
         "returncode",
         "command",
     ];
-    let object = value.as_object()?;
     let mut parts = Vec::new();
     for key in KEYS {
         let Some(value) = object.get(key) else {
@@ -126,9 +161,9 @@ fn json_result_summary(value: &serde_json::Value) -> Option<String> {
     }
     if parts.is_empty() {
         let len = object.len();
-        Some(format!("json object with {len} keys"))
+        format!("json object with {len} keys")
     } else {
-        Some(parts.join(", "))
+        parts.join(", ")
     }
 }
 
