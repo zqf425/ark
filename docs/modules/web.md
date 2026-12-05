@@ -466,6 +466,9 @@
   并在 title 说明近似来源，不再因带图输入隐藏缓存角标。它不读取诊断分页，
   调用数不是 `truncated` 下限；请求失败保留上次已验证数值而不伪造零。运行时版本、SSE 状态、数据目录
   等诊断信息不能占据主任务层级，必须退为状态详情或提示信息。
+  **默认折叠**：条内只有「轮次 / 调用数 / 耗时」三项摘要加一枚 ▸（`ark-stats-bar__summary`，`aria-expanded`
+  切换），token、缓存命中率、费用、速度与压缩摘要收进展开态——会话中途真正要读的只有"做了多少、用了多久"；
+  流错误不参与折叠（它是可操作信息，不是统计）。
 - 设置页的分类导航是 `web` 内本地状态，只决定既有 section 的可见性；每个 section 仍独立持有既有 hook，
   不把 provider、MCP 或 runtime 配置逻辑回流到 Code 会话状态或 `ark-agent`。
 - `TraceSection` 的线程选择与手动重新统计共用同一 request generation 与 `AbortController`。新选择、

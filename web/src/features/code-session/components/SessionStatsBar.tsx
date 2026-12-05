@@ -41,6 +41,9 @@ export function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.
   const streamError = useCodeSessionStore((s) => s.streamError)
   const lastCompaction = useCodeSessionStore((s) => s.lastCompaction)
   const [stats, setStats] = useState<Stats>(EMPTY_STATS)
+  // Detail readouts are collapsed by default; the summary line is what a reader
+  // needs mid-conversation.
+  const [expanded, setExpanded] = useState(false)
   // The seed also back-fills the active-span channel (see `seedUsage`): a live
   // `usage` event that won the race leaves `activeMs` null, and without this
   // refresh the strip would never show a clock for the thread.
@@ -142,25 +145,37 @@ export function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.
 
   return (
     <div className="ark-stats-bar" role="group" aria-label={t('canvas.stats.aria')}>
-      {roundsCount != null ? (
-        <>
-          <span className="ark-stats-bar__item" title={t('canvas.stats.turnsTitle')}>
-            {t('canvas.stats.turns', { count: number(turns ?? 0) })}
-          </span>
-          <span className="ark-stats-bar__item" title={t('canvas.stats.roundsTitle')}>
-            {t('canvas.stats.rounds', { count: number(roundsCount) })}
-          </span>
-          <span
-            className="ark-stats-bar__item"
-            title={t('canvas.stats.durationTitle')}
-          >
-            {t('canvas.stats.duration', { duration: totalClock.span })}
-          </span>
-        </>
-      ) : (
-        <span className="ark-stats-bar__item" title={t('canvas.stats.aria')}>{t('canvas.stats.pending')}</span>
-      )}
-      {usage ? (
+      {/* Collapsed by default: turns / calls / duration answer "how much has
+          this session done", and the token, cache, cost, speed and compaction
+          readouts are detail a reader rarely needs mid-conversation. Stream
+          errors stay outside the disclosure — they are actionable, not stats. */}
+      <button
+        type="button"
+        className="ark-stats-bar__summary"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        {roundsCount != null ? (
+          <>
+            <span className="ark-stats-bar__item" title={t('canvas.stats.turnsTitle')}>
+              {t('canvas.stats.turns', { count: number(turns ?? 0) })}
+            </span>
+            <span className="ark-stats-bar__item" title={t('canvas.stats.roundsTitle')}>
+              {t('canvas.stats.rounds', { count: number(roundsCount) })}
+            </span>
+            <span
+              className="ark-stats-bar__item"
+              title={t('canvas.stats.durationTitle')}
+            >
+              {t('canvas.stats.duration', { duration: totalClock.span })}
+            </span>
+          </>
+        ) : (
+          <span className="ark-stats-bar__item" title={t('canvas.stats.aria')}>{t('canvas.stats.pending')}</span>
+        )}
+        <span className="ark-stats-bar__chevron" aria-hidden="true">▸</span>
+      </button>
+      {expanded && usage ? (
         <>
           <span className="ark-stats-bar__item" title={t('canvas.usage.title')}>
             {t('canvas.stats.tokens', {
@@ -184,15 +199,15 @@ export function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.
         </>
       ) : null}
 
-      {/* Stream health (formerly the strip above the composer): tok/s,
-          compaction and errors only — connection state and the seq watermark
-          are plumbing, not session stats, so they stay hidden. */}
-      {usage?.lastRoundTokensPerSec != null ? (
+      {/* Stream health (formerly the strip above the composer): tok/s and
+          compaction are detail, errors are not — connection state and the seq
+          watermark are plumbing, not session stats, so they stay hidden. */}
+      {expanded && usage?.lastRoundTokensPerSec != null ? (
         <span className="ark-stats-bar__item is-mono" title={t('canvas.usage.speedTitle')}>
           {t('canvas.usage.speed', { rate: number(Math.round(usage.lastRoundTokensPerSec)) })}
         </span>
       ) : null}
-      {lastCompaction ? (
+      {expanded && lastCompaction ? (
         <span className="ark-stats-bar__item" title={t('canvas.compaction.title')}>
           {t('canvas.compaction.notice', {
             removed: number(lastCompaction.removedItems),
