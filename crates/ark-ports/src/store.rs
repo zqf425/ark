@@ -5,7 +5,7 @@
 //! not expose "update the index" — that is the projector's private concern.
 
 use ark_common::{ChildId, Result, ThreadId, TurnId};
-use ark_contract::{RewindResponse, RuntimeEvent, ThreadItem, ThreadRuntimeSettings};
+use ark_contract::{EventKind, RewindResponse, RuntimeEvent, ThreadItem, ThreadRuntimeSettings};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -162,6 +162,13 @@ pub fn latest_child_runs(records: impl IntoIterator<Item = ChildRunRecord>) -> V
         .collect()
 }
 
+/// One bounded replay: the requested kinds plus the watermark read with them.
+pub struct ProjectionReplay {
+    pub events: Vec<RuntimeEvent>,
+    /// Highest durable `seq` of the same serialization point (0 when empty).
+    pub watermark: u64,
+}
+
 /// Result of the atomic "snapshot then subscribe" operation.
 pub struct SubscribeTicket {
     pub backlog: Vec<RuntimeEvent>,
@@ -214,6 +221,18 @@ pub trait SessionStore: Send + Sync {
     /// readers (thread detail, turn-start authorization, delete guard) all go
     /// through this narrow projection instead of scanning a transcript.
     async fn replay_attachment_events(&self, thread: ThreadId) -> Result<Vec<RuntimeEvent>>;
+
+    /// Replay only the durable events whose kind a bounded projection folds.
+    ///
+    /// Panel and diagnostic readers declare their vocabulary instead of cloning
+    /// a whole transcript, so a read stays proportional to the rows it folds.
+    /// The watermark comes from the same serialization point as the events, so a
+    /// response can report the exact `last_seq` its rows were folded from.
+    async fn replay_events_of_kinds(
+        &self,
+        thread: ThreadId,
+        kinds: &[EventKind],
+    ) -> Result<ProjectionReplay>;
 
     /// Highest durable `seq` for the thread (0 when the log is empty).
     async fn highest_seq(&self, thread: ThreadId) -> Result<u64>;

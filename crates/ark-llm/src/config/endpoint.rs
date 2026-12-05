@@ -18,12 +18,11 @@ pub const COMPACTION_TRIGGER_RATIO: f64 = 0.8;
 
 /// Context window assumed when a provider (or its catalog) declares none.
 ///
-/// This is the same 256K fallback the settings UI applies to catalog rows
-/// without a published window (`PROVIDER_DEFAULT_CONTEXT_WINDOW`), so the
+/// Re-exported from `ark-common`, the single host of the 256K fallback, so the
 /// meter shown in the session and the compaction the runtime actually runs
 /// always divide by the same number. Conservative for today's frontier
 /// models; still large enough not to compact every few turns.
-pub const DEFAULT_CONTEXT_WINDOW_TOKENS: u64 = 256_000;
+pub use ark_common::DEFAULT_CONTEXT_WINDOW_TOKENS;
 
 /// The three supported wire families.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

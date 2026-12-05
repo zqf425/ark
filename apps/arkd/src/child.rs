@@ -341,7 +341,6 @@ impl ChildTurnExecutor for ChildTurnExecutorImpl {
 
         let seed_messages = self.child_seed(&workspace, &ctx.prompt);
 
-        let snapshot = self.config.snapshot();
         let provider = self.provider_for(
             settings.provider_id.as_deref(),
             settings.model_override.as_deref(),

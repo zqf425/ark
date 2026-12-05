@@ -20,7 +20,7 @@ use crate::store::items_log::{
     append_item_record_blocking, append_usage_blocking, write_items_records_blocking, UsageRecord,
 };
 use ark_common::{ArkError, Result, ThreadId};
-use ark_contract::{RewindResponse, RuntimeEvent};
+use ark_contract::{EventKind, RewindResponse, RuntimeEvent};
 use chrono::Utc;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -291,6 +291,18 @@ impl WriterState {
         self.events
             .iter()
             .filter(|event| matches!(event, RuntimeEvent::AttachmentAssociated { .. }))
+            .cloned()
+            .collect()
+    }
+
+    /// Entries of the requested kinds only, in durable log order.
+    ///
+    /// The caller declares the vocabulary its projection folds, so a panel or
+    /// diagnostic read clones only those rows instead of the whole transcript.
+    pub fn events_of_kinds(&self, kinds: &[EventKind]) -> Vec<RuntimeEvent> {
+        self.events
+            .iter()
+            .filter(|event| kinds.contains(&event.kind()))
             .cloned()
             .collect()
     }

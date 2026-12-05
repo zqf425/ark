@@ -11,8 +11,8 @@ use std::collections::HashMap;
 
 use ark_common::{ArkErrorCode, ThreadId, TurnId, Usage};
 use ark_contract::{
-    LlmRound, LlmRoundError, LlmRoundsResponse, RuntimeEvent, ThreadUsageResponse, TurnUsage,
-    LLM_ROUNDS_DEFAULT_LIMIT, LLM_ROUNDS_MAX_LIMIT, LLM_ROUNDS_MAX_THREADS,
+    EventKind, LlmRound, LlmRoundError, LlmRoundsResponse, RuntimeEvent, ThreadUsageResponse,
+    TurnUsage, LLM_ROUNDS_DEFAULT_LIMIT, LLM_ROUNDS_MAX_LIMIT, LLM_ROUNDS_MAX_THREADS,
 };
 use axum::extract::{Path, Query, State};
 use axum::Json;
@@ -22,6 +22,34 @@ use serde::Deserialize;
 use crate::api::error::ApiError;
 use crate::api::handlers::threads::parse_thread;
 use crate::state::AppState;
+
+/// Durable kinds [`aggregate_thread_usage`] and [`ActiveClock`] fold.
+///
+/// Everything the totals, the per-turn rows and the active clock read is here,
+/// so the route never clones render noise (items, deltas, notices) it ignores.
+const USAGE_EVENT_KINDS: &[EventKind] = &[
+    EventKind::TurnStarted,
+    EventKind::TurnCompleted,
+    EventKind::TurnFailed,
+    EventKind::TurnAborted,
+    EventKind::ApprovalRequested,
+    EventKind::ApprovalResolved,
+    EventKind::UserInputRequested,
+    EventKind::UserInputResolved,
+    EventKind::Usage,
+    EventKind::ToolCallStarted,
+    EventKind::ToolCallFinished,
+];
+
+/// Durable kinds [`derive_rounds`] folds.
+const ROUND_EVENT_KINDS: &[EventKind] = &[
+    EventKind::TurnStarted,
+    EventKind::TurnCompleted,
+    EventKind::TurnFailed,
+    EventKind::TurnAborted,
+    EventKind::Usage,
+    EventKind::Error,
+];
 
 /// `GET /v1/threads/{id}/usage`.
 ///
@@ -34,8 +62,15 @@ pub async fn thread_usage(
 ) -> Result<Json<ThreadUsageResponse>, ApiError> {
     let thread = parse_thread(&id)?;
     state.store.get_thread(thread).await?;
-    let events = state.store.replay_events(thread, 0).await?;
-    Ok(Json(aggregate_thread_usage(thread, &events)))
+    let replay = state
+        .store
+        .replay_events_of_kinds(thread, USAGE_EVENT_KINDS)
+        .await?;
+    let mut usage = aggregate_thread_usage(thread, &replay.events);
+    // The projection can end before the log does, so the watermark of the same
+    // read is the only honest `last_seq` for a client replaying live frames.
+    usage.last_seq = (replay.watermark > 0).then_some(replay.watermark);
+    Ok(Json(usage))
 }
 
 /// `GET /v1/debug/llm-rounds`.
@@ -76,8 +111,11 @@ pub async fn llm_rounds(
 
     let mut rounds = Vec::new();
     for thread in threads {
-        let events = state.store.replay_events(thread, 0).await?;
-        rounds.extend(derive_rounds(&events, turn_filter));
+        let replay = state
+            .store
+            .replay_events_of_kinds(thread, ROUND_EVENT_KINDS)
+            .await?;
+        rounds.extend(derive_rounds(&replay.events, turn_filter));
     }
     rounds.sort_by(|a, b| {
         a.started_at
@@ -126,6 +164,10 @@ fn parse_turn(raw: &str) -> Result<TurnId, ApiError> {
 /// The same pass derives the wall-clock `active_ms` readout (user waits
 /// excluded) from the turn-lifecycle and gate events, so a renderer never
 /// re-times anything from its own clock. See [`ActiveClock`].
+///
+/// `last_seq` here is the newest *projected* row; the route replaces it with the
+/// durable watermark of the same read, because a bounded projection can end
+/// before the log does.
 fn aggregate_thread_usage(thread: ThreadId, events: &[RuntimeEvent]) -> ThreadUsageResponse {
     let mut samples = 0u64;
     let mut usage = ark_common::Usage::default();

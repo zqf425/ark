@@ -274,6 +274,13 @@ impl SessionStore for RuntimeFaultStore {
     ) -> ark_common::Result<Vec<ark_contract::RuntimeEvent>> {
         unimplemented!()
     }
+    async fn replay_events_of_kinds(
+        &self,
+        _id: ark_common::ThreadId,
+        _kinds: &[ark_contract::EventKind],
+    ) -> ark_common::Result<ark_ports::ProjectionReplay> {
+        unimplemented!()
+    }
     async fn read_items(&self, _id: ark_common::ThreadId) -> ark_common::Result<Vec<ThreadItem>> {
         unimplemented!()
     }

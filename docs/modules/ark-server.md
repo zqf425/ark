@@ -129,7 +129,9 @@
   写入 `ThreadDetail.runtime_snapshot`；`ThreadDetail.runtime` 只携带已持久化的每线程覆盖值。历史 gate 或
   已移除 waiter 不得出现在可操作快照中。
 - `service/workbench.rs` 只承载线程历史投影：其中 File 返回已持久化的成功 `read` 工具输出，对应
-  `GET /v1/threads/{id}/files`，不直接访问磁盘。任意文件预览是独立的
+  `GET /v1/threads/{id}/files`，不直接访问磁盘。四个面板读路由（`/plan`、`/changes`、`/terminal`、
+  `/files`）不再整份回放：它们按各自折叠的事件种类做有界回放（`PLAN_EVENT_KINDS` /
+  `TOOL_EVENT_KINDS`，经 `SessionStore::replay_events_of_kinds`），响应形状不变。任意文件预览是独立的
   `GET /v1/workspace/file?path=[&thread_id=]`，由 `WorkspaceService::read_file` 按 thread workspace containment
   授权，不能与历史投影混写。workbench 的 goal/todos
   读写端点（`GET/POST/DELETE /v1/threads/{id}/goal` 与 `/todos`）不经回合注册，直接向线程事件流追加
@@ -205,7 +207,9 @@
   同一次重放还发布 `last_valid_prompt_tokens`：只接受正 `prompt_tokens`，全零样本照常计数和累计，
   但不覆盖最近一次有效读数；从未出现有效读数时省略该字段。`ThreadUsageResponse.last_seq` 返回同一份
   事件输入的最后一条持久日志序号（空日志为 `None`），让客户端能精确重放响应水位之后的 live usage 帧，
-  避免首次加载时把 lifetime 样本数误当成实时覆盖数。
+  避免首次加载时把 lifetime 样本数误当成实时覆盖数。两条路由都按各自折叠的事件种类做有界回放
+  （usage 侧含 turn/gate 生命周期、`Usage` 与工具调用时间戳；llm-rounds 侧含 turn 生命周期、`Usage`
+  与 `Error`），`last_seq` 取同一条 writer 命令带回的水位，因此既不整份克隆日志，也不与样本错位。
 - **同一路由还投影"活跃时长"读数**（`ActiveClock`，与 usage 折叠同一次日志重放）：每个回合的
   `active_ms` 是 `turn_started` 到终态事件之间的挂钟时间，**扣除回合停在审批/用户输入门禁上的窗口**
   （`ApprovalRequested/UserInputRequested` 冻结时钟，对应 Resolve 事件恢复；gate 打开即计入
@@ -218,7 +222,7 @@
   不单独 bank 区间，已闭合回合仍以 terminal 为终点。无 usage 样本的回合（首轮前即失败）也产出
   `TurnUsage` 行，其 token 字段为零——行存在的意义是携带 active 时长。
 - **会话内每个回合的耗时读 `GET /v1/threads/{id}/usage` 的 `turn_usage`，不读 llm-rounds**：该聚合
-  路由整份日志重放，逐回合折叠（`TurnUsage`，含 `turn_id`/`samples`/扁平化 `usage`/`active_ms`/
+  路由对线程日志做有界回放后逐回合折叠（`TurnUsage`，含 `turn_id`/`samples`/扁平化 `usage`/`active_ms`/
   `gate_suspensions`），且与线程总计
   用同一次折叠，因此 token、费用等可加字段按构造一致。`duration_ms` 采用 `Usage::merge` 的严格聚合：
   只有全部实际 usage 样本都有耗时才求和，任一样本缺失则该回合及线程聚合均为 `None`，不会显示部分和。
@@ -367,7 +371,8 @@ ASCII 安全文件名的 `Content-Disposition: attachment`；非 UUID、缺元�
 
 工作区路由只经 `WorkspaceService` 读取 active view、执行 switch 和取得 diff。切换时将 parent
 `TurnRegistry` 与 active child 数相加；非零即返回 `Conflict`/409，不能隐式取消。diff 响应带
-generation，客户端必须丢弃 generation 已变的旧响应。
+generation，客户端必须丢弃 generation 已变的旧响应。`status` 与 `diff` 都会拉起 `git` 子进程
+（每次调用有硬超时），因此与 `file`/`pick` 一样在 `spawn_blocking` 中执行，不占用异步工作线程。
 
 `/v1/memory` 的 GET、POST、PATCH、DELETE 及 `/v1/memory/diagnostics` 仅解包 HTTP 并调用
 `MemoryService`。服务未装配时返回 `runtime_unavailable`/503；输入和不存在 id 的错误保持端口的

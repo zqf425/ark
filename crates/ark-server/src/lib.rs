@@ -16,6 +16,6 @@ pub use gates::InteractiveGates;
 pub use service::serve::{bind, AppHandle};
 pub use service::{
     plan, schedule_auto_continuation, sync_auto_continue_policy, todo_marker, validate_todos,
-    ImService, SchedulerService, TodoWriteTool, MAX_TODO_TITLE_CHARS,
+    ImService, SchedulerService, TodoWriteTool, MAX_TODO_TITLE_CHARS, PLAN_EVENT_KINDS,
 };
 pub use state::{AppState, SharedUsage, TurnEnd, TurnJob, TurnRunner, TurnSource};

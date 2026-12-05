@@ -109,10 +109,11 @@ pub fn context_limit_tokens(provider: Option<&ProviderConfig>) -> u64 {
     }
     provider
         .and_then(ark_llm::ProviderConfig::compaction_threshold)
-        .unwrap_or(
-            (ark_llm::DEFAULT_CONTEXT_WINDOW_TOKENS as f64 * ark_llm::COMPACTION_TRIGGER_RATIO)
-                as u64,
-        )
+        .unwrap_or_else(|| {
+            // Same arithmetic and same fallback window as every other consumer:
+            // `ark-common` owns both, so a no-provider turn cannot drift.
+            ark_common::compaction_threshold(ark_common::DEFAULT_CONTEXT_WINDOW_TOKENS, 0)
+        })
 }
 
 /// Extract a usable provider from the opaque `model_providers` value.
