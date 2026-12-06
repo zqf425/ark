@@ -11,21 +11,26 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 24px;
-  height: 24px;
-  border: 0;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
   border-radius: var(--ark-radius-sm);
   background: transparent;
-  color: var(--ark-text-faint);
+  color: var(--ark-text-dim);
   cursor: pointer;
-  opacity: 0.6;
-  transition: background 120ms ease, color 120ms ease, opacity 120ms ease;
+  opacity: 1;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
 }
 
 .ark-copy:hover:not(:disabled) {
   background: var(--ark-bg-hover);
+  border-color: var(--ark-border-strong);
   color: var(--ark-text);
   opacity: 1;
+}
+
+.ark-copy:active:not(:disabled) {
+  color: var(--ark-accent);
 }
 
 .ark-copy:focus-visible {

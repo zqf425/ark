@@ -195,6 +195,65 @@ describe('SessionStatsBar total duration format', () => {
     })
   })
 
+  it('shows the cache hit rate from real hit/miss counters before the rate', async () => {
+    useCodeSessionStore.setState({
+      usageTurns: 1,
+      usage: {
+        samples: 1,
+        promptTokens: 100,
+        completionTokens: 10,
+        totalTokens: 110,
+        costUsd: null,
+        durationMs: 10,
+        durationIncomplete: false,
+        activeMs: 1_000,
+        cacheHitTokens: 80,
+        cacheMissTokens: 20,
+        cacheCountersIncomplete: false,
+        cacheHitRateApproximate: false,
+        lastPromptTokens: 100,
+        lastRoundTokensPerSec: 40
+      }
+    })
+    const h = await mountWithProviders(<SessionStatsBar threadId="00000000-0000-0000-0000-0000000000ff" />)
+    await settle()
+    const text = h.host.textContent ?? ''
+    expect(text).toContain('缓存命中')
+    expect(text).toContain('80%')
+    expect(text.indexOf('缓存命中')).toBeLessThan(text.indexOf('速率'))
+    await h.unmount()
+  })
+
+  it('never fabricates a cache rate when the source reports no counters', async () => {
+    useCodeSessionStore.setState({
+      usageTurns: 1,
+      usage: {
+        samples: 1,
+        promptTokens: 100,
+        completionTokens: 10,
+        totalTokens: 110,
+        costUsd: null,
+        durationMs: 10,
+        durationIncomplete: false,
+        activeMs: 1_000,
+        cacheHitTokens: null,
+        cacheMissTokens: null,
+        cacheCountersIncomplete: true,
+        cacheHitRateApproximate: false,
+        lastPromptTokens: 100,
+        lastRoundTokensPerSec: 40
+      }
+    })
+    const h = await mountWithProviders(<SessionStatsBar threadId="00000000-0000-0000-0000-0000000000ff" />)
+    await settle()
+    const cache = [...h.host.querySelectorAll('.ark-chatmeta__item')]
+      .find((el) => (el.textContent ?? '').includes('缓存命中'))
+    expect(cache?.textContent).toContain('—')
+    expect(cache?.textContent).not.toContain('0%')
+    expect(cache?.getAttribute('title')).toContain('未提供缓存命中信息')
+    await h.unmount()
+  })
+
   it('does not replay the full usage log when a live sample arrives', async () => {
     useCodeSessionStore.setState({
       usageTurns: 2,

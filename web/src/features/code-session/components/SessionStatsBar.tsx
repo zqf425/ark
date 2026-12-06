@@ -1,6 +1,7 @@
 /**
- * Chat header telemetry line: turns, active duration, context fill and the
- * latest token rate — the four facts the design puts under the thread title.
+ * Chat header telemetry line: turns, active duration, context fill, prompt
+ * cache hit rate and the latest token rate — the facts the design puts under
+ * the thread title.
  *
  * Everything numeric is authoritative: turns and rounds come from the fold of
  * the runtime's `usage` events (seeded once from `GET /v1/threads/{id}/usage`),
@@ -104,6 +105,20 @@ export function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.
   const used = usage?.lastPromptTokens ?? null
   const percent = limit && used != null ? Math.round(Math.min(1, Math.max(0, used / limit)) * 100) : null
   const rate = usage?.lastRoundTokensPerSec ?? null
+  // Prompt-cache hit rate: only authoritative hit/miss counters, never a
+  // guessed zero. A missing pair (the provider did not report it) renders as
+  // "—" and the title says so.
+  const cacheHit = usage?.cacheHitTokens ?? null
+  const cacheMiss = usage?.cacheMissTokens ?? null
+  const cacheTotal = cacheHit != null && cacheMiss != null ? cacheHit + cacheMiss : null
+  const cacheRate = cacheTotal != null && cacheTotal > 0 && cacheHit != null ? cacheHit / cacheTotal : null
+  const cachePercent = cacheRate == null ? null : Math.round(cacheRate * 100)
+  const cacheApprox = usage?.cacheHitRateApproximate === true
+  const cacheTitle = cacheRate == null
+    ? t('canvas.usage.cacheUnavailable')
+    : cacheApprox
+      ? t('canvas.usage.cacheApproxTitle')
+      : t('canvas.usage.cacheTitle')
 
   return (
     <div className="ark-chatmeta" role="group" aria-label={t('canvas.stats.aria')}>
@@ -118,6 +133,10 @@ export function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.
       <span className="ark-chatmeta__item" title={limit == null ? t('canvas.context.noLimit') : t('canvas.context.title')}>
         <i>{t('canvas.meta.context')}</i>
         <b>{percent == null ? '·' : t('canvas.meta.percent', { percent })}</b>
+      </span>
+      <span className="ark-chatmeta__item" title={cacheTitle}>
+        <i>{t('canvas.meta.cache')}</i>
+        <b>{cachePercent == null ? '—' : `${cacheApprox ? '~' : ''}${t('canvas.meta.percent', { percent: cachePercent })}`}</b>
       </span>
       <span className="ark-chatmeta__item" title={t('canvas.usage.speedTitle')}>
         <i>{t('canvas.meta.rate')}</i>

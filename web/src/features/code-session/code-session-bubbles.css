@@ -135,12 +135,13 @@
   color: var(--ark-error-strong);
 }
 
-/* Copy lives in the meta row and only surfaces on hover/keyboard focus, like
-   mainstream agent canvases: quiet by default, one click when needed. */
+/* Copy lives in the meta row and stays quiet, but visible enough to find:
+   it brightens on hover / keyboard focus and turns to the ok colour when the
+   copy is confirmed. */
 .ark-msg__copy {
   margin-left: auto;
-  opacity: 0;
-  transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
+  opacity: 0.8;
+  transition: opacity 120ms ease, background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .ark-msg:hover .ark-msg__copy,
@@ -150,9 +151,9 @@
 }
 
 @media (hover: none) {
-  /* Touch surfaces have no hover: keep the button permanently visible. */
+  /* Touch surfaces have no hover: keep the button fully visible. */
   .ark-msg__copy {
-    opacity: 0.72;
+    opacity: 1;
   }
 }
 

@@ -502,6 +502,30 @@ body,
   background: color-mix(in srgb, var(--a1) 8%, transparent);
 }
 
+/* A live thread keeps the accent mark even when it is not the open row; the
+   finished rows stay on the secondary grey so the two states never blur. */
+.ark-threadrow.is-running .ark-threadrow__mark {
+  color: var(--a1);
+  border-color: color-mix(in srgb, var(--a1) 45%, transparent);
+  background: color-mix(in srgb, var(--a1) 13%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ark-threadrow.is-running .ark-threadrow__mark {
+    animation: ark-thread-mark-pulse 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes ark-thread-mark-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--a1) 0%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--a1) 20%, transparent);
+  }
+}
+
 .ark-threadrow__text {
   min-width: 0;
   flex: 1;

@@ -133,6 +133,7 @@ export const SESSION_CANVAS_MESSAGES = {
   'canvas.usage.cacheTitle': ['会话累计提示缓存命中率（仅来自权威命中/未命中计数）', 'Cumulative prompt-cache hit rate (authoritative hit/miss counters only)'],
   'canvas.usage.cacheApprox': ['缓存命中 ≈{percent}%', 'cache hit ≈{percent}%'],
   'canvas.usage.cacheApproxTitle': ['会话累计提示缓存命中率（近似值：部分请求带图片输入，未命中数由 prompt - hit 推导，可能略高）', "Cumulative prompt-cache hit rate (approximate: some requests carried image inputs, the miss side is derived from prompt - hit and may run high)"],
+  'canvas.usage.cacheUnavailable': ['当前数据源未提供缓存命中信息，暂以「上下文」与「速率」作为用量参考', 'No cache-hit counters from the current source; use Context and Rate as the usage reference'],
   'canvas.compaction.title': ['最近一次上下文压缩', 'Most recent context compaction'],
   'canvas.compaction.notice': ['已压缩：折叠 {removed} 条消息，检查点 {chars} 字符', 'Compacted: folded {removed} messages, checkpoint {chars} chars'],
   'canvas.checkpoint.title': ['上下文已压缩', 'Context compacted'],
@@ -242,6 +243,7 @@ export const SESSION_CANVAS_MESSAGES = {
   'canvas.meta.turns': ['轮次', 'Rounds'],
   'canvas.meta.time': ['用时', 'Time'],
   'canvas.meta.context': ['上下文', 'Context'],
+  'canvas.meta.cache': ['缓存命中', 'Cache hit'],
   'canvas.meta.rate': ['速率', 'Rate'],
   'canvas.meta.percent': ['{percent}%', '{percent}%'],
 
