@@ -122,6 +122,7 @@ fn prepare_compacted_writer_checkpoint(
             call_id: "checkpoint-call".into(),
             tool: "read".into(),
             arguments: serde_json::json!({"path": "prefix.txt"}),
+            round: Some(1),
         })
         .unwrap();
     writer

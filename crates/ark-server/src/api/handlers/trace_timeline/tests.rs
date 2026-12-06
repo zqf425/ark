@@ -90,6 +90,7 @@ fn tool_started_with_item(
         call_id: call.to_string(),
         tool: tool.to_string(),
         arguments: serde_json::json!({}),
+        round: Some(1),
     }
 }
 
@@ -170,6 +171,7 @@ fn tool_item_with_id(
         output: Some("output body".to_string()),
         ok: Some(ok),
         duration_ms: Some(300),
+        round: None,
     });
     item
 }

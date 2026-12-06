@@ -228,9 +228,17 @@ Unicode 字符）与 checkbox 渲染（`[ ]`/`[~]`/`[x]`）以 `ark_server` 根�
 
 回合种子中的 `conversation_history` 委托给 `ark_agent::model_history`，由 agent 模块统一完成 durable
 item 到模型历史的角色保持投影。store 已把 `ToolCallStarted` + `ToolCallFinished` 折叠为内嵌 output 的
-`ToolCall`；投影保留 assistant 的 `tool_calls`，后接 UTF-8 安全截断到 16 KiB 的 `ModelRole::Tool` 结果。
+`ToolCall`；投影保留 assistant 的 `tool_calls`，后接与活回合同一份有界投影（`project_tool_output`，
+16 KiB 预算、头尾保留并标注省略字节）的 `ModelRole::Tool` 结果，并按 `ToolPayload.round` 把同一模型
+轮次的调用重建为一条 assistant 行，使下一回合的请求字节与上一回合最后一次请求一致。
 只有带 `ItemMarker::ContextCheckpoint` 的 `Notice` 才回放为 system checkpoint，普通 Notice 和用户/工具
 文本中的同前缀内容不参与识别。非终态 `ToolCall` 不回放，时间顺序不变。
+
+父回合 seed 分成两段：`ModelSeed.messages` 只放字节稳定内容（静态前缀 → 项目指令 → 重放历史），
+其余动态上下文（skill 指令与目录、委派策略、memory、completion inbox、线程计划）放进
+`ModelSeed.dynamic_tail`，由 reactor 追加在每个请求的最后。组合根只负责分段，不实现预算或选择规则；
+这样上一回合的请求整体成为新请求的前缀，provider 的前缀缓存才能复用。子回合不重放历史，
+整份 seed 留在 `messages` 里即可保持缓存。
 
 审批规则（[需求设计](../requirements/approval-rules.md)）在回合入口接线：父路径与子路径都用
 `ark_tool::ApprovalPolicy` 包装既有 autonomy 策略（每回合用配置快照构造，规则属 Hot）；reactor 侧
@@ -245,9 +253,10 @@ gate 按回合来源选择：交互 User 回合注入 `InteractiveGates`；无�
 
 项目指令文件（[需求设计](../requirements/project-instructions.md)）由
 `ark-workspace::project_instructions_seed`（唯一发现与截断宿主）在回合生效工作区根按
-`AGENTS.md` → `CLAUDE.md` → `README.md` 优先级取第一个命中文件，读为**动态尾部的一条
-`[project instructions]` system 消息**（父路径在 skills 之后、委派策略与 memory 之前；子路径在角色行之后、
-skill tail 之前）。不进入静态前缀（工作区相关文本会破坏 prompt-cache 字节稳定不变量）；
+`AGENTS.md` → `CLAUDE.md` → `README.md` 优先级取第一个命中文件，读为**一条
+`[project instructions]` system 消息**（父路径放在静态前缀之后、重放历史之前；子路径在角色行之后、
+skill tail 之前）。它不进入静态前缀（工作区相关文本会破坏父子共享的 prompt-cache 字节稳定不变量），
+但对单个线程而言它是工作区常量，放在历史之前可以跨轮次与跨回合留在缓存前缀里；
 读取失败、非 UTF-8、空文件按未命中处理并记 warn；UTF-8 字节数限 32 KiB，按字符边界截断。
 
 默认委派策略由 `delegation_policy_message` 按运行时模式、`TurnSource` 与当回合 `SubagentSettings`

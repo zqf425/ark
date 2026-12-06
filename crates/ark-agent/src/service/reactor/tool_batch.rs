@@ -59,6 +59,7 @@ impl Reactor {
                     &synthetic.call_id,
                     &synthetic.tool,
                     synthetic.arguments.clone(),
+                    self.machine.progress().rounds,
                 ))
                 .await?;
             started = true;
@@ -137,6 +138,7 @@ impl Reactor {
                         &call.call_id,
                         &call.tool,
                         call.arguments.clone(),
+                        self.machine.progress().rounds,
                     ))
                     .await?;
                 self.writer
@@ -204,6 +206,7 @@ impl Reactor {
                     &call.call_id,
                     &call.tool,
                     call.arguments.clone(),
+                    self.machine.progress().rounds,
                 ))
                 .await?;
             open[slot] = true;
@@ -387,6 +390,7 @@ impl Reactor {
                     &call.call_id,
                     &call.tool,
                     call.arguments.clone(),
+                    self.machine.progress().rounds,
                 ))
                 .await?;
             let detail = "cancelled before the call completed".to_string();
@@ -434,7 +438,10 @@ impl Reactor {
     ) {
         self.history.push(ModelMessage {
             role: ModelRole::Tool,
-            content: execution.content.clone(),
+            // The one projection the next turn's replay applies to the same
+            // persisted output: identical bytes keep the provider's prompt
+            // cache matching across the turn boundary.
+            content: crate::context::project_tool_output(&execution.content),
             images: Vec::new(),
             tool_call_id: Some(call.call_id.clone()),
             name: Some(call.tool.clone()),

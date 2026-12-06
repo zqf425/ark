@@ -451,6 +451,7 @@ mod tests {
                 call_id: tool_call.into(),
                 tool: "bash".into(),
                 arguments: serde_json::json!({}),
+                round: Some(1),
             },
             RuntimeEvent::ToolCallFinished {
                 seq: 4,

@@ -64,6 +64,22 @@ HTTP 侧批准一条策略表明确拒绝的调用。
   也各自对应自己的历史行与补偿状态。`converge_pending_calls_on_cancel`（AG-03）不持有 open 表，按
   pending_calls 与历史行差集工作，不受本语义影响。
 - 每轮模型可见历史必须已经落盘；每个工具调用必须与终态结果配对。历史修复只按配对合法性裁剪：携带 `tool_calls` 的 assistant 行即使 `content` 为空也必须保留（chat-completions 的标准形态），只有既无文本又无 `tool_calls` 的空行才删除。
+- **提示缓存前缀**：`ModelSeed.messages` 只放回合内字节稳定的内容（静态前缀、项目指令、重放历史），
+  每回合变化的动态上下文走 `ModelSeed.dynamic_tail`，由 reactor 追加在**每个请求的最后**（history →
+  staged steering → dynamic tail）。原因是 provider 的前缀缓存只能复用"上一次请求已经出现过的前缀"：
+  动态行若夹在历史与本回合用户消息之间，下一回合的请求会在该位置与上一回合最后一次请求分叉，
+  分叉之后的整段历史都要重新读取；放到最后则上一回合的请求几乎整体成为新请求的前缀。代价是
+  动态尾部自身每轮都要重读一次，因此它必须保持小体量（会话常量级的大块内容留在 `messages` 里）。
+  `dynamic_tail` 不参与折叠，但计入压缩的固定预算（`fixed_request`）。
+- **工具结果只有一个模型可见投影**：`context::project_tool_output` 是纯函数，当前回合
+  （`append_tool_history`）与跨回合重放（`context::replay::model_history`）都调用它，二者读同一份
+  已持久化输出，因此字节一致。预算 16 KiB（与重放原有预算相同），超限时按 UTF-8 边界保留头部 75%、
+  尾部 25% 并标注省略字节数——尾部通常是退出码、stderr 汇总与 JSON 收尾，比只留头部更有诊断价值。
+  投影只删字节，从不添加内容；完整 output 仍由 store 原样持久化。
+- **重放必须重建活回合发出的 assistant 行**：同一模型轮次发出的多个工具调用在活回合是一条 assistant
+  行加多条结果，`ToolPayload.round` 记录该轮次，重放按轮次分组重建同一条 assistant 行；旧日志没有
+  该字段时保持历史的一调用一行形态。缺少这一步时，下一回合的请求会在第一条并行调用处与上一回合
+  分叉，缓存前缀同样被截断。
 - 压缩先分离动态保护 system 消息、可折叠对话和最近尾部：最新 generated checkpoint 之前的全部
   非 generated system 行、其后的全部普通 system 行均保持原样，旧 checkpoint 与计划 seed 进入摘要来源，
   旧计划 restate 不重复保留。项目指令、skill、memory、委派策略、完成收件箱和计划 seed 因而不会被折叠，
@@ -183,9 +199,9 @@ HTTP 侧批准一条策略表明确拒绝的调用。
 见 [token 消耗优化需求](../requirements/token-optimization.md)。计划把 `ModelSeed` 改为带 origin 的
 typed sections，由 agent 在逻辑模型调用前持久化 request id、实际 round、分段估算与调用时 provider/model；
 retry、`Usage`、模型失败/取消按 request id 关联，失败请求不补零用量。当前回合与跨回合重放共用工具输出
-投影，每次调用使用唯一 `ItemId`，完整 output 仍由 store 持久化并经端口按范围重取。动态 system 选择与
-现有确定性压缩共用一份预算账本，强制超限走 `ContextExhausted`；不引入总结模型，也不删除权威历史。
-上述能力尚未实现。
+投影已经实现（见上文两条实现约束），但每次调用的唯一 `ItemId`、完整 output 经端口按范围重取
+（`read_tool_output`）尚未实现。动态 system 选择与现有确定性压缩共用一份预算账本，强制超限走
+`ContextExhausted`；不引入总结模型，也不删除权威历史。上述其余能力尚未实现。
 
 ## 验证
 

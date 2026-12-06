@@ -275,6 +275,7 @@ impl TimelineFold {
                 output: (!output.is_empty()).then(|| output.clone()),
                 ok: Some(*ok),
                 duration_ms: Some(*duration_ms),
+                round: None,
             },
             (*item_id).or(started_item),
         );

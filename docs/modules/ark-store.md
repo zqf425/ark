@@ -8,7 +8,8 @@
 
 条目投影把一次工具调用的 `ToolCallStarted` 与 `ToolCallFinished` 折叠为**单个** `ToolCall` 条目：
 结果（output/ok/duration_ms）内嵌在该条目的 tool payload 中，不会产生独立的 `ToolResult` 条目。
-下游（如组合根的回合种子回放）必须按此折叠形状消费，不得假设两条目配对。
+`ToolCallStarted.round` 同样写进 payload（`ToolCallFinished` 不得清空它），供回合种子回放按模型
+轮次重建 assistant 行。下游（如组合根的回合种子回放）必须按此折叠形状消费，不得假设两条目配对。
 
 终态 `TurnFailed` 事件同样由条目投影折叠：每个失败的回合产出一个 `error` 条目（ID 取事件
 `item_id`，旧日志缺字段时回退 `ark_common::keyed_item_id("turn_failed:{turn_id}")`，

@@ -36,7 +36,8 @@ ark 自己的开发规范就是 `AGENTS.md`,但模型看不到它。本需求为
 
 ### 2. 注入点与形状
 
-注入为**动态尾部的一条 system 消息**,紧跟 skills 目录之后、memory 之前:
+注入为**一条 system 消息**,父路径放在静态前缀之后、重放历史之前(子路径仍在角色行之后、
+skill tail 之前):
 
 ```text
 [project instructions]
@@ -45,6 +46,9 @@ ark 自己的开发规范就是 `AGENTS.md`,但模型看不到它。本需求为
 
 - 不进入静态前缀(`seed_prefix`):文件内容随工作区变化,放进前缀会破坏"前缀字节稳定"
   的 prompt-cache 不变量,也会让不同工作区的线程共享缓存失效。
+- 父路径把它放在重放历史**之前**而不是动态尾部:对单个线程而言它是工作区常量,只有切换
+  工作区才会变;放在历史之前可以跨轮次与跨回合留在 provider 的缓存前缀里,而放在请求末尾
+  意味着每轮都要重读最多 32 KiB。动态尾部只保留每回合真正变化的内容。
 - 父路径(`wiring/turns.rs::parent_seed`)与子路径(`child.rs::child_seed`)都注入:
   子代理与父代理面对同一个工作区,拿同一份项目说明。子路径插在 `CHILD_ROLE_LINE` 之后、
   skill tail 之前,保持"角色行紧跟共享前缀"的既有字节布局。
@@ -58,9 +62,10 @@ ark 自己的开发规范就是 `AGENTS.md`,但模型看不到它。本需求为
 
 ### 4. 与 skills/memory 的顺序
 
-动态尾部固定为:skills catalog/instructions → **project instructions** → memory →
-completion inbox → thread plan。项目指令排在 memory 之前:它是"仓库说什么",优先级高于
-"用户记了什么";thread plan 仍必须最后(最贴近新用户消息,见 arkd 设计既有约束)。
+父回合 seed 的稳定段为:静态前缀 → **project instructions** → 重放历史;动态尾部固定为:
+skills catalog/instructions → memory → completion inbox → thread plan。项目指令排在 memory 之前:
+它是"仓库说什么",优先级高于"用户记了什么";thread plan 仍必须最后(最贴近模型的下一次输出,
+见 arkd 设计既有约束)。
 
 ## 验收
 

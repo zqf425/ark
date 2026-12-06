@@ -2,8 +2,12 @@
 
 ## 状态
 
-- **当前实现**：`ark-agent` 每个模型轮次都发送完整 history 与完整 tool schema；跨回合重放把工具输出截到
-  16 KiB，但当前回合内工具结果直接进入 history，没有统一的二次模型投影。
+- **当前实现**：`ark-agent` 每个模型轮次都发送完整 history 与完整 tool schema；当前回合与跨回合重放
+  共用同一个有界工具输出投影（`context::project_tool_output`，16 KiB 预算、头尾保留并标注省略字节），
+  重放按 `ToolPayload.round` 重建活回合发出的 assistant 行。
+- **当前实现**：父回合 seed 分成稳定段（静态前缀 → 项目指令 → 重放历史）与 `ModelSeed.dynamic_tail`
+  （skills、委派策略、memory、completion inbox、线程计划），后者由 reactor 追加在每个请求的最后，
+  使上一回合的请求整体成为新请求的前缀。
 - **当前实现**：每个模型轮次前执行确定性 checkpoint；动态 system 上下文受保护，不参与 checkpoint 折叠。
 - **当前实现**：provider 原生 usage 已持久化并可投影到线程用量与 LLM round 诊断，但没有请求构成归因。
 - **本方案**：arkd 0.2.0 独立只读检视于 2026-11-29 返回 `VERDICT: PASS`，无未解决 P0/P1 findings；仍需用户检视，方可批准实现。本文不构成实现授权。
@@ -36,23 +40,26 @@ P0 必须用当前版本重新测量。
 
 ### 1.2 当前请求链路
 
-父回合 seed 顺序为：
+父回合 seed 的稳定段（`ModelSeed.messages`）顺序为：
 
 1. 静态 `SYSTEM_PROMPT` 与 workspace system line；
-2. durable history；
-3. active skill instructions 与 skill catalog；
-4. project instructions；
-5. delegation policy；
-6. user memory；
-7. child-completion inbox；
-8. thread plan；
-9. 当前用户消息。
+2. project instructions；
+3. durable history；
+4. 当前用户消息。
 
-证据：`apps/arkd/src/wiring/turns.rs:464-498`、`apps/arkd/src/wiring/turn_common.rs:13-78`。
-`Reactor::request()` 每轮克隆 history、追加 staged steering，并附带完整 tool schema
-（`crates/ark-agent/src/service/reactor.rs:455-477`）。当前回合工具结果在
-`service/reactor/tool_batch.rs:288-327,430-442` 直接进入 history；跨回合重放仅在
-`context/replay.rs:24-44` 对工具输出做 16 KiB 前缀截断。
+`ModelSeed.dynamic_tail` 由 reactor 追加在每个请求的最后，顺序为：
+
+1. active skill instructions 与 skill catalog；
+2. delegation policy；
+3. user memory；
+4. child-completion inbox；
+5. thread plan。
+
+证据：`apps/arkd/src/wiring/turns.rs::parent_seed`、`apps/arkd/src/wiring/turn_common.rs`、
+`crates/ark-agent/src/service/reactor.rs::request_messages`。`Reactor::request()` 每轮克隆 history、
+追加 staged steering 与 dynamic tail，并附带完整 tool schema。当前回合工具结果与跨回合重放都经过
+`context::project_tool_output`（`service/reactor/tool_batch.rs::append_tool_history` 与
+`context/replay.rs::model_history`）。
 
 现有主要上界：
 
@@ -65,8 +72,7 @@ P0 必须用当前版本重新测量。
 | completion inbox | 每回合 8 条，每条 detail 1,200 bytes |
 | bash / web_fetch 输出 | 64 KiB |
 | 通用工具输出 | 256 KiB，另有行数上限 |
-| 跨回合工具输出重放 | 16 KiB |
-| 当前回合工具输出重放 | 无统一二次 cap |
+| 当前回合与跨回合的模型可见工具输出 | 同一投影，16 KiB 预算（头 75% / 尾 25% + 省略标注） |
 
 现有压缩已经覆盖完整请求预算，包含静态/动态 system、tool schema、steering、checkpoint、最近尾部、
 framing 与 1024 token 安全余量；未知 provider window 使用 256,000 fallback。压缩不调用总结模型，
@@ -278,6 +284,12 @@ tool-role `ModelMessage` 增加仅限内部使用的 `tool_output` reference（`
 `ambiguous_legacy_item`，不猜测读取哪一个。
 
 #### 5.1.2 统一模型可见投影
+
+**已实现部分**：`ark-agent::context::project_tool_output` 是唯一投影宿主，当前回合
+（`append_tool_history`）与跨回合重放（`model_history`）都调用它，预算为 16 KiB 字节（与重放原有
+预算一致，因此重放 token 不增加，活回合 token 下降），超限时在 UTF-8 边界保留头部 75%、尾部 25%
+并标注省略字节数；完整 output 仍原样持久化。下文 2,000 token 预算、工具感知保留与 receipt
+仍属待实现目标。
 
 `ark-agent::context` 提供一个纯投影函数，当前回合与跨回合重放都调用它。输入包含工具名、完整
 tool-returned output、`ok`、duration、detail、item id 与完整字节数；输出才是进入 history 的 tool result。

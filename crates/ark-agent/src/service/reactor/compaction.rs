@@ -148,6 +148,9 @@ impl Reactor {
         // to throw it away again is what the request builder used to do here.
         let mut messages = protected.to_vec();
         messages.extend(self.staged_messages());
+        // The dynamic tail is not foldable and rides every request, so the
+        // budget must count it or the fold would overshoot the threshold.
+        messages.extend(self.dynamic_tail.iter().cloned());
         ModelRequest {
             messages,
             tools: self.tools_schema.clone(),

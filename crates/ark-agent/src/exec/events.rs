@@ -227,6 +227,7 @@ impl TurnEvents {
         call_id: &str,
         tool: &str,
         arguments: serde_json::Value,
+        round: u32,
     ) -> RuntimeEvent {
         RuntimeEvent::ToolCallStarted {
             seq: Self::UNASSIGNED,
@@ -237,6 +238,7 @@ impl TurnEvents {
             call_id: call_id.to_string(),
             tool: tool.to_string(),
             arguments,
+            round: Some(round),
         }
     }
 
@@ -401,7 +403,7 @@ mod tests {
             events.turn_aborted("y"),
             events.text_delta(ItemId::new(), "d"),
             events.reasoning_delta(ItemId::new(), "r"),
-            events.tool_call_started("c", "read", serde_json::json!({ "path": "a.rs" })),
+            events.tool_call_started("c", "read", serde_json::json!({ "path": "a.rs" }), 1),
             events.tool_call_finished("c", "read", true, 5, "contents".to_string(), None),
             events.usage(Usage::new(1, 1)),
         ];

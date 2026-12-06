@@ -305,7 +305,8 @@ impl AgentTurnRunner {
             &job.source,
             &snapshot.subagents,
         );
-        let seed = self.parent_seed(&workspace, history, &source_text, inbox, &plan, delegation);
+        let (seed_messages, dynamic_tail) =
+            self.parent_seed(&workspace, history, &source_text, inbox, &plan, delegation);
         let provider = resolve_thread_provider(
             &self.providers,
             thread.runtime.provider_id.as_deref(),
@@ -322,7 +323,8 @@ impl AgentTurnRunner {
             events,
             cancel: job.cancel.clone(),
             seed: ModelSeed {
-                messages: seed,
+                messages: seed_messages,
+                dynamic_tail,
                 tools: self.tool_registry.schemas(),
                 temperature: provider.as_ref().and_then(|item| item.temperature),
                 max_tokens: provider.as_ref().and_then(|item| item.max_tokens),
@@ -466,13 +468,20 @@ impl AgentTurnRunner {
         Ok((attachments, events, writer, attachment_resolver))
     }
 
-    /// Assemble the parent turn's seed: static prefix, replayed history, then
-    /// the dynamic tail (skills, project instructions, delegation policy,
-    /// memory, completion inbox, thread plan).
+    /// Assemble the parent turn's seed: static prefix, project instructions,
+    /// replayed history, and the per-turn dynamic tail (skills, delegation
+    /// policy, memory, completion inbox, thread plan).
     ///
-    /// Only the static prefix may enter the prompt cache; everything after it
-    /// changes between turns, so it must stay out of the prefix. The plan is
-    /// last on purpose: it must sit closest to the new user message.
+    /// The split is what the provider's prompt cache can reuse. Everything in
+    /// `messages` must stay byte-stable for the thread: the next turn's request
+    /// has to start with the bytes the previous turn sent, and any dynamic row
+    /// placed in front of the previous turn's messages cuts the reusable prefix
+    /// right there. The tail therefore rides the end of every request, where it
+    /// only costs its own size per round.
+    ///
+    /// Project instructions are the one dynamic section that stays in front of
+    /// the history: they are constant for the thread's workspace, so they stay
+    /// cached across rounds and turns, and they can be as large as 32 KiB.
     fn parent_seed(
         &self,
         workspace: &std::path::Path,
@@ -481,25 +490,25 @@ impl AgentTurnRunner {
         inbox: &CompletionInbox,
         plan: &ark_contract::PlanView,
         delegation: Option<ModelMessage>,
-    ) -> Vec<ModelMessage> {
+    ) -> (Vec<ModelMessage>, Vec<ModelMessage>) {
         let resolution = self.skills.resolve_for_turn(source_text);
         let mut seed_messages = super::turn_common::seed_prefix(workspace);
-        seed_messages.extend(history);
-        seed_messages.extend(super::turn_common::skill_tail(&resolution, true));
         super::turn_common::push_project_instructions(workspace, &mut seed_messages);
+        seed_messages.extend(history);
+        let mut dynamic_tail = super::turn_common::skill_tail(&resolution, true);
         if let Some(message) = delegation {
-            seed_messages.push(message);
+            dynamic_tail.push(message);
         }
         if let Some(message) = crate::memory_seed::seed_for_turn(self.memory.as_ref()) {
-            seed_messages.push(message);
+            dynamic_tail.push(message);
         }
         if let Some(message) = inbox.system_message() {
-            seed_messages.push(message);
+            dynamic_tail.push(message);
         }
         if let Some(message) = super::history::plan_seed_message(plan) {
-            seed_messages.push(message);
+            dynamic_tail.push(message);
         }
-        seed_messages
+        (seed_messages, dynamic_tail)
     }
 }
 

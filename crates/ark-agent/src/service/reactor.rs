@@ -56,6 +56,16 @@ pub const USER_INPUT_TOOL: &str = "request_user_input";
 #[derive(Debug, Clone, Default)]
 pub struct ModelSeed {
     pub messages: Vec<ModelMessage>,
+    /// Per-turn dynamic context that changes between turns (skill instructions,
+    /// plan, memory, completion inbox).
+    ///
+    /// It rides the end of every request instead of sitting between the
+    /// history and the new user message: a request that starts with the
+    /// previous turn's bytes is what the provider's prompt cache can reuse, and
+    /// anything placed in front of the previous turn's messages cuts the
+    /// reusable prefix at that point. The cost is that the tail itself is
+    /// re-read on every round, so it must stay small.
+    pub dynamic_tail: Vec<ModelMessage>,
     pub tools: Vec<serde_json::Value>,
     pub temperature: Option<f32>,
     pub max_tokens: Option<u32>,
@@ -137,6 +147,9 @@ pub struct Reactor {
     concurrency: Option<ConcurrencyTable>,
     machine: TurnMachine,
     history: Vec<ModelMessage>,
+    /// Per-turn dynamic context appended after everything the turn appends, so
+    /// the request keeps extending the previous turn's bytes.
+    dynamic_tail: Vec<ModelMessage>,
     pending_user_message: Option<String>,
     assistant_message_item: Option<StreamItem>,
     reasoning_item: Option<StreamItem>,
@@ -313,6 +326,7 @@ impl Reactor {
             concurrency,
             machine,
             history: seed.messages,
+            dynamic_tail: seed.dynamic_tail,
             pending_user_message: None,
             assistant_message_item: None,
             reasoning_item: None,
@@ -550,11 +564,13 @@ impl Reactor {
     }
 
     /// The model-visible messages: the history plus the corrections staged for
-    /// the in-flight round. Split out so a caller that already built the
-    /// request can refresh only the messages after the history changed.
+    /// the in-flight round, then the per-turn dynamic tail. Split out so a
+    /// caller that already built the request can refresh only the messages
+    /// after the history changed.
     fn request_messages(&self) -> Vec<ModelMessage> {
         let mut messages = self.history.clone();
         messages.extend(self.staged_messages());
+        messages.extend(self.dynamic_tail.iter().cloned());
         messages
     }
 

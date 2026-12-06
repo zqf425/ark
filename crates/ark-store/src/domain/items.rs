@@ -22,6 +22,14 @@ fn build(id: ItemId, turn: TurnId, kind: ItemKind, at: DateTime<Utc>) -> ThreadI
     item
 }
 
+/// The `ToolCallStarted` fields the projection reads, grouped as one value.
+struct ToolStarted<'a> {
+    call_id: &'a str,
+    tool: &'a str,
+    arguments: &'a serde_json::Value,
+    round: Option<u32>,
+}
+
 /// The `ToolCallFinished` fields the projection reads, grouped as one value.
 struct ToolFinished<'a> {
     call_id: &'a str,
@@ -250,12 +258,23 @@ impl ItemProjector {
                 call_id,
                 tool,
                 arguments,
+                round,
                 timestamp,
                 ..
             } => {
                 let id =
                     (*item_id).unwrap_or_else(|| keyed_item_id(&format!("tool_call:{call_id}")));
-                self.apply_tool_started(id, *turn_id, call_id, tool, arguments, *timestamp)
+                self.apply_tool_started(
+                    id,
+                    *turn_id,
+                    ToolStarted {
+                        call_id,
+                        tool,
+                        arguments,
+                        round: *round,
+                    },
+                    *timestamp,
+                )
             }
             RuntimeEvent::ToolCallFinished {
                 turn_id,
@@ -442,9 +461,7 @@ impl ItemProjector {
         &mut self,
         id: ItemId,
         turn: TurnId,
-        call_id: &str,
-        tool: &str,
-        arguments: &serde_json::Value,
+        started: ToolStarted<'_>,
         at: DateTime<Utc>,
     ) -> ItemId {
         let id = self.ensure(id, turn, ItemKind::ToolCall, at);
@@ -452,9 +469,12 @@ impl ItemProjector {
             .items
             .get_mut(&id)
             .expect("ensure inserted the tool item");
-        let payload = tool_payload(item, call_id, tool);
-        payload.tool = tool.to_string();
-        payload.arguments = (!arguments.is_null()).then(|| arguments.clone());
+        let payload = tool_payload(item, started.call_id, started.tool);
+        payload.tool = started.tool.to_string();
+        payload.arguments = (!started.arguments.is_null()).then(|| started.arguments.clone());
+        // Carried through so the next turn can rebuild the assistant row the
+        // live turn sent; `apply_tool_finished` must not clear it.
+        payload.round = started.round;
         item.status = ItemStatus::Streaming;
         id
     }
@@ -628,6 +648,7 @@ fn tool_payload<'a>(item: &'a mut ThreadItem, call_id: &str, tool: &str) -> &'a 
         output: None,
         ok: None,
         duration_ms: None,
+        round: None,
     })
 }
 
@@ -723,6 +744,7 @@ mod tests {
                 call_id: "call_1".into(),
                 tool: "read".into(),
                 arguments: serde_json::json!({ "path": "src/main.rs" }),
+                round: Some(1),
             },
             RuntimeEvent::ToolCallFinished {
                 seq: 2,
@@ -801,6 +823,7 @@ mod tests {
                 call_id: "call_1".into(),
                 tool: "read".into(),
                 arguments: serde_json::json!({ "path": "src/main.rs" }),
+                round: None,
             },
             RuntimeEvent::UserInputRequested {
                 seq: 2,
