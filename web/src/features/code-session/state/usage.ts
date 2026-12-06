@@ -143,9 +143,16 @@ export function seedUsage(
   if (usage.activeMs !== null && state.usage?.activeMs != null) {
     usage = { ...usage, activeMs: Math.max(usage.activeMs, state.usage.activeMs) }
   }
+  const responseContextSeq = response.last_context_usage_seq ?? 0
+  const useResponseContext =
+    response.last_context_usage != null && responseContextSeq >= state.contextUsageSeq
   return {
     ...state,
     usage,
+    contextUsage: useResponseContext ? response.last_context_usage ?? null : state.contextUsage,
+    contextUsageSeq: useResponseContext
+      ? Math.max(state.contextUsageSeq, responseContextSeq)
+      : state.contextUsageSeq,
     usageTurns: Math.max(state.usageTurns ?? 0, response.turns),
     usageRequest: null,
     usageTail: null,

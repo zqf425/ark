@@ -155,8 +155,8 @@
 /* ---------- context structure ---------- */
 
 .ark-context-popover {
-  width: 320px;
-  max-width: min(320px, 90vw);
+  width: 340px;
+  max-width: min(340px, 90vw);
 }
 
 .ark-context-popover__head {
@@ -179,6 +179,7 @@
 
 .ark-context-popover__head span {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* A square-cornered meter: it is an instrument scale, not a pill. */
@@ -211,13 +212,21 @@
   min-width: 2px;
 }
 
+.ark-context-popover__seg--used { background: var(--ark-accent); }
+.ark-context-popover__bar--capacity.is-warn .ark-context-popover__seg--used { background: var(--ark-warn); }
 .ark-context-popover__seg--tools { background: var(--console-blue); }
 .ark-context-popover__seg--system { background: var(--ark-skill); }
-.ark-context-popover__seg--skills { background: var(--ark-ok); }
 .ark-context-popover__seg--messages { background: var(--ark-warn); }
-.ark-context-popover__seg--reasoning { background: var(--ark-text-faint); }
-.ark-context-popover__seg--checkpoint { background: var(--ark-accent); }
 .ark-context-popover__seg--other { background: var(--ark-border-strong); }
+
+.ark-context-popover__section-title {
+  margin: 10px 0 5px;
+  color: var(--ark-text-dim);
+  font-family: var(--ark-display);
+  font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
 
 .ark-context-popover__status {
   margin: 0;

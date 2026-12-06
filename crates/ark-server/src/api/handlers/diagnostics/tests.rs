@@ -483,6 +483,61 @@ fn thread_usage_keeps_the_latest_valid_prompt_reading() {
 }
 
 #[test]
+fn thread_usage_keeps_the_latest_context_composition_and_sequence() {
+    let thread = ThreadId::new();
+    let turn = TurnId::new();
+    let first = ark_contract::ContextUsage {
+        estimated_prompt_tokens: 120,
+        system_tokens: 20,
+        tool_tokens: 80,
+        message_tokens: 15,
+        other_tokens: 5,
+    };
+    let latest = ark_contract::ContextUsage {
+        estimated_prompt_tokens: 150,
+        system_tokens: 25,
+        tool_tokens: 90,
+        message_tokens: 30,
+        other_tokens: 5,
+    };
+    let events = vec![
+        started(1, thread, turn, 0, 0),
+        RuntimeEvent::Usage {
+            seq: 2,
+            thread_id: thread,
+            turn_id: turn,
+            timestamp: at(2),
+            usage: Usage::new(120, 30),
+        },
+        RuntimeEvent::ContextUsage {
+            seq: 3,
+            thread_id: thread,
+            turn_id: turn,
+            timestamp: at(3),
+            context: first,
+        },
+        RuntimeEvent::Usage {
+            seq: 4,
+            thread_id: thread,
+            turn_id: turn,
+            timestamp: at(4),
+            usage: Usage::default(),
+        },
+        RuntimeEvent::ContextUsage {
+            seq: 5,
+            thread_id: thread,
+            turn_id: turn,
+            timestamp: at(5),
+            context: latest,
+        },
+    ];
+    let response = aggregate_thread_usage(thread, &events);
+    assert_eq!(response.last_valid_prompt_tokens, Some(120));
+    assert_eq!(response.last_context_usage, Some(latest));
+    assert_eq!(response.last_context_usage_seq, Some(5));
+}
+
+#[test]
 fn per_turn_usage_keeps_every_turn_regardless_of_page_bounds() {
     let thread = ThreadId::new();
     let mut events = Vec::new();

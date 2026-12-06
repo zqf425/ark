@@ -1,4 +1,5 @@
 import type {
+  ContextUsage,
   LoadStatus,
   ItemId,
   PendingApprovalView,
@@ -172,6 +173,10 @@ export type ItemsSnapshot = {
   usageTail: UsageTailNode | null
   /** Highest request watermark incorporated by an HTTP usage seed. */
   usageSeedSeq: number
+  /** Newest runtime-estimated request composition; never provider billing data. */
+  contextUsage: ContextUsage | null
+  /** Durable sequence of `contextUsage`, used to reject stale HTTP seeds. */
+  contextUsageSeq: number
   /** Streaming window of the in-flight model round; null between rounds. */
   roundWindow: RoundWindow | null
   /** Per-turn clocks (snapshot-seeded, live-extended). */

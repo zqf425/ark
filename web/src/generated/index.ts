@@ -7,6 +7,7 @@ export type { ItemId } from "./ItemId";
 export type { ChildId } from "./ChildId";
 export type { AttachmentId } from "./AttachmentId";
 export type { Usage } from "./Usage";
+export type { ContextUsage } from "./ContextUsage";
 export type { ArkErrorCode } from "./ArkErrorCode";
 export type { ArkErrorPayload } from "./ArkErrorPayload";
 export type { ThreadSummary } from "./ThreadSummary";

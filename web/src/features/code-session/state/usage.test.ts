@@ -175,6 +175,41 @@ describe('seedUsage cache counters', () => {
     expect(legacy.usage?.lastPromptTokens).toBeNull()
   })
 
+  it('seeds the latest request composition and rejects an older live overwrite', () => {
+    const context = {
+      estimated_prompt_tokens: 100,
+      system_tokens: 20,
+      tool_tokens: 50,
+      message_tokens: 25,
+      other_tokens: 5
+    }
+    const response: ThreadUsageResponse = {
+      thread_id: THREAD_ID,
+      turns: 1,
+      samples: 1,
+      turn_usage: [],
+      prompt_tokens: 100,
+      completion_tokens: 10,
+      total_tokens: 110,
+      last_valid_prompt_tokens: 100,
+      last_context_usage: context,
+      last_context_usage_seq: 10
+    }
+    const seeded = seedUsage(pendingUsage(), response, SNAPSHOT_REQUEST)
+    expect(seeded.contextUsage).toEqual(context)
+    expect(seeded.contextUsageSeq).toBe(10)
+
+    const newerLive = {
+      ...emptyItemsState(),
+      usageRequest: SNAPSHOT_REQUEST,
+      contextUsage: { ...context, estimated_prompt_tokens: 120 },
+      contextUsageSeq: 12
+    }
+    const kept = seedUsage(newerLive, response, SNAPSHOT_REQUEST)
+    expect(kept.contextUsage?.estimated_prompt_tokens).toBe(120)
+    expect(kept.contextUsageSeq).toBe(12)
+  })
+
   it('marks a non-empty server aggregate incomplete when optional totals are absent', () => {
     const seeded = seedUsage(pendingUsage(), {
       thread_id: THREAD_ID,

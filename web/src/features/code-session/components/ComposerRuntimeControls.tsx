@@ -21,18 +21,16 @@ import { useI18n } from '../../../shared/i18n'
 import type { MessageKey } from '../../../shared/i18n'
 import { translateNow } from '../../../shared/i18n/current'
 import { describeError } from '../../../shared/api/error-describe'
-import type { SkillSummary, ThreadRuntimeSettings, WorkspaceView } from '../../../shared/contracts'
+import type { ThreadRuntimeSettings, WorkspaceView } from '../../../shared/contracts'
 import { compactThread, updateThread } from '../api/threads-api'
 import { pickWorkspaceFolder } from '../api/workspace-api'
 import { getWorkspaceView, validateWorkspace } from '../../settings/api/workspace-api'
-import { listThreadSkills } from '../api/skills-api'
 import { getRuntimeConfig } from '../../settings/api/settings-api'
 import { useProviders } from '../../settings/hooks/use-providers'
 import { useCodeSessionStore } from '../state/store'
 import { canSaveRuntime } from './session-runtime-guard'
-import { useContextLimit } from '../hooks/use-context-limit'
+import { useContextLimit, type ContextReading } from '../hooks/use-context-limit'
 import { useThreadRuntime } from '../hooks/use-thread-runtime'
-import { orderedItems } from '../state/selectors'
 import { CONTEXT_CATEGORY_ORDER, contextStructure, type ContextCategoryKey, type ContextStructure } from './context-structure'
 import { workspaceBasename, workspaceOptions } from './workspace-options'
 import { formatTokens } from '../../../shared/format'
@@ -424,27 +422,189 @@ const RING_RADIUS = 10.5
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 const RING_STROKE = 2.5
 
-/** Stable empty view for the closed-popover memo. */
-const CLOSED_ITEM_VIEW: { itemOrder: string[]; itemsById: Record<string, never> } = {
-  itemOrder: [],
-  itemsById: {}
-}
-
 const CATEGORY_LABEL: Record<ContextCategoryKey, MessageKey> = {
   tools: 'canvas.context.tools',
   system: 'canvas.context.system',
-  skills: 'canvas.context.skills',
   messages: 'canvas.context.messages',
-  reasoning: 'canvas.context.reasoning',
-  checkpoint: 'canvas.context.checkpoint',
   other: 'canvas.context.other'
 }
 
+type ContextMeterValues = {
+  limit: number | null
+  used: number | null
+  ratio: number | null
+  percent: number | null
+  thresholdRatio: number | null
+  warn: boolean
+  free: number | null
+  freeRatio: number | null
+  statusKey: MessageKey
+}
+
+function contextMeterValues(reading: ContextReading, used: number | null): ContextMeterValues {
+  const limit = reading.window && reading.window > 0 ? reading.window : null
+  const ratio = limit && used != null ? Math.min(1, Math.max(0, used / limit)) : null
+  const percent = ratio == null ? null : Math.round(ratio * 100)
+  const thresholdRatio =
+    limit && reading.threshold != null ? Math.min(1, Math.max(0, reading.threshold / limit)) : null
+  const warn = ratio != null && thresholdRatio != null && ratio >= thresholdRatio
+  const free = limit && used != null ? Math.max(0, limit - used) : null
+  const freeRatio = limit && free != null ? free / limit : null
+  const statusKey: MessageKey = ratio == null
+    ? 'canvas.context.unknownUsage'
+    : ratio >= 1 && thresholdRatio != null
+      ? 'canvas.context.overLimit'
+      : thresholdRatio != null && ratio >= thresholdRatio
+        ? 'canvas.context.nearLimit'
+        : 'canvas.context.hasRoom'
+  return { limit, used, ratio, percent, thresholdRatio, warn, free, freeRatio, statusKey }
+}
+
+function ContextCapacity({ meter, reading }: { meter: ContextMeterValues; reading: ContextReading }): JSX.Element {
+  const { t } = useI18n()
+  return (
+    <>
+      <div
+        className={`ark-context-popover__bar ark-context-popover__bar--capacity${meter.warn ? ' is-warn' : ''}`}
+        role="img"
+        aria-label={t('canvas.context.capacity')}
+      >
+        <span className="ark-context-popover__seg ark-context-popover__seg--used" style={{ width: `${(meter.ratio ?? 0) * 100}%` }} />
+        {meter.thresholdRatio != null ? (
+          <span
+            className="ark-context-popover__mark"
+            style={{ left: `${meter.thresholdRatio * 100}%` }}
+            title={t('canvas.context.threshold', { tokens: formatTokens(reading.threshold ?? 0) })}
+          />
+        ) : null}
+      </div>
+      <p className={`ark-context-popover__status${meter.warn ? ' is-warn' : ''}`}>{t(meter.statusKey)}</p>
+      {meter.limit ? (
+        <p className="ark-context-popover__note">
+          {t('canvas.context.window', { tokens: formatTokens(meter.limit) })}
+          {reading.threshold != null
+            ? t('canvas.context.thresholdNote', { tokens: formatTokens(reading.threshold) })
+            : ''}
+        </p>
+      ) : null}
+      {meter.free != null && meter.freeRatio != null ? (
+        <div className="ark-context-popover__rows">
+          <div className="ark-context-popover__row is-free">
+            <span className="ark-context-popover__swatch" />
+            <span className="ark-context-popover__label">{t('canvas.context.free')}</span>
+            <span className="ark-context-popover__value">
+              {t('canvas.context.freeSegment', { tokens: formatTokens(meter.free), percent: Math.round(meter.freeRatio * 100) })}
+            </span>
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+function ContextComposition({ structure, available }: { structure: ContextStructure; available: boolean }): JSX.Element {
+  const { t } = useI18n()
+  return (
+    <>
+      <p className="ark-context-popover__section-title">{t('canvas.context.composition')}</p>
+      {available ? (
+        <>
+          <div className="ark-context-popover__bar" role="img" aria-label={t('canvas.context.composition')}>
+            {structure.segments.filter((segment) => segment.ratio > 0).map((segment) => (
+              <span
+                key={segment.key}
+                className={`ark-context-popover__seg ark-context-popover__seg--${segment.key}`}
+                style={{ width: `${segment.ratio * 100}%` }}
+              />
+            ))}
+          </div>
+          <div className="ark-context-popover__rows">
+            {CONTEXT_CATEGORY_ORDER.map((key) => {
+              const segment = structure.segments.find((entry) => entry.key === key)
+              if (!segment) return null
+              return (
+                <div className="ark-context-popover__row" key={key}>
+                  <span className={`ark-context-popover__swatch ark-context-popover__seg--${key}`} />
+                  <span className="ark-context-popover__label">{t(CATEGORY_LABEL[key])}</span>
+                  <span className="ark-context-popover__value">
+                    {t('canvas.context.segment', { tokens: formatTokens(segment.tokens), percent: Math.round(segment.ratio * 100) })}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </>
+      ) : (
+        <p className="ark-context-popover__note">{t('canvas.context.unknownComposition')}</p>
+      )}
+    </>
+  )
+}
+
+function ContextPopover({
+  meter,
+  reading,
+  structure,
+  available,
+  compacting,
+  onCompact
+}: {
+  meter: ContextMeterValues
+  reading: ContextReading
+  structure: ContextStructure
+  available: boolean
+  compacting: boolean
+  onCompact: () => void
+}): JSX.Element {
+  const { t } = useI18n()
+  return (
+    <div className="ark-composer__popover ark-context-popover" role="group" aria-label={t('canvas.context.title')}>
+      <div className="ark-context-popover__head">
+        <strong>{t('canvas.context.title')}</strong>
+        <span>
+          {meter.limit == null
+            ? t('canvas.context.noLimit')
+            : meter.used == null
+              ? t('canvas.context.unknownUsage')
+              : t('canvas.context.reading', {
+                  used: formatTokens(meter.used),
+                  limit: formatTokens(meter.limit),
+                  percent: meter.percent ?? 0
+                })}
+        </span>
+      </div>
+      <ContextCapacity meter={meter} reading={reading} />
+      <ContextComposition structure={structure} available={available} />
+      <p className="ark-context-popover__note">{t('canvas.context.estimateHint')}</p>
+      <Button size="sm" variant="primary" block disabled={compacting} onClick={onCompact}>
+        {compacting ? t('common.refreshing') : t('session.context.compact')}
+      </Button>
+    </div>
+  )
+}
+
+function useCompactContext(threadId: string | null): { compacting: boolean; compact: () => Promise<void> } {
+  const { t } = useI18n()
+  const toast = useToast()
+  const [compacting, setCompacting] = useState(false)
+  const compact = async (): Promise<void> => {
+    if (!threadId || compacting) return
+    setCompacting(true)
+    try {
+      await compactThread(threadId)
+      toast.push('success', t('session.context.compacted'))
+    } catch (error) {
+      toast.push('error', t('session.context.compact'), describeError(error, translateNow))
+    } finally {
+      setCompacting(false)
+    }
+  }
+  return { compacting, compact }
+}
+
 /**
- * The ring is the compact entry point; its popover shows the *shape* of the
- * durable conversation (render rows + loaded skills) beside the authoritative
- * prompt-token total. Token arithmetic stays in `ark-agent::TokenEstimator` —
- * this panel deliberately does not estimate tokens from text.
+ * The ring is the compact entry point; its popover separates authoritative
+ * token capacity from the runtime-estimated request composition.
  */
 export function ContextRing({
   threadId,
@@ -454,32 +614,17 @@ export function ContextRing({
   stagedRuntime?: ThreadRuntimeSettings
 }): JSX.Element | null {
   const { t } = useI18n()
-  const toast = useToast()
   const usage = useCodeSessionStore((s) => s.usage)
-  const itemOrder = useCodeSessionStore((s) => s.itemOrder)
-  const itemsById = useCodeSessionStore((s) => s.itemsById)
+  const contextUsage = useCodeSessionStore((s) => s.contextUsage)
   const [open, setOpen] = useState(false)
-  const [skills, setSkills] = useState<SkillSummary[]>([])
-  const [compacting, setCompacting] = useState(false)
+  const { compacting, compact } = useCompactContext(threadId)
   const rootRef = useRef<HTMLDivElement | null>(null)
 
   useDismiss(open, rootRef, () => setOpen(false))
 
-  useEffect(() => {
-    if (!open || !threadId) return
-    let active = true
-    void listThreadSkills(threadId)
-      .then((view) => { if (active) setSkills([...view.base_skills, ...view.extra_skills]) })
-      .catch(() => { if (active) setSkills([]) })
-    return () => { active = false }
-  }, [open, threadId])
-
-  // While the popover is closed, feed a stable empty view into the memo: token
-  // deltas must not rescan the whole conversation for a hidden panel.
-  const snapshot = open ? { itemOrder, itemsById } : CLOSED_ITEM_VIEW
   const structure: ContextStructure = useMemo(
-    () => contextStructure(orderedItems(snapshot), skills),
-    [snapshot, skills]
+    () => contextStructure(contextUsage),
+    [contextUsage]
   )
 
   // The meter must divide by the window of the model the *next turn* uses:
@@ -499,43 +644,13 @@ export function ContextRing({
 
   if (!threadId) return null
 
-  // The ring fills against the model's real context window; the compaction
-  // threshold rides inside it as the warning line (`threshold / window`).
-  const limit = reading.window && reading.window > 0 ? reading.window : null
-  const used = usage?.lastPromptTokens ?? null
-  const ratio = limit && used != null ? Math.min(1, Math.max(0, used / limit)) : null
-  const percent = ratio == null ? null : Math.round(ratio * 100)
-  const thresholdRatio =
-    limit && reading.threshold != null ? Math.min(1, Math.max(0, reading.threshold / limit)) : null
-  const warn = ratio != null && thresholdRatio != null && ratio >= thresholdRatio
-  const free = limit && used != null ? Math.max(0, limit - used) : null
-  const freeRatio = limit && free != null ? free / limit : null
-  const compact = async (): Promise<void> => {
-    if (!threadId || compacting) return
-    setCompacting(true)
-    try {
-      await compactThread(threadId)
-      toast.push('success', t('session.context.compacted'))
-    } catch (error) {
-      toast.push('error', t('session.context.compact'), describeError(error, translateNow))
-    } finally {
-      setCompacting(false)
-    }
-  }
-
-  const statusKey = ratio == null
-    ? 'canvas.context.unknownUsage'
-    : ratio >= 1 && thresholdRatio != null
-      ? 'canvas.context.overLimit'
-      : thresholdRatio != null && ratio >= thresholdRatio
-        ? 'canvas.context.nearLimit'
-        : 'canvas.context.hasRoom'
+  const meter = contextMeterValues(reading, usage?.lastPromptTokens ?? null)
 
   return (
     <div className="ark-composer__pick ark-composer__pick--end" ref={rootRef}>
       <button
         type="button"
-        className={`ark-composer__ring${warn ? ' is-warn' : ''}`}
+        className={`ark-composer__ring${meter.warn ? ' is-warn' : ''}`}
         aria-label={t('canvas.context.title')}
         aria-expanded={open}
         title={t('canvas.context.title')}
@@ -548,86 +663,25 @@ export function ContextRing({
             cy={RING_SIZE / 2}
             r={RING_RADIUS}
             fill="none"
-            stroke={warn ? 'var(--ark-warn)' : 'var(--ark-accent)'}
+            stroke={meter.warn ? 'var(--ark-warn)' : 'var(--ark-accent)'}
             strokeWidth={RING_STROKE}
             strokeLinecap="round"
             strokeDasharray={RING_CIRCUMFERENCE}
-            strokeDashoffset={RING_CIRCUMFERENCE * (1 - (ratio ?? 0))}
+            strokeDashoffset={RING_CIRCUMFERENCE * (1 - (meter.ratio ?? 0))}
             transform={`rotate(-90 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
           />
         </svg>
-        <span className="ark-composer__ring-num">{percent == null ? '·' : `${percent}%`}</span>
+        <span className="ark-composer__ring-num">{meter.percent == null ? '·' : `${meter.percent}%`}</span>
       </button>
       {open ? (
-        <div className="ark-composer__popover ark-context-popover" role="group" aria-label={t('canvas.context.title')}>
-          <div className="ark-context-popover__head">
-            <strong>{t('canvas.context.title')}</strong>
-            <span>
-              {limit == null
-                ? t('canvas.context.noLimit')
-                : used == null
-                  ? t('canvas.context.unknownUsage')
-                  : t('canvas.usage.context', { used: formatTokens(used), limit: formatTokens(limit), percent: percent ?? 0 })}
-            </span>
-          </div>
-          <div className="ark-context-popover__bar" role="img" aria-label={t('canvas.context.title')}>
-            {structure.segments.filter((segment) => segment.ratio > 0).map((segment) => (
-              <span
-                key={segment.key}
-                className={`ark-context-popover__seg ark-context-popover__seg--${segment.key}`}
-                style={{ width: `${segment.ratio * 100}%` }}
-              />
-            ))}
-            {thresholdRatio != null ? (
-              <span
-                className="ark-context-popover__mark"
-                style={{ left: `${thresholdRatio * 100}%` }}
-                title={t('canvas.context.threshold', { tokens: formatTokens(reading.threshold ?? 0) })}
-              />
-            ) : null}
-          </div>
-          <p className={`ark-context-popover__status${warn ? ' is-warn' : ''}`}>{t(statusKey)}</p>
-          {limit ? (
-            <p className="ark-context-popover__note">
-              {t('canvas.context.window', { tokens: formatTokens(limit) })}
-              {reading.threshold != null
-                ? t('canvas.context.thresholdNote', { tokens: formatTokens(reading.threshold) })
-                : ''}
-            </p>
-          ) : null}
-          <div className="ark-context-popover__rows">
-            {CONTEXT_CATEGORY_ORDER.map((key) => {
-              const segment = structure.segments.find((entry) => entry.key === key)
-              if (!segment) return null
-              return (
-                <div className="ark-context-popover__row" key={key}>
-                  <span className={`ark-context-popover__swatch ark-context-popover__seg--${key}`} />
-                  <span className="ark-context-popover__label">{t(CATEGORY_LABEL[key])}</span>
-                  <span className="ark-context-popover__value">
-                    {t('canvas.context.segment', {
-                      items: segment.items,
-                      chars: formatTokens(segment.chars),
-                      percent: Math.round(segment.ratio * 100)
-                    })}
-                  </span>
-                </div>
-              )
-            })}
-            {free != null && freeRatio != null ? (
-              <div className="ark-context-popover__row is-free">
-                <span className="ark-context-popover__swatch" />
-                <span className="ark-context-popover__label">{t('canvas.context.free')}</span>
-                <span className="ark-context-popover__value">
-                  {t('canvas.context.freeSegment', { chars: formatTokens(free), percent: Math.round(freeRatio * 100) })}
-                </span>
-              </div>
-            ) : null}
-          </div>
-          <p className="ark-context-popover__note">{t('canvas.context.estimateHint')}</p>
-          <Button size="sm" variant="primary" block disabled={compacting || !threadId} onClick={() => void compact()}>
-            {compacting ? t('common.refreshing') : t('session.context.compact')}
-          </Button>
-        </div>
+        <ContextPopover
+          meter={meter}
+          reading={reading}
+          structure={structure}
+          available={contextUsage != null}
+          compacting={compacting}
+          onCompact={() => void compact()}
+        />
       ) : null}
     </div>
   )
@@ -637,9 +691,8 @@ export function ContextRing({
 
 /**
  * ONE pill opens the shared two-level provider -> model menu: the left column
- * lists providers, the right column only that provider's models, and picking a
+ * lists providers, the right column only that provider's models; picking a
  * model pins both ids together. Reasoning effort stays in the menu footer.
- * Re-reads stored overrides on open and writes through PATCH /v1/threads/{id}.
  */
 export function ModelPicker({ threadId, stagedRuntime, onStagedChange }: RuntimePickerProps): JSX.Element {
   const { t } = useI18n()

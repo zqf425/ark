@@ -80,7 +80,11 @@
   输入框工具条的 context ring 常驻展示：分母取所选模型真实 `context_window_tokens`（未声明时取
   运行时同源的 256K 默认窗口），`compaction_threshold_tokens` 仅画为环内压缩刻度/警示线；两者都只供
   展示，不参与前端运行时决策。占用读数由 HTTP 快照的 `last_valid_prompt_tokens` 恢复，并由 live
-  `usage` 事件更新；全零样本不覆盖已有读数。provider 限额缓存带 TTL 并定时重取，避免设置修改后永久陈旧。
+  `usage` 事件更新；全零样本不覆盖已有读数。弹窗把“真实 token 占用/可用量”与“请求构成估算”分成两条
+  独立计量条：前者只使用供应商 usage 与窗口，后者只消费 `ContextUsage` 的四个运行时估算桶，按估算总量
+  计算占比。前端不得从渲染行、技能元数据或字符数推算 token；reasoning 不进入后续模型请求，也不在构成
+  中显示。HTTP 种子按 `last_context_usage_seq` 防止旧响应覆盖更新 live 事件。provider 限额缓存带 TTL
+  并定时重取，避免设置修改后永久陈旧。
 - 模型输出的 markdown 渲染集中在 `shared/ui` 的 `Markdown`（marked + DOMPurify 消毒后注入）与
   `code-highlight`（文件预览高亮）：模型输出是不可信输入，任何进入 `dangerouslySetInnerHTML` 的
   HTML 必须先经 DOMPurify；这是展示层能力，不与 Rust 侧业务逻辑双实现。markdown 排版对齐主流

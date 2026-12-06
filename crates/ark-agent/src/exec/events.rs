@@ -5,7 +5,7 @@
 //! ("the writer assigns it") live in exactly one place.
 
 use ark_common::{AttachmentId, ItemId, ThreadId, TurnId, Usage};
-use ark_contract::{RuntimeEvent, ThreadItem, TurnAttachmentOutcome};
+use ark_contract::{ContextUsage, RuntimeEvent, ThreadItem, TurnAttachmentOutcome};
 use chrono::Utc;
 
 /// Diagnostics emitted when one compaction pass finishes.
@@ -364,6 +364,16 @@ impl TurnEvents {
             turn_id: self.turn_id,
             timestamp: Utc::now(),
             usage,
+        }
+    }
+
+    pub fn context_usage(&self, context: ContextUsage) -> RuntimeEvent {
+        RuntimeEvent::ContextUsage {
+            seq: Self::UNASSIGNED,
+            thread_id: self.thread_id,
+            turn_id: self.turn_id,
+            timestamp: Utc::now(),
+            context,
         }
     }
 

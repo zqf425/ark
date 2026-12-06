@@ -366,6 +366,27 @@ describe('items reducer usage and compaction', () => {
     })
   })
 
+  it('记录运行时请求构成估算及其水位', () => {
+    const context = {
+      estimated_prompt_tokens: 100,
+      system_tokens: 20,
+      tool_tokens: 50,
+      message_tokens: 25,
+      other_tokens: 5
+    }
+    let state = emptyItemsState()
+    state = applyEvent(state, {
+      kind: 'context_usage',
+      seq: 7,
+      thread_id: THREAD_ID,
+      turn_id: TURN_ID,
+      timestamp: '2026-11-02T00:00:00Z',
+      context
+    })
+    expect(state.contextUsage).toEqual(context)
+    expect(state.contextUsageSeq).toBe(7)
+  })
+
   it('成本按 sum_opt_f 语义累加：带 cost 的首样本即生效，缺失样本保留累计值', () => {
     let state = emptyItemsState()
     state = applyEvent(state, usageEvent(1, 100, 10, 0.01))

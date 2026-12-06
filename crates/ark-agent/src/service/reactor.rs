@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use ark_common::{ArkError, AttachmentId, ItemId, Result};
-use ark_contract::{item::ItemKind, ThreadItem, TurnAttachmentOutcome};
+use ark_contract::{item::ItemKind, ContextUsage, ThreadItem, TurnAttachmentOutcome};
 use ark_ports::{
     CancelToken, ModelChunk, ModelClient, ModelImage, ModelMessage, ModelRequest, ModelResponse,
     ModelRole, SandboxDecision, SandboxPolicy, SteerEntry, SteerQueue, ToolArgs, ToolCallRef,
@@ -186,6 +186,9 @@ pub struct Reactor {
     last_prompt_estimate: u64,
     /// Latest positive provider prompt-token reading for this turn.
     last_actual_prompt_tokens: Option<u64>,
+    /// Composition of the most recently started request, emitted only after a
+    /// positive provider usage reading confirms that request completed.
+    last_context_usage: Option<ContextUsage>,
     /// A context-length rejection gets one forced compaction retry per turn.
     context_overflow_retried: bool,
 }
@@ -331,6 +334,7 @@ impl Reactor {
             token_scale: 1.0,
             last_prompt_estimate: 0,
             last_actual_prompt_tokens: None,
+            last_context_usage: None,
             context_overflow_retried: false,
         }
     }
@@ -797,7 +801,11 @@ impl Reactor {
         // Clone the Arc so the stream borrows a local, not `self`.
         let model = Arc::clone(&self.model);
         let request = self.request();
-        self.last_prompt_estimate = self.estimate_request(&request);
+        let context = self
+            .estimator()
+            .estimate_request_breakdown_with_schema_costs(&request, &self.tools_schema_cost);
+        self.last_prompt_estimate = context.estimated_prompt_tokens;
+        self.last_context_usage = Some(context);
         let stream = model.stream(request, sender);
         tokio::pin!(stream);
         let started = tokio::time::Instant::now();
@@ -969,7 +977,17 @@ impl Reactor {
         self.reconcile_assistant_item(&response.text).await?;
         self.record_assistant_turn(&response.text, &calls);
         self.machine.note_usage(&usage);
+        let context_usage = self.last_context_usage.take();
         self.writer.append(self.events.usage(usage.clone())).await?;
+        if usage.prompt_tokens > 0 {
+            if let Some(context) = context_usage {
+                // Composition is diagnostic: a failed metadata append must not
+                // turn an already-settled model call into a failed turn.
+                if let Err(error) = self.writer.append(self.events.context_usage(context)).await {
+                    tracing::warn!(%error, "failed to persist context usage estimate");
+                }
+            }
+        }
         self.complete_stream_items().await?;
 
         self.pending_calls = calls.clone();

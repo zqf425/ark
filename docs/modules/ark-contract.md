@@ -80,6 +80,12 @@ runtime 每轮结算的 usage 事件写入（`ark-llm` 解析的 provider payloa
 `prompt_tokens` 读数，用于恢复刷新后的上下文占用。provider 未返回用量时产生的全零样本仍计入
 `samples` 和累计 token，但不能覆盖这个读数；从未出现有效读数时字段缺省，前端保持未知而不是显示 0。
 
+`ContextUsage` 是运行时对单次完整请求的估算构成，四个互斥桶 `system_tokens`、`tool_tokens`、
+`message_tokens`、`other_tokens` 之和等于 `estimated_prompt_tokens`；它不是供应商计费分项。
+`RuntimeEvent::ContextUsage` 在对应的正 `prompt_tokens` usage 之后写入，`ThreadUsageResponse` 以
+`last_context_usage` 与 `last_context_usage_seq` 投影最新一条，供刷新恢复和 live SSE 去重。旧日志没有
+该事件时字段缺省，前端显示“暂无估算”而不是从渲染内容补算。
+
 `TurnUsage.active_ms` / `ThreadUsageResponse.active_ms`（serde default，省略空值）是**活跃时长**
 读数：回合（或整线程）从 `turn_started` 到终态的挂钟时间，扣除停在审批/用户输入门禁上的窗口，
 加计 harness 重试/续跑的回合间退避；由 `ark-server` 的 `ActiveClock` 投影从回合生命周期与门禁

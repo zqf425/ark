@@ -65,7 +65,8 @@ checkpoint 的 `last_turn_id` 初始化 `current_turn`；有合法版本化 mark
 保守失败。items 按每个 item 的 watermark 重放 suffix 中适用的 non-delta 与 delta；usage 把缓存记录
 和 marker 起始的 suffix Usage 按 seq 去重合并。因此重启前即可看到最新 usage，且 Error 后续即使发生
 `TurnStarted(B)` 并推进 session，无 turn id 的 `Error` 仍归属 marker 记录的 append 前回合 A，也不会
-拿 suffix 覆盖 checkpoint 前缀。
+拿 suffix 覆盖 checkpoint 前缀。`ContextUsage` 是与 `Usage` 同轮写入的诊断事件，但不生成
+`UsageRecord`、不进入 `usage.jsonl`；线程用量路由通过窄事件回放单独折叠它，避免把请求估算混入供应商计费总量。
 
 ## 一致性与并发
 

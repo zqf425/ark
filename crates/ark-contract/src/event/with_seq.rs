@@ -222,6 +222,12 @@ impl RuntimeEvent {
                 timestamp,
                 usage
             },
+            ContextUsage {
+                thread_id,
+                turn_id,
+                timestamp,
+                context
+            },
             Error {
                 thread_id,
                 timestamp,

@@ -110,6 +110,11 @@ HTTP 侧批准一条策略表明确拒绝的调用。
   “尾部近因”是适配器相对的：OpenAI chat/responses 族保留为最后一条消息，Anthropic 族会把 system
   行提升进顶层 `system` 字段。已知限制：来自项目指令或工具输出的任意 markdown checkbox 行也会被识别
   为计划行；按来源过滤需行级来源标记，留待独立需求评估。
+- 每个成功模型请求在写入正 `prompt_tokens` 的 `usage` 后追加 `context_usage` 诊断事件：同一
+  `TokenEstimator` 把完整请求拆成 system、tools、messages、other 四个互斥桶，总和等于压缩门禁使用的
+  `estimated_prompt_tokens`。tools 包含 schema、调用参数与结果；system 包含技能、checkpoint、项目指令、
+  memory 与计划；other 包含图片和请求 framing。reasoning 只用于渲染、不进入后续请求，因此不占桶。
+  这些数值是估算构成，不是供应商分项计费；前端不得再从渲染行字符数推算 token 占比。
 - 压缩判定使用唯一估算器 `TokenEstimator`，它必须计入 `tool_calls` 的 `call_id`/`name`/`arguments`
   与每条消息的图片部分（按固定 `IMAGE_PART_TOKENS` 计，不按 base64 长度计——视觉模型按几何计费）：
   编码会话的体积主要来自工具参数（一次 `write` 携带整个文件、一次 `bash` 携带整个脚本），只计 `content`
