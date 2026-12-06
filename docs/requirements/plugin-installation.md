@@ -65,35 +65,52 @@ POST /v1/runtime/plugins/{id}/reload
 
 ### 4.1 端口（`ark-ports`）
 
-`PluginHostService` 增加三个方法，与现有 `report` / `enable` 同级：
+`PluginHostService` 增加五个方法，与现有 `report` / `enable` 同级：
 
 ```rust
-fn install(&self, source_path: &Path) -> Result<PluginHostReport>;
-fn uninstall(&self, plugin_id: &str) -> Result<PluginHostReport>;
-fn reload(&self, plugin_id: &str) -> Result<PluginHostReport>;
+async fn install(&self, source_path: &Path) -> Result<PluginHostReport>;
+async fn uninstall(&self, plugin_id: &str) -> Result<PluginHostReport>;
+async fn reload(&self, plugin_id: &str) -> Result<PluginHostReport>;
+async fn deactivate(&self, plugin_id: &str) -> Result<PluginHostReport>;
+async fn activate(&self, plugin_id: &str) -> Result<PluginHostReport>;
 ```
 
-同步而非 async：装载过程只有文件 IO 与内存注册，没有外呼。这与 `unload` 的
-同步签名一致，也避免在端口上引入 `async_trait`。
+`async` 而不是同步：复制、删除与重扫是阻塞文件 IO，必须经 `spawn_blocking` 离开运行时
+worker；卸载还要撤销该插件注册的外部 MCP server，这一步本身是异步的。端口已经是
+`async_trait`，不引入新机制。
 
 ### 4.2 宿主（`ark-plugin`）
 
-`PluginHost` 需要三件当前没有的东西：
+`PluginHost` 需要的东西：
 
 1. **`handles: HostHandles`**：`load_host` 把 handles 交给 `PluginRegistry` 后没有留存，
    而运行时再装一个插件必须能再造一个 `PluginContext`。`HostHandles` 已经是 `Clone`。
-2. **`register(&self, plugin: Arc<dyn Plugin>)`**：`PluginRegistry::load` 取 `&[Arc<dyn Plugin>]`
-   且会重算整张拓扑，不能用于增量装载。新增单插件注册路径，复用同一条
-   `register` 失败降级规则（记录 `plugin_load_failed`，不影响已加载的插件）。
-3. **按 id 记住 `Arc<dyn Plugin>`**：卸载时要从注册表移除，重载时要重新注册同一个对象。
+2. **`register_one(&self, plugin: Arc<dyn Plugin>)`**：`PluginRegistry::load` 取
+   `&[Arc<dyn Plugin>]` 且会重算整张拓扑，不能用于增量装载。单插件注册路径复用同一条
+   `register` 失败降级规则，并且与启动路径同规则：自依赖是环、依赖必须**版本兼容**
+   （不只是"已加载"）。
+3. **按 id 记住插件的 `provision` 声明**：卸载/停用要撤下外部 server，重扫后要按实际启动的
+   集合重建声明集合。
 
 磁盘侧：
 
-* `install` 把源目录递归复制到 `<root>/<id>`，再调 `register`。
-* `uninstall` 先 `unload`（撤注册 + 撤 egress），再删目录。
-  删除失败不回滚注册：注册已经撤了，残留目录只会在下次启动被重新扫到，
+* `install` 先读并校验源 manifest，再把源目录复制到 `<root>/.installing-<id>` 并 rename 成
+  `<root>/<id>`，最后注册；注册失败删除该目录。半成品目录不会被下一次启动扫到。
+* 复制有预算：条目数与总字节数有上限，**符号链接一律拒绝**（跟随链接会把 root 外的文件内容
+  带进插件根），源目录包含插件根时拒绝（否则复制永不终止）。
+* `uninstall` 先 `unload`（撤注册 + 撤 egress + 撤 MCP 可见性）与 provision `teardown`，
+  再删目录。删除失败不回滚注册：注册已经撤了，残留目录只会在下次启动被重新扫到，
   这一点写进 `detail` 而不是装作成功。
-* `reload` = `unload` + 重新 `scan` 该目录 + `register`。
+* `reload` = `unload` + 只读该目录（不再全量重扫）+ `register`。
+* 五个操作都以 `PluginHost::refresh` 收尾：重扫、重算拓扑、撤下不再可装载的插件、启动变得
+  可装载的插件、重建 provision 声明并整体替换报告。
+
+### 4.3 内置实现绑定
+
+声明式 action 表达不了有状态能力，因此组合根可以登记本进程编译进来的实现
+（`BuiltinPlugins`）。目录里出现同 id 的 `plugin.json` 时由该实现提供服务，文件必须与实现的
+manifest 完全一致且不得声明 `tools`/`ui`/`provision`，否则 `plugin_declaration_mismatch`。
+记忆插件走的就是这条路径（见 `docs/modules/ark-memory-plugin.md`）。
 
 ### 4.3 HTTP（`ark-server`）
 
@@ -129,6 +146,7 @@ fn reload(&self, plugin_id: &str) -> Result<PluginHostReport>;
 3. **卸载删目录不可恢复。** `uninstall` 会 `remove_dir_all` 插件根下的该目录。
    前端必须二次确认。
 4. 缓解措施（本需求范围内）：安装路径必须是已存在的绝对路径，不接受 URL；
+   复制有条目数与字节数上限、拒绝符号链接、拒绝包含插件根的源目录；
    `uninstall` 前二次确认；每次操作的结果都回显在报告里。
 
 若将来要加校验，位置在 `install` 的复制步骤之前，接口预留为独立函数，不改变路由形状。
@@ -154,10 +172,14 @@ fn reload(&self, plugin_id: &str) -> Result<PluginHostReport>;
 ## 7. 验收
 
 * 装一个目录插件后，其工具立刻出现在 `GET /v1/runtime/plugins` 且可被调用，无需重启。
-* 卸载后工具与面板撤销，目录被删除，重启后不再出现。
+* 卸载后工具与面板撤销，MCP 可见性声明与 provision 注册的外部 server 一并撤销，目录被删除，
+  重启后不再出现。
 * 重载后插件贡献按新 manifest 生效。
 * 同 id 重复安装返回 409，不覆盖运行中的插件。
 * manifest 非法的目录返回 400，且不影响任何已加载插件。
+* 装上此前因缺依赖被跳过的插件后，依赖方随之启动；卸载依赖后，依赖方随之撤下。
+* 记忆插件（内置实现）可安装、可调用四个工具、可卸载且不留痕迹
+  （`apps/arkd/src/plugin_host/tests.rs`）。
 * 前端三个操作都有明确的成功/失败回显，i18n 中英文齐全。
 
 ## 8. 待决

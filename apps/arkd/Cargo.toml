@@ -28,6 +28,7 @@ ark-skills = { workspace = true }
 ark-workspace = { workspace = true }
 ark-http = { workspace = true }
 ark-plugin = { workspace = true }
+ark-memory-plugin = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -1,5 +1,6 @@
 //! Service layer: host wiring, isolation handles, loader and registry.
 
+pub mod builtin;
 pub mod context;
 pub mod directory;
 pub mod hook_audit;
@@ -9,6 +10,7 @@ pub mod plugin;
 pub mod provision;
 pub mod registry;
 
+pub use builtin::{BuiltinFactory, BuiltinPlugins};
 pub use context::{HostHandles, PluginContext};
 pub use directory::{
     scan, scan_with_disabled, DirectoryPlugin, ScannedPlugin, DISABLED_MARKER, MANIFEST_FILE,
@@ -16,8 +18,8 @@ pub use directory::{
 pub use hook_audit::{HookAuditRecord, HookAuditSink, InMemoryHookAudit};
 pub use host::{load_host, PluginHost};
 pub use isolation::{
-    ScopedConfig, ScopedCredentials, ScopedFiles, ScopedKv, ScopedLog, ScopedMetrics, ScopedNotify,
-    ScopedTrace,
+    ScopedConfig, ScopedCredentials, ScopedFiles, ScopedHttp, ScopedKv, ScopedLog, ScopedMcp,
+    ScopedMetrics, ScopedNotify, ScopedTrace,
 };
 pub use plugin::{Plugin, Registration};
 pub use provision::{CommandRunner, OsCommandRunner, ProvisionFlow, ProvisionSpec};

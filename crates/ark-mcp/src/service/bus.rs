@@ -138,9 +138,8 @@ impl McpBus {
             .registry
             .lock()
             .map_err(|_| ArkError::internal("mcp registry poisoned"))?;
-        for (spec, handler) in tools {
-            registry.insert(&exposure, spec, handler)?;
-        }
+        // One atomic batch: a rejected bundle must leave no callable tool behind.
+        registry.insert_batch(&exposure, tools)?;
         drop(registry);
         Ok(ExposureHandle::shared(
             exposure,

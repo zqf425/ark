@@ -9,13 +9,17 @@
 //! * files resolve under `data/plugins/<plugin_id>/` only;
 //! * credentials are qualified with the owner before they reach the vault;
 //! * log records always carry `plugin = <plugin_id>`, overriding any attempt to
-//!   set it.
+//!   set it;
+//! * outbound HTTP and MCP calls are issued as the owner, because the port
+//!   traits take the caller id as an argument and a raw handle would let a
+//!   plugin name someone else.
 
 use ark_common::{ArkError, Result};
 use ark_ports::services::LogRecord;
 use ark_ports::{
-    ConfigView, CredentialService, FileService, KvService, LogService, MetricService,
-    NotifyService, TraceService,
+    ConfigView, CredentialService, FileService, HttpCapability, KvService, LogService,
+    McpCallResult, McpCapability, McpToolSpec, MetricService, NotifyService, OutboundRequest,
+    OutboundResponse, TraceService,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -220,6 +224,130 @@ impl FileService for ScopedFiles {
             ArkError::store(format!("write {} failed: {err}", path.display()))
                 .with_detail("plugin_file_unavailable")
         })
+    }
+
+    fn remove_relative(&self, rel: &str) -> Result<()> {
+        let path = crate::domain::resolve_within_root(&self.root, rel)?;
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            // Absent is the postcondition the caller asked for.
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(
+                ArkError::store(format!("remove {} failed: {err}", path.display()))
+                    .with_detail("plugin_file_unavailable"),
+            ),
+        }
+    }
+
+    fn rename_relative(&self, from: &str, to: &str) -> Result<()> {
+        let source = crate::domain::resolve_within_root(&self.root, from)?;
+        let target = crate::domain::resolve_within_root(&self.root, to)?;
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|err| {
+                ArkError::store(format!("create {} failed: {err}", parent.display()))
+                    .with_detail("plugin_root_unavailable")
+            })?;
+        }
+        std::fs::rename(&source, &target).map_err(|err| {
+            ArkError::store(format!(
+                "rename {} to {} failed: {err}",
+                source.display(),
+                target.display()
+            ))
+            .with_detail("plugin_file_unavailable")
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// http / mcp
+// ---------------------------------------------------------------------------
+
+/// Outbound HTTP issued as the owning plugin.
+///
+/// `HttpCapability::request` takes the plugin id from its caller, so handing a
+/// plugin the raw bus would let it spend another plugin's allowlist. This view
+/// supplies the owner the host bound.
+pub struct ScopedHttp {
+    owner: String,
+    bus: Arc<dyn HttpCapability>,
+}
+
+impl std::fmt::Debug for ScopedHttp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScopedHttp")
+            .field("owner", &self.owner)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ScopedHttp {
+    pub fn new(owner: impl Into<String>, bus: Arc<dyn HttpCapability>) -> Self {
+        Self {
+            owner: owner.into(),
+            bus,
+        }
+    }
+
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+
+    /// One governed request; the bus applies this plugin's allowlist, quota and
+    /// credential injection.
+    pub async fn request(&self, req: OutboundRequest) -> Result<OutboundResponse> {
+        self.bus.request(&self.owner, req).await
+    }
+}
+
+/// MCP access issued as the owning plugin.
+///
+/// `McpCapability::call` takes the caller id, so a raw handle would let a plugin
+/// claim a peer's `mcp.consume` grants. This view supplies the owner the host
+/// bound, and only shows the plugin its own tools.
+pub struct ScopedMcp {
+    owner: String,
+    bus: Arc<dyn McpCapability>,
+}
+
+impl std::fmt::Debug for ScopedMcp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScopedMcp")
+            .field("owner", &self.owner)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ScopedMcp {
+    pub fn new(owner: impl Into<String>, bus: Arc<dyn McpCapability>) -> Self {
+        Self {
+            owner: owner.into(),
+            bus,
+        }
+    }
+
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+
+    /// Call another plugin's tool; `mcp.consume` is checked against this owner.
+    pub async fn call(
+        &self,
+        provider: &str,
+        tool: &str,
+        args: serde_json::Value,
+    ) -> Result<McpCallResult> {
+        self.bus.call(&self.owner, provider, tool, args).await
+    }
+
+    /// This plugin's own published tools, never the whole bus catalog.
+    pub fn own_tools(&self) -> Vec<McpToolSpec> {
+        self.bus
+            .catalog()
+            .tools
+            .into_iter()
+            .filter(|spec| spec.plugin_id == self.owner)
+            .collect()
     }
 }
 

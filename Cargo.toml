@@ -48,6 +48,7 @@ ark-http = { path = "crates/ark-http" }
 ark-ui = { path = "crates/ark-ui" }
 ark-mcp = { path = "crates/ark-mcp" }
 ark-plugin = { path = "crates/ark-plugin" }
+ark-memory-plugin = { path = "crates/ark-memory-plugin" }
 ark-skills = { path = "crates/ark-skills" }
 ark-provider = { path = "crates/ark-provider" }
 ark-workspace = { path = "crates/ark-workspace" }

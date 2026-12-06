@@ -36,8 +36,12 @@ impl McpHandler for StoreTool {
         let Some(text) = args.get("text").and_then(Value::as_str) else {
             return Ok(refuse("memory_store requires a `text` string"));
         };
+        let text = text.to_string();
         let tags = string_list(args.get("tags"));
-        let source = args.get("source").and_then(Value::as_str);
+        let source = args
+            .get("source")
+            .and_then(Value::as_str)
+            .map(str::to_string);
         let id = args
             .get("id")
             .and_then(Value::as_str)
@@ -45,8 +49,15 @@ impl McpHandler for StoreTool {
             .unwrap_or_else(next_id);
         let created_at = now_rfc3339();
 
-        match self.store.store(&id, text, &tags, source, &created_at) {
-            Ok(record) => Ok(McpCallResult {
+        // The store is synchronous file I/O; keep it off the runtime workers.
+        let store = Arc::clone(&self.store);
+        let outcome = tokio::task::spawn_blocking(move || {
+            store.store(&id, &text, &tags, source.as_deref(), &created_at)
+        })
+        .await;
+
+        match outcome {
+            Ok(Ok(record)) => Ok(McpCallResult {
                 ok: true,
                 content: json!({
                     "id": record.id,
@@ -57,7 +68,8 @@ impl McpHandler for StoreTool {
             }),
             // A validation refusal (empty or oversized text, bad id) is the
             // model's mistake to fix, so it comes back as `ok: false`.
-            Err(err) => Ok(refuse(err.message)),
+            Ok(Err(err)) => Ok(refuse(err.message)),
+            Err(err) => Ok(refuse(format!("memory_store task failed: {err}"))),
         }
     }
 }
@@ -79,15 +91,22 @@ impl McpHandler for SearchTool {
         let query = args
             .get("query")
             .and_then(Value::as_str)
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .to_string();
         let tags = string_list(args.get("tags"));
         let limit = limit_from(&args);
-        let hits = self.store.search(query, &tags, limit);
-        Ok(McpCallResult {
-            ok: true,
-            content: json!({ "count": hits.len(), "memories": hits }),
-            trace_id: String::new(),
-        })
+
+        let store = Arc::clone(&self.store);
+        let outcome = tokio::task::spawn_blocking(move || store.search(&query, &tags, limit)).await;
+
+        match outcome {
+            Ok(hits) => Ok(McpCallResult {
+                ok: true,
+                content: json!({ "count": hits.len(), "memories": hits }),
+                trace_id: String::new(),
+            }),
+            Err(err) => Ok(refuse(format!("memory_search task failed: {err}"))),
+        }
     }
 }
 
@@ -106,14 +125,23 @@ impl ListTool {
 impl McpHandler for ListTool {
     async fn call(&self, _ctx: &CallContext, args: Value) -> Result<McpCallResult> {
         let limit = limit_from(&args);
-        let mut all = self.store.list();
-        let total = all.len();
-        all.truncate(limit);
-        Ok(McpCallResult {
-            ok: true,
-            content: json!({ "total": total, "count": all.len(), "memories": all }),
-            trace_id: String::new(),
-        })
+
+        // Ordering comes from the index, so only the page is read.
+        let store = Arc::clone(&self.store);
+        let outcome = tokio::task::spawn_blocking(move || store.list(limit)).await;
+
+        match outcome {
+            Ok((records, total)) => Ok(McpCallResult {
+                ok: true,
+                content: json!({
+                    "total": total,
+                    "count": records.len(),
+                    "memories": records
+                }),
+                trace_id: String::new(),
+            }),
+            Err(err) => Ok(refuse(format!("memory_list task failed: {err}"))),
+        }
     }
 }
 
@@ -134,14 +162,21 @@ impl McpHandler for DeleteTool {
         let Some(id) = args.get("id").and_then(Value::as_str) else {
             return Ok(refuse("memory_delete requires an `id` string"));
         };
-        match self.store.delete(id) {
-            Ok(true) => Ok(McpCallResult {
+        let id = id.to_string();
+        let task_id = id.clone();
+
+        let store = Arc::clone(&self.store);
+        let outcome = tokio::task::spawn_blocking(move || store.delete(&task_id)).await;
+
+        match outcome {
+            Ok(Ok(true)) => Ok(McpCallResult {
                 ok: true,
                 content: json!({ "deleted": id }),
                 trace_id: String::new(),
             }),
-            Ok(false) => Ok(refuse(format!("memory `{id}` was not found"))),
-            Err(err) => Ok(refuse(err.message)),
+            Ok(Ok(false)) => Ok(refuse(format!("memory `{id}` was not found"))),
+            Ok(Err(err)) => Ok(refuse(err.message)),
+            Err(err) => Ok(refuse(format!("memory_delete task failed: {err}"))),
         }
     }
 }

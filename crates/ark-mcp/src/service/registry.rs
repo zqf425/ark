@@ -8,7 +8,7 @@ use crate::domain::namespace::{ensure_local, qualify};
 use ark_common::{ArkError, Result};
 use ark_ports::{McpCallResult, McpToolSpec};
 use async_trait::async_trait;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, Weak};
 
 /// Everything a handler needs to answer one call.
@@ -68,7 +68,7 @@ impl ToolRegistry {
     }
 
     /// Register one tool. Fails on a duplicate qualified name or an invalid
-    /// name, and never partially applies a batch.
+    /// name; use [`Self::insert_batch`] when a group must apply atomically.
     pub fn insert(
         &mut self,
         exposure: &str,
@@ -84,6 +84,53 @@ impl ToolRegistry {
             ))
             .with_detail("mcp_tool_conflict"));
         }
+        self.insert_validated(exposure, spec, handler);
+        Ok(())
+    }
+
+    /// Register one exposure group atomically.
+    ///
+    /// The whole batch is validated before anything is written. Inserting item
+    /// by item would publish the tools that came before a conflict and then
+    /// return `Err` with no handle left to withdraw them, so a rejected bundle
+    /// used to leave callable tools behind for a plugin that never started.
+    pub fn insert_batch(
+        &mut self,
+        exposure: &str,
+        tools: Vec<(McpToolSpec, Arc<dyn McpHandler>)>,
+    ) -> Result<()> {
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        for (spec, _) in &tools {
+            ensure_local(&spec.plugin_id, &spec.tool)?;
+            let key = qualify(&spec.plugin_id, &spec.tool);
+            if !seen.insert(key.clone()) {
+                return Err(ArkError::conflict(format!(
+                    "mcp tool {key} appears twice in the same exposure"
+                ))
+                .with_detail("mcp_tool_conflict"));
+            }
+            if let Some(existing) = self.tools.get(&key) {
+                return Err(ArkError::conflict(format!(
+                    "mcp tool {key} is already registered by exposure {}",
+                    existing.exposure
+                ))
+                .with_detail("mcp_tool_conflict"));
+            }
+        }
+        for (spec, handler) in tools {
+            self.insert_validated(exposure, spec, handler);
+        }
+        Ok(())
+    }
+
+    /// Write one already-validated tool. Infallible by construction.
+    fn insert_validated(
+        &mut self,
+        exposure: &str,
+        spec: McpToolSpec,
+        handler: Arc<dyn McpHandler>,
+    ) {
+        let key = qualify(&spec.plugin_id, &spec.tool);
         self.tools.insert(
             key.clone(),
             RegisteredTool {
@@ -96,7 +143,6 @@ impl ToolRegistry {
             .entry(exposure.to_string())
             .or_default()
             .push(key);
-        Ok(())
     }
 
     pub fn get(&self, provider: &str, tool: &str) -> Option<&RegisteredTool> {
@@ -249,6 +295,63 @@ mod tests {
             .insert("e1", spec("ark.a", "ark.b.run"), Arc::new(Echo))
             .unwrap_err();
         assert_eq!(err.detail.as_deref(), Some("invalid_tool_name"));
+        assert!(registry.is_empty());
+    }
+
+    #[test]
+    fn a_rejected_batch_publishes_nothing() {
+        let mut registry = ToolRegistry::new();
+        let err = registry
+            .insert_batch(
+                "e1",
+                vec![
+                    (spec("ark.a", "run"), Arc::new(Echo)),
+                    (spec("ark.a", "run"), Arc::new(Echo)),
+                ],
+            )
+            .unwrap_err();
+        assert_eq!(err.detail.as_deref(), Some("mcp_tool_conflict"));
+        assert!(
+            registry.is_empty(),
+            "a bundle that conflicts must not leave its earlier tools callable"
+        );
+        assert!(registry.exposures.is_empty());
+    }
+
+    #[test]
+    fn a_batch_that_hits_a_registered_name_publishes_nothing() {
+        let mut registry = ToolRegistry::new();
+        registry
+            .insert("e1", spec("ark.a", "run"), Arc::new(Echo))
+            .unwrap();
+        let err = registry
+            .insert_batch(
+                "e2",
+                vec![
+                    (spec("ark.a", "other"), Arc::new(Echo)),
+                    (spec("ark.a", "run"), Arc::new(Echo)),
+                ],
+            )
+            .unwrap_err();
+        assert_eq!(err.detail.as_deref(), Some("mcp_tool_conflict"));
+        assert_eq!(registry.len(), 1, "only the pre-existing tool may remain");
+        assert!(registry.get("ark.a", "other").is_none());
+    }
+
+    #[test]
+    fn a_valid_batch_registers_every_tool_under_one_exposure() {
+        let mut registry = ToolRegistry::new();
+        registry
+            .insert_batch(
+                "e1",
+                vec![
+                    (spec("ark.a", "run"), Arc::new(Echo)),
+                    (spec("ark.a", "stop"), Arc::new(Echo)),
+                ],
+            )
+            .unwrap();
+        assert_eq!(registry.len(), 2);
+        assert_eq!(registry.remove_exposure("e1"), 2);
         assert!(registry.is_empty());
     }
 

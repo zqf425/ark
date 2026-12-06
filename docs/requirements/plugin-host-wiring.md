@@ -6,6 +6,10 @@
 >
 > 首版取舍（已裁定）：插件工具并入现有 `mcp` 工具组；不做 per-plugin enable/disable；不做热重载，
 > 启动时装载一次；插件不获得原始 `EventSink`（`HostHandles.events` 保持 `None`）。
+>
+> 后续已落地（超出首版范围）：运行时安装/卸载/重载/启停用（`docs/requirements/plugin-installation.md`）、
+> provision 启用流（`docs/requirements/plugin-provisioning.md`）、内置实现绑定与装配后的
+> provision 复检（`wiring::builtin_plugins` + `PluginHost::revalidate_provision`）。
 
 ## 当前实现
 

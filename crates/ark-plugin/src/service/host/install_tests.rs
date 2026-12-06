@@ -2,10 +2,13 @@
 //!
 //! These cover the operations `arkd` exposes over HTTP; the point is that a
 //! plugin installed after startup reaches the buses exactly like a startup one,
-//! and that every withdrawal path leaves nothing behind.
+//! that every withdrawal path leaves nothing behind, and that the running set
+//! follows the topology on disk rather than the last individual operation.
 
 use super::*;
-use ark_ports::{LogService, NotifyService, TraceService};
+use crate::service::context::PluginContext;
+use crate::service::plugin::{Plugin, Registration};
+use ark_ports::{LogService, McpCallResult, McpToolSpec, NotifyService, TraceService};
 use ark_ui::UiBus;
 
 const MINIMAL: &str = r#"{
@@ -17,6 +20,39 @@ const MINIMAL: &str = r#"{
     "tools": [
         { "name": "greet", "description": "d", "action": { "kind": "static", "content": {"text":"hi"} } }
     ]
+}"#;
+
+const BASE: &str = r#"{
+    "id": "ark.test.base",
+    "version": "1.0.0",
+    "kind": "tool",
+    "capabilities": ["tool"],
+    "mcp": { "expose": ["greet"] },
+    "tools": [
+        { "name": "greet", "description": "d", "action": { "kind": "static", "content": {"text":"hi"} } }
+    ]
+}"#;
+
+const DEPENDENT: &str = r#"{
+    "id": "ark.test.dependent",
+    "version": "1.0.0",
+    "kind": "tool",
+    "capabilities": ["tool"],
+    "requires": { "ark.test.base": "^1" },
+    "mcp": { "expose": ["salute"] },
+    "tools": [
+        { "name": "salute", "description": "d", "action": { "kind": "static", "content": {"text":"hi"} } }
+    ]
+}"#;
+
+/// A directory that names a host-registered builtin: no contributions, because
+/// the implementation publishes its own.
+const BUILTIN: &str = r#"{
+    "id": "ark.test.builtin",
+    "version": "1.0.0",
+    "kind": "tool",
+    "capabilities": ["tool"],
+    "mcp": { "expose": ["probe"] }
 }"#;
 
 struct NoLog;
@@ -38,6 +74,68 @@ impl NotifyService for NoNotify {
     }
 }
 
+/// The compiled implementation a directory may bind to.
+struct BuiltinPlugin {
+    manifest: PluginManifest,
+}
+
+impl BuiltinPlugin {
+    fn new() -> Self {
+        let mut manifest =
+            PluginManifest::new("ark.test.builtin", "1.0.0", crate::domain::PluginKind::Tool)
+                .unwrap();
+        manifest.capabilities = vec![ark_contract::Capability::Tool];
+        manifest.mcp.expose = vec!["probe".to_string()];
+        Self { manifest }
+    }
+}
+
+impl Plugin for BuiltinPlugin {
+    fn manifest(&self) -> &PluginManifest {
+        &self.manifest
+    }
+
+    fn register(&self, ctx: &mut PluginContext) -> Result<Registration> {
+        let spec = McpToolSpec {
+            plugin_id: "ark.test.builtin".to_string(),
+            tool: "probe".to_string(),
+            description: "d".to_string(),
+            schema: serde_json::json!({ "type": "object" }),
+        };
+        let mut registration = Registration::new();
+        registration.push_exposure(ctx.expose_tool_handlers(vec![(spec, Arc::new(ProbeHandler))])?);
+        Ok(registration)
+    }
+}
+
+struct ProbeHandler;
+
+#[async_trait::async_trait]
+impl ark_mcp::McpHandler for ProbeHandler {
+    async fn call(
+        &self,
+        _ctx: &ark_mcp::CallContext,
+        _args: serde_json::Value,
+    ) -> Result<McpCallResult> {
+        Ok(McpCallResult {
+            ok: true,
+            content: serde_json::json!({ "builtin": true }),
+            trace_id: String::new(),
+        })
+    }
+}
+
+fn builtin_registry() -> BuiltinPlugins {
+    let mut builtins = BuiltinPlugins::new();
+    builtins
+        .register(
+            "ark.test.builtin",
+            Arc::new(|| Ok(Arc::new(BuiltinPlugin::new()) as Arc<dyn Plugin>)),
+        )
+        .unwrap();
+    builtins
+}
+
 /// A host whose plugin root is a temp dir, plus a source dir to install from.
 struct Fixture {
     root: tempfile::TempDir,
@@ -48,6 +146,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_builtins(BuiltinPlugins::new())
+    }
+
+    fn with_builtins(builtins: BuiltinPlugins) -> Self {
         let root = tempfile::tempdir().unwrap();
         let source = tempfile::tempdir().unwrap();
         let mcp = Arc::new(McpBus::default());
@@ -76,7 +178,9 @@ impl Fixture {
             events: None,
         };
         let diagnostics = Arc::new(InMemoryDiagnosticSink::new(8));
-        let host = load_host(root.path(), handles, http, diagnostics).unwrap();
+        let host = load_host(root.path(), handles, http, diagnostics, builtins)
+            .unwrap()
+            .with_mcp_bus(Arc::clone(&mcp));
         Self {
             root,
             source,
@@ -103,75 +207,82 @@ impl Fixture {
     }
 }
 
-#[test]
-fn installing_a_directory_publishes_its_tools_without_a_restart() {
+#[tokio::test]
+async fn installing_a_directory_publishes_its_tools_without_a_restart() {
     let fixture = Fixture::new();
     assert!(fixture.tool_names().is_empty());
 
     let source = fixture.write_source(MINIMAL, "ark.test.installed");
-    fixture.host.install(&source).unwrap();
+    fixture.host.install(&source).await.unwrap();
 
     assert_eq!(fixture.tool_names(), vec!["greet"]);
     // The source is copied, not moved.
     assert!(source.is_dir());
     assert!(fixture.root.path().join("ark.test.installed").is_dir());
+    assert_eq!(fixture.host.report().loaded, vec!["ark.test.installed"]);
 }
 
-#[test]
-fn a_relative_or_missing_source_is_rejected() {
+#[tokio::test]
+async fn a_relative_or_missing_source_is_rejected() {
     let fixture = Fixture::new();
-    assert!(fixture.host.install(Path::new("relative/dir")).is_err());
+    assert!(fixture
+        .host
+        .install(Path::new("relative/dir"))
+        .await
+        .is_err());
     assert!(fixture
         .host
         .install(&fixture.source.path().join("nope"))
+        .await
         .is_err());
     assert!(fixture.tool_names().is_empty());
 }
 
-#[test]
-fn a_broken_manifest_leaves_no_directory_behind() {
+#[tokio::test]
+async fn a_broken_manifest_leaves_no_directory_behind() {
     let fixture = Fixture::new();
     let source = fixture.write_source("{ not json", "ark.test.broken");
-    assert!(fixture.host.install(&source).is_err());
+    assert!(fixture.host.install(&source).await.is_err());
     assert!(!fixture.root.path().join("ark.test.broken").exists());
 }
 
-#[test]
-fn installing_the_same_id_twice_is_a_conflict() {
+#[tokio::test]
+async fn installing_the_same_id_twice_is_a_conflict() {
     let fixture = Fixture::new();
     let source = fixture.write_source(MINIMAL, "ark.test.installed");
-    fixture.host.install(&source).unwrap();
-    let error = fixture.host.install(&source).unwrap_err();
+    fixture.host.install(&source).await.unwrap();
+    let error = fixture.host.install(&source).await.unwrap_err();
     assert_eq!(error.code, ark_common::ArkErrorCode::Conflict);
 }
 
-#[test]
-fn uninstall_withdraws_tools_and_deletes_the_directory() {
+#[tokio::test]
+async fn uninstall_withdraws_tools_and_deletes_the_directory() {
     let fixture = Fixture::new();
     let source = fixture.write_source(MINIMAL, "ark.test.installed");
-    fixture.host.install(&source).unwrap();
+    fixture.host.install(&source).await.unwrap();
     assert_eq!(fixture.tool_names(), vec!["greet"]);
 
-    fixture.host.uninstall("ark.test.installed").unwrap();
+    fixture.host.uninstall("ark.test.installed").await.unwrap();
 
     assert!(fixture.tool_names().is_empty());
     assert!(!fixture.root.path().join("ark.test.installed").exists());
+    assert!(fixture.host.report().loaded.is_empty());
 }
 
-#[test]
-fn uninstalling_an_absent_plugin_is_not_found() {
+#[tokio::test]
+async fn uninstalling_an_absent_plugin_is_not_found() {
     let fixture = Fixture::new();
-    let error = fixture.host.uninstall("ark.test.absent").unwrap_err();
+    let error = fixture.host.uninstall("ark.test.absent").await.unwrap_err();
     assert_eq!(error.code, ark_common::ArkErrorCode::NotFound);
 }
 
-#[test]
-fn deactivate_unloads_and_survives_a_reload_of_the_host() {
+#[tokio::test]
+async fn deactivate_unloads_and_survives_a_reload_of_the_host() {
     let fixture = Fixture::new();
     let source = fixture.write_source(MINIMAL, "ark.test.installed");
-    fixture.host.install(&source).unwrap();
+    fixture.host.install(&source).await.unwrap();
 
-    fixture.host.deactivate("ark.test.installed").unwrap();
+    fixture.host.deactivate("ark.test.installed").await.unwrap();
 
     assert!(fixture.tool_names().is_empty());
     assert_eq!(fixture.host.disabled_ids(), vec!["ark.test.installed"]);
@@ -184,25 +295,25 @@ fn deactivate_unloads_and_survives_a_reload_of_the_host() {
     assert!(diagnostics.is_empty());
 }
 
-#[test]
-fn activate_clears_the_marker_and_loads_again() {
+#[tokio::test]
+async fn activate_clears_the_marker_and_loads_again() {
     let fixture = Fixture::new();
     let source = fixture.write_source(MINIMAL, "ark.test.installed");
-    fixture.host.install(&source).unwrap();
-    fixture.host.deactivate("ark.test.installed").unwrap();
+    fixture.host.install(&source).await.unwrap();
+    fixture.host.deactivate("ark.test.installed").await.unwrap();
     assert!(fixture.tool_names().is_empty());
 
-    fixture.host.activate("ark.test.installed").unwrap();
+    fixture.host.activate("ark.test.installed").await.unwrap();
 
     assert_eq!(fixture.tool_names(), vec!["greet"]);
     assert!(fixture.host.disabled_ids().is_empty());
 }
 
-#[test]
-fn reload_picks_up_an_edited_manifest() {
+#[tokio::test]
+async fn reload_picks_up_an_edited_manifest() {
     let fixture = Fixture::new();
     let source = fixture.write_source(MINIMAL, "ark.test.installed");
-    fixture.host.install(&source).unwrap();
+    fixture.host.install(&source).await.unwrap();
     assert_eq!(fixture.tool_names(), vec!["greet"]);
 
     // Edit the installed copy, then reload it.
@@ -210,24 +321,184 @@ fn reload_picks_up_an_edited_manifest() {
     let edited = MINIMAL.replace("greet", "salute");
     std::fs::write(installed.join(MANIFEST_FILE), edited).unwrap();
 
-    fixture.host.reload("ark.test.installed").unwrap();
+    fixture.host.reload("ark.test.installed").await.unwrap();
     assert_eq!(fixture.tool_names(), vec!["salute"]);
 }
 
-#[test]
-fn reload_refuses_a_disabled_plugin() {
+#[tokio::test]
+async fn reload_refuses_a_disabled_plugin() {
     let fixture = Fixture::new();
     let source = fixture.write_source(MINIMAL, "ark.test.installed");
-    fixture.host.install(&source).unwrap();
-    fixture.host.deactivate("ark.test.installed").unwrap();
+    fixture.host.install(&source).await.unwrap();
+    fixture.host.deactivate("ark.test.installed").await.unwrap();
 
-    let error = fixture.host.reload("ark.test.installed").unwrap_err();
+    let error = fixture.host.reload("ark.test.installed").await.unwrap_err();
     assert_eq!(error.code, ark_common::ArkErrorCode::Conflict);
 }
 
-#[test]
-fn a_relative_source_path_is_rejected_before_any_copy() {
+#[tokio::test]
+async fn a_relative_source_path_is_rejected_before_any_copy() {
     let fixture = Fixture::new();
-    let error = fixture.host.install(Path::new("relative/dir")).unwrap_err();
+    let error = fixture
+        .host
+        .install(Path::new("relative/dir"))
+        .await
+        .unwrap_err();
     assert!(error.detail.as_deref() == Some("plugin_source_not_absolute"));
+}
+
+#[tokio::test]
+async fn installing_a_dependency_starts_the_plugin_that_was_skipped_for_it() {
+    let fixture = Fixture::new();
+    // A directory that is already in the root but whose dependency is missing
+    // stays unloaded, exactly like a plugin skipped at boot.
+    let installed = fixture.root.path().join("ark.test.dependent");
+    std::fs::create_dir_all(&installed).unwrap();
+    std::fs::write(installed.join(MANIFEST_FILE), DEPENDENT).unwrap();
+
+    let base = fixture.write_source(BASE, "ark.test.base");
+    fixture.host.install(&base).await.unwrap();
+
+    assert_eq!(fixture.tool_names(), vec!["greet", "salute"]);
+    assert_eq!(
+        fixture.host.report().loaded,
+        vec!["ark.test.base", "ark.test.dependent"]
+    );
+}
+
+#[tokio::test]
+async fn installing_a_plugin_whose_dependency_is_missing_leaves_nothing_behind() {
+    let fixture = Fixture::new();
+    let source = fixture.write_source(DEPENDENT, "ark.test.dependent");
+
+    let error = fixture.host.install(&source).await.unwrap_err();
+
+    assert_eq!(error.detail.as_deref(), Some("plugin_dependency_missing"));
+    assert!(fixture.tool_names().is_empty());
+    assert!(!fixture.root.path().join("ark.test.dependent").exists());
+}
+
+#[tokio::test]
+async fn uninstalling_a_dependency_withdraws_its_dependent() {
+    let fixture = Fixture::new();
+    let base = fixture.write_source(BASE, "ark.test.base");
+    let dependent = fixture.write_source(DEPENDENT, "ark.test.dependent");
+    fixture.host.install(&base).await.unwrap();
+    fixture.host.install(&dependent).await.unwrap();
+    assert_eq!(fixture.tool_names(), vec!["greet", "salute"]);
+
+    fixture.host.uninstall("ark.test.base").await.unwrap();
+
+    assert!(
+        fixture.tool_names().is_empty(),
+        "a plugin whose dependency is gone must not keep serving"
+    );
+    assert!(fixture.host.report().loaded.is_empty());
+}
+
+#[tokio::test]
+async fn a_host_registered_builtin_serves_a_matching_directory() {
+    let fixture = Fixture::with_builtins(builtin_registry());
+    let source = fixture.write_source(BUILTIN, "ark.test.builtin");
+
+    fixture.host.install(&source).await.unwrap();
+
+    assert_eq!(fixture.tool_names(), vec!["probe"]);
+    let result = fixture
+        .mcp
+        .dispatch(
+            "ark.test.builtin",
+            "ark.test.builtin",
+            "probe",
+            serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        result.content["builtin"], true,
+        "the compiled handler must answer, not a declarative action"
+    );
+}
+
+#[tokio::test]
+async fn a_directory_that_disagrees_with_the_builtin_is_refused() {
+    let fixture = Fixture::with_builtins(builtin_registry());
+    let source = fixture.write_source(&BUILTIN.replace("1.0.0", "2.0.0"), "ark.test.builtin");
+
+    let error = fixture.host.install(&source).await.unwrap_err();
+
+    assert_eq!(error.detail.as_deref(), Some("plugin_declaration_mismatch"));
+    assert!(fixture.tool_names().is_empty());
+    assert!(
+        !fixture.root.path().join("ark.test.builtin").exists(),
+        "a refused install must not leave a directory behind"
+    );
+}
+
+#[tokio::test]
+async fn a_builtin_directory_may_not_declare_contributions() {
+    let fixture = Fixture::with_builtins(builtin_registry());
+    let body = BUILTIN.replace(
+        r#""mcp": { "expose": ["probe"] }"#,
+        r#""mcp": { "expose": ["probe"] },
+    "tools": [{ "name": "probe", "action": { "kind": "static", "content": {} } }]"#,
+    );
+    let source = fixture.write_source(&body, "ark.test.builtin");
+
+    let error = fixture.host.install(&source).await.unwrap_err();
+
+    assert_eq!(error.detail.as_deref(), Some("plugin_declaration_mismatch"));
+    assert!(fixture.tool_names().is_empty());
+}
+
+#[test]
+fn copying_a_source_that_contains_the_root_is_refused() {
+    let outer = tempfile::tempdir().unwrap();
+    let root = outer.path().join("plugins");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(outer.path().join(MANIFEST_FILE), MINIMAL).unwrap();
+
+    let error = copy_into_root(outer.path(), &root, "ark.test.installed").unwrap_err();
+
+    assert_eq!(
+        error.detail.as_deref(),
+        Some("plugin_source_contains_root"),
+        "copying a directory into itself must be refused, not attempted"
+    );
+}
+
+#[test]
+fn a_source_with_a_link_is_refused() {
+    let source = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret.txt"), b"secret").unwrap();
+    std::fs::write(source.path().join(MANIFEST_FILE), MINIMAL).unwrap();
+
+    #[cfg(unix)]
+    let created = std::os::unix::fs::symlink(
+        outside.path().join("secret.txt"),
+        source.path().join("link.txt"),
+    )
+    .is_ok();
+    #[cfg(windows)]
+    let created = std::os::windows::fs::symlink_file(
+        outside.path().join("secret.txt"),
+        source.path().join("link.txt"),
+    )
+    .is_ok();
+    if !created {
+        // Creating a link needs privilege on Windows; the rule is still covered
+        // by the containment check itself.
+        eprintln!("skipping link rejection test: cannot create a symlink here");
+        return;
+    }
+
+    let error = copy_into_root(source.path(), root.path(), "ark.test.installed").unwrap_err();
+
+    assert_eq!(error.detail.as_deref(), Some("plugin_source_symlink"));
+    assert!(
+        !root.path().join("ark.test.installed").exists(),
+        "a refused copy must not leave a directory behind"
+    );
 }

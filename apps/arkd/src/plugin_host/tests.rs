@@ -54,7 +54,17 @@ impl Fixture {
     }
 
     fn assemble(&self) -> PluginRuntime {
-        assemble(self.data_dir.path(), &self.ui, Arc::clone(&self.mcp)).unwrap()
+        self.assemble_with(ark_plugin::BuiltinPlugins::new())
+    }
+
+    fn assemble_with(&self, builtins: ark_plugin::BuiltinPlugins) -> PluginRuntime {
+        assemble(
+            self.data_dir.path(),
+            &self.ui,
+            Arc::clone(&self.mcp),
+            builtins,
+        )
+        .unwrap()
     }
 
     fn plugins_root(&self) -> PathBuf {
@@ -293,4 +303,84 @@ fn the_fixtures_are_valid_manifests() {
         Path::new("ark.fixture.minimal"),
         Path::new("ark.fixture.egress")
     );
+}
+
+/// The memory plugin is the implementation this binary compiles in, so its whole
+/// lifecycle has to work through the composition root: install it from a
+/// directory the way the settings page does, call its tools, then uninstall it
+/// and find nothing left behind.
+#[tokio::test]
+async fn the_memory_plugin_installs_runs_and_uninstalls() {
+    let fixture = Fixture::new();
+    let runtime = fixture.assemble_with(crate::wiring::builtin_plugins().unwrap());
+    assert!(runtime.tools().is_empty(), "nothing is installed yet");
+
+    // Install from the crate's own manifest, copied into a source directory.
+    let source = fixture.data_dir.path().join("memory-source");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::write(
+        source.join("plugin.json"),
+        ark_memory_plugin::MemoryPlugin::MANIFEST_JSON,
+    )
+    .unwrap();
+
+    let report = ark_ports::PluginHostService::install(runtime.host().as_ref(), &source)
+        .await
+        .unwrap();
+    assert!(
+        report
+            .plugins
+            .iter()
+            .any(|entry| entry.id == "ark.memory.core"),
+        "the installed plugin must appear in the report: {:?}",
+        report.plugins
+    );
+    let tools = tool_names(&runtime);
+    for name in [
+        "ark.memory.core.memory_store",
+        "ark.memory.core.memory_search",
+        "ark.memory.core.memory_list",
+        "ark.memory.core.memory_delete",
+    ] {
+        assert!(tools.contains(&name.to_string()), "{name} is not published");
+    }
+
+    // Run it: store one memory, then read it back through the model-facing tool.
+    let stored = find_tool(&runtime, "ark.memory.core.memory_store")
+        .execute(
+            &tool_context(),
+            ToolArgs(serde_json::json!({
+                "text": "remember the milk",
+                "tags": ["todo"]
+            })),
+        )
+        .await
+        .unwrap();
+    assert!(stored.ok, "{}", stored.content);
+
+    let found = find_tool(&runtime, "ark.memory.core.memory_search")
+        .execute(
+            &tool_context(),
+            ToolArgs(serde_json::json!({ "query": "milk" })),
+        )
+        .await
+        .unwrap();
+    assert!(found.ok, "{}", found.content);
+    assert!(
+        found.content.contains("remember the milk"),
+        "the stored memory must be searchable: {}",
+        found.content
+    );
+
+    // Uninstall: the tools and the directory both go.
+    let report =
+        ark_ports::PluginHostService::uninstall(runtime.host().as_ref(), "ark.memory.core")
+            .await
+            .unwrap();
+    assert!(report.plugins.is_empty(), "{:?}", report.plugins);
+    assert!(
+        runtime.tools().is_empty(),
+        "an uninstalled plugin must not keep a model-visible tool"
+    );
+    assert!(!fixture.plugins_root().join("ark.memory.core").exists());
 }

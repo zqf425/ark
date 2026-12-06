@@ -5,11 +5,16 @@
 //! no method here takes an owner argument. A plugin therefore cannot address
 //! another plugin's config, KV keys, file root, credentials or tool namespace,
 //! even if it knows their ids.
+//!
+//! The port traits for HTTP, MCP and UI take the caller id as an argument, so
+//! the context never hands out the raw buses: `http()` and `mcp()` return views
+//! that supply this plugin's id, and UI registration goes through
+//! [`PluginContext::register_page`] / [`PluginContext::register_panel`].
 
 use crate::domain::PluginIdentity;
 use crate::service::isolation::{
-    ScopedConfig, ScopedCredentials, ScopedFiles, ScopedKv, ScopedLog, ScopedMetrics, ScopedNotify,
-    ScopedTrace,
+    ScopedConfig, ScopedCredentials, ScopedFiles, ScopedHttp, ScopedKv, ScopedLog, ScopedMcp,
+    ScopedMetrics, ScopedNotify, ScopedTrace,
 };
 use ark_common::{ArkError, Result};
 use ark_contract::{Capability, PageSpec, PanelSlot, PanelSpec};
@@ -62,9 +67,8 @@ impl std::fmt::Debug for HostHandles {
 /// Everything a plugin receives.
 pub struct PluginContext {
     identity: PluginIdentity,
-    http: Arc<dyn HttpCapability>,
-    mcp: Arc<dyn McpCapability>,
-    ui: Arc<dyn UiCapability>,
+    http: ScopedHttp,
+    mcp: ScopedMcp,
     ui_bus: Option<Arc<UiBus>>,
     mcp_bus: Option<Arc<McpBus>>,
     log_service: Arc<dyn LogService>,
@@ -94,11 +98,17 @@ impl PluginContext {
         let owner = identity.plugin_id().to_string();
         let log = Arc::new(ScopedLog::new(&owner, handles.log.clone()));
         let cred = Arc::new(ScopedCredentials::new(&owner, handles.vault.clone()));
+        // The event sink reaches every thread in the runtime, so it is only
+        // handed over when the grant says so. `grant_for` never sets it, which
+        // is why no plugin can append events today.
+        let events = handles
+            .events
+            .clone()
+            .filter(|_| identity.grant().global_events);
         Self {
             identity,
-            http: handles.http.clone(),
-            mcp: handles.mcp.clone(),
-            ui: handles.ui.clone(),
+            http: ScopedHttp::new(&owner, handles.http.clone()),
+            mcp: ScopedMcp::new(&owner, handles.mcp.clone()),
             ui_bus: handles.ui_bus.clone(),
             mcp_bus: handles.mcp_bus.clone(),
             log_service: log,
@@ -109,7 +119,7 @@ impl PluginContext {
             trace: Arc::new(ScopedTrace::new(&owner, handles.trace.clone())),
             metrics: Arc::new(ScopedMetrics::new(&owner, handles.metrics.clone())),
             notify: Arc::new(ScopedNotify::new(&owner, handles.notify.clone())),
-            events: handles.events.clone(),
+            events,
         }
     }
 
@@ -126,16 +136,14 @@ impl PluginContext {
         self.identity.version()
     }
 
-    pub fn http(&self) -> &Arc<dyn HttpCapability> {
+    /// Outbound HTTP bound to this plugin's allowlist, quota and credentials.
+    pub fn http(&self) -> &ScopedHttp {
         &self.http
     }
 
-    pub fn mcp(&self) -> &Arc<dyn McpCapability> {
+    /// MCP access bound to this plugin's `mcp.consume` declaration.
+    pub fn mcp(&self) -> &ScopedMcp {
         &self.mcp
-    }
-
-    pub fn ui(&self) -> &Arc<dyn UiCapability> {
-        &self.ui
     }
 
     /// Scoped log: every record is stamped with this plugin id.

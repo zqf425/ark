@@ -46,10 +46,22 @@ pub trait PluginDiagnosticSink: Send + Sync {
     fn record(&self, diagnostic: PluginDiagnostic);
 }
 
+/// Retained startup diagnostics. Bounded because every reload, install and
+/// failed registration appends: an unbounded log would grow with the process
+/// and every `GET /v1/runtime/plugins` clones it.
+const DIAGNOSTIC_CAPACITY: usize = 256;
+
 /// In-memory sink used by diagnostics mode and tests.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct MemoryPluginDiagnostics {
+    capacity: usize,
     records: Mutex<Vec<PluginDiagnostic>>,
+}
+
+impl Default for MemoryPluginDiagnostics {
+    fn default() -> Self {
+        Self::with_capacity(DIAGNOSTIC_CAPACITY)
+    }
 }
 
 impl MemoryPluginDiagnostics {
@@ -57,6 +69,14 @@ impl MemoryPluginDiagnostics {
         Self::default()
     }
 
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            capacity,
+            records: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Retained records, oldest first.
     pub fn records(&self) -> Vec<PluginDiagnostic> {
         self.records.lock().map(|r| r.clone()).unwrap_or_default()
     }
@@ -73,6 +93,10 @@ impl PluginDiagnosticSink for MemoryPluginDiagnostics {
     fn record(&self, diagnostic: PluginDiagnostic) {
         if let Ok(mut records) = self.records.lock() {
             records.push(diagnostic);
+            if self.capacity > 0 && records.len() > self.capacity {
+                let excess = records.len() - self.capacity;
+                records.drain(0..excess);
+            }
         }
     }
 }
@@ -284,6 +308,10 @@ impl PluginRegistry {
     /// old `Registration` — and therefore its pages, panels and tools — alive
     /// until the registry dropped, which is exactly the half-state the isolation
     /// model exists to prevent.
+    ///
+    /// The dependency rules match the startup path: a self-requirement is a
+    /// cycle, and a requirement must be satisfied by a *compatible* running
+    /// version, not merely by a loaded id.
     pub fn register_one(&mut self, plugin: &Arc<dyn Plugin>) -> Result<()> {
         let manifest = plugin.manifest().clone();
         if self.loaded.contains_key(&manifest.id) {
@@ -295,19 +323,24 @@ impl PluginRegistry {
         // A requirement must be satisfied by something already running: at
         // runtime there is no topological order to sort, so an unmet
         // requirement fails closed.
-        for (service, _) in manifest.requirements()? {
+        for (service, requirement) in manifest.requirements()? {
             if service == manifest.id {
-                continue;
+                let detail = format!("plugin {} requires itself", manifest.id);
+                self.record_refusal(&manifest, "plugin_dependency_cycle", &detail);
+                return Err(ArkError::validation(detail).with_detail("plugin_dependency_cycle"));
             }
-            if !self.loaded.contains_key(&service) {
+            let Some(target) = self.loaded.get(&service) else {
                 let detail = format!("required service {service} is not loaded");
-                self.diagnostics.record(PluginDiagnostic::new(
-                    "plugin_skipped",
-                    &manifest.id,
-                    &manifest.version.to_string(),
-                    detail.clone(),
-                ));
+                self.record_refusal(&manifest, "plugin_skipped", &detail);
                 return Err(ArkError::validation(detail).with_detail("plugin_dependency_missing"));
+            };
+            if !requirement.accepts(&target.manifest.version) {
+                let detail = format!(
+                    "requires {service} {} but the loaded version is {}",
+                    requirement.raw, target.manifest.version
+                );
+                self.record_refusal(&manifest, "plugin_version_incompatible", &detail);
+                return Err(ArkError::validation(detail).with_detail("plugin_version_incompatible"));
             }
         }
         match self.load_one(plugin) {
@@ -331,6 +364,15 @@ impl PluginRegistry {
                 Err(err)
             }
         }
+    }
+
+    fn record_refusal(&self, manifest: &PluginManifest, kind: &str, detail: &str) {
+        self.diagnostics.record(PluginDiagnostic::new(
+            kind,
+            &manifest.id,
+            &manifest.version.to_string(),
+            detail,
+        ));
     }
 
     /// Fail closed when a platform service is absent: the caller skips the

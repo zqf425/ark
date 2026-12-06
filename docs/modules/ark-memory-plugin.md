@@ -9,14 +9,15 @@
 
 红线（来自整体架构 §3 与设计 §7.7）：
 
-* **不依赖 `apps/arkd`**：crate 依赖只有 `ark-common` / `ark-ports` / `ark-plugin`
+* **不依赖 `apps/arkd`**：crate 依赖只有 `ark-common` / `ark-ports` / `ark-plugin` / `ark-mcp`
   以及序列化与时间库。它不 import `arkd` 的任何模块。
 * **不依赖 `ark-agent` / `ark-store` / `ark-llm`**：记忆插件不参与模型决策循环，
   不直接读写会话存储，不调用模型。
 * **只用平台开放能力**：`PluginContext` 暴露的句柄（`kv` / `files` / `cfg` /
   `http` / `log` / `notify` / `metrics`）与 `expose_tool_handlers`。
-* **默认不集成**：根 `Cargo.toml` 的 `members` 收录本 crate（保证它能被编译和测试），
-  但 `arkd` 的启动路径不引用它；用户从插件界面安装后才生效。
+* **分发形态**：crate 随 `arkd` 编译，组合根把它登记为**内置实现**
+  （`wiring::builtin_plugins`）；用户把本 crate 目录（含 `plugin.json`）从插件界面安装后，
+  宿主按 id 绑定到该实现并立即生效，卸载即撤回。安装的目录里没有可执行内容。
 
 ## 2. 插件能力边界（当前实现）
 
@@ -35,8 +36,9 @@
   `McpHandler`，真实实现，不是 `expose_specs` 的 `Unavailable` 占位）；
 * 用 `PluginContext.kv` / `.files` 落盘，二者主机侧已按 plugin id 物理隔离。
 
-这条路径的宿主是"进程内装载本 crate 的 arkd"，与"界面安装二进制"是两条不同的
-分发路线，见 §5 的待决项。
+这条路径的宿主是"进程内装载本 crate 的 arkd"。它与"界面安装"的桥是
+`ark-plugin` 的内置实现绑定（`service/builtin.rs`）：目录里的 `plugin.json` 必须与本 crate 的
+manifest 完全一致且不得声明 `tools`/`ui`/`provision`，宿主才会用本实现服务该目录。
 
 ## 3. 存储模型（当前实现）
 
@@ -55,13 +57,21 @@
 ### 3.1 索引的并发不变量
 
 `FileService` 既不能枚举目录也不能删除文件，因此 id 清单必须由插件自己维护一份文件
-（`memories.index`）。这份清单**每次变更都整文件重写**，"读 ids → 追加 → 回写"不是
+（`memories.index`）。这份清单**每次变更都整文件重写**，因此"读 ids → 追加 → 回写"不是
 原子操作：两个并发 `memory_store` 会读到同一份旧清单、各自回写，导致一条记录的 JSON
 在磁盘上存在却无法被检索到。
 
+清单的每一行是 `id` 或 `id created_at`：带时间戳让 `list` 能先排序再只读返回的那一页，
+否则一次 `memory_list` 就要读一遍全部记录。清单通过"写临时文件 + `rename_relative`"发布，
+被中断的写不会截断这份唯一的 id 来源。
+
 `MemoryStore` 因此持有一把 `Mutex<()>`，`index_add` / `index_remove` /
 `rebuild_index` 都在锁内完成读改写。锁只在索引更新期间持有，不跨模型调用、不跨
-`await`（这三个方法都是同步的）。
+`await`（这三个方法都是同步的）；四个工具的 handler 把整次读写放进 `spawn_blocking`，
+不占运行时 worker。
+
+`rebuild_index` 只丢弃墓碑，读失败的 id 一律保留：读失败与"文件暂时被占用"无法区分
+（Windows 上很常见），丢弃会让一条仍然存在的记忆永久不可达。
 
 **清单只存一份，不做 KV 缓存。** 早期版本在 `ScopedKv` 里缓存了一份 id 列表，作为
 读路径的加速；那是纯粹的性能优化，却引入了正确性缺陷：冷启动的读在**不持锁**的情况下
@@ -128,12 +138,11 @@
 
 ### 5.2 缺口（本插件遇到的问题，需要宿主侧决策）
 
-1. **无动态装载入口。** `PluginHost` 只有 `unload()`，没有 "install from path /
-   reload" 路由；插件在 `load_host` 时一次性读盘。所以"从界面安装一个记忆插件后
-   立即生效"当前做不到，只能重启 arkd。
-2. **进程内 handler 与目录插件是两条路。** `expose_tool_handlers` 是 Rust API，
-   只有随 arkd 一起编译进去的 crate 才拿得到 `PluginContext`；磁盘上的
-   `plugin.json` 只能拿到声明式 action。二者没有桥。
+1. ~~**无动态装载入口。**~~ 已由 `docs/requirements/plugin-installation.md` 补齐：
+   install / uninstall / reload / activate / deactivate 五个入口运行时生效，并且每次操作
+   都会重算拓扑。
+2. ~~**进程内 handler 与目录插件是两条路。**~~ 已由 `ark-plugin` 的内置实现绑定补齐：
+   组合根登记本 crate，目录里的 `plugin.json` 与实现 manifest 一致即可绑定。
 3. **`provision.install` 只有命令白名单，没有来源治理。** `cargo` 在白名单里，
    但 manifest 只能给 `command` + 静态 `args`，没有版本/源约束，也没有摘要校验。
    用它安装一个二进制属于**执行第三方代码**，需要单独的信任设计，本次不启用。
@@ -142,6 +151,8 @@
 5. **无事件订阅。** `HostHandles.events` 在 `arkd` 装配时是 `None`
    （`apps/arkd/src/plugin_host.rs:150`），插件无法监听回合结束来自动沉淀记忆，
    因此 `source: "turn"` 目前只能由模型显式调用 `memory_store` 产生。
+6. **`FileService` 仍不能枚举目录。** 宿主已补 `remove_relative` / `rename_relative`
+   （索引因此可以原子发布），但没有 `list_relative`，id 清单仍要插件自维护。
 
 ### 5.3 缺口归属判定：哪些是 arkd 能力缺失，哪些是 code 界面缺失
 
@@ -186,30 +197,25 @@
 
 | 项 | 状态 |
 | --- | --- |
-| `crates/ark-memory-plugin`（4 个工具 + 23 个测试） | 已实现并通过 |
+| `crates/ark-memory-plugin`（4 个工具 + 测试） | 已实现并通过 |
 | `docs/modules/ark-memory-plugin.md` | 已实现 |
 | settings 页增加「安装插件」说明区（i18n 中英文） | 已实现，但**位置与需求不符**（用户要求 code 界面） |
-| 从界面**真正安装**第三方插件 | **未实现**，阻塞在 §5.3 的 arkd 能力缺口 |
-| 记忆插件接入 arkd 默认启动流程 | **未实现**，需先定 §7 的第 1 项 |
-| code 界面插件面板 | **未实现**，依赖 §5.3 的后端端点先就位 |
+| 从界面**真正安装**第三方插件 | 已实现（`docs/requirements/plugin-installation.md`） |
+| 记忆插件接入 arkd | 已实现：组合根登记为内置实现，安装本 crate 目录即生效 |
+| code 界面插件面板 | **未实现**，仍只有 settings 入口 |
+| 安装 → 运行 → 卸载的端到端回归 | 已实现（`apps/arkd/src/plugin_host/tests.rs`） |
 
-关于「从界面安装」的现状必须明确：本版本没有动态装载入口，界面能做的只是
-把安装方式讲清楚（插件目录、`plugin.json` 最低要求、需重启）。真正的
-一键安装需要先补 §5.3 列出的三条 arkd 能力。
+关于「从界面安装」的现状：动态装载入口已由 `docs/requirements/plugin-installation.md` 补齐，
+本插件的安装形态是「把本 crate 目录装进插件根」，宿主按 id 绑定到组合根登记的内置实现，
+无需重启。来源校验仍然不做（用户决策），安装路径必须是已存在的绝对路径。
 
 ## 7. 待决
 
-* **记忆插件是否接入 arkd 默认启动流程。** 当前 crate 只编译不装配：`arkd` 启动路径
-  没有引用它，所以安装形态是「把目录放进插件根」还是「由组合根编译期决定」
-  尚未定。选前者需要 §7 的下一项。
-* **「从界面安装」需要先补 arkd 能力**（见 §5.3）：install 路由、`PluginHost::load_from_path`
-  或 `reload`、以及安装来源的校验/签名。这三项属独立需求
-  （`docs/requirements/plugin-installation.md` 尚未创建）。**在此之前前端加任何按钮都无事可做。**
-* **code 界面插件入口**：后端端点就位后，需要在
+* **code 界面插件入口**：后端端点已就位，需要在
   `web/src/features/workbench/panels/PanelSlot.tsx` 增加一种插件面板，而不是继续放在
   settings 页。
 * 记忆插件是否要支持向量检索（需要宿主开放嵌入能力或允许 `ark-llm` 外呼）。
 * 是否需要「回合结束自动沉淀记忆」（需要宿主开放事件或钩子）。
-* **`FileService` 缺少删除与目录枚举。** 记忆插件为此改用墓碑标记（删除时清空正文）
-  + 自维护 `memories.index` 清单文件。若宿主补上 `remove_relative` 与
-  `list_relative`，插件可去掉这两处绕行。
+* **`FileService` 缺少目录枚举。** 宿主已补 `remove_relative` 与 `rename_relative`
+  （索引因此可以原子发布），但 id 清单仍要插件自维护；补上 `list_relative` 后可以去掉
+  这处绕行。墓碑文件也仍无法回收。

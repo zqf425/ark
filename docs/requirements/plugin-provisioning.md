@@ -12,8 +12,12 @@
 4. 未安装且用户未同意安装 → 状态 `needs_install`，提示用户；插件保持**不起用**。
 5. 用户同意安装（`POST enable { "install": true }`）→ 宿主运行 `install` 命令；成功后重新检测并
    注册 MCP；失败 → 状态 `failed`，插件仍不起用。
-6. 状态持久化在 `<plugins_root>/<plugin_id>/provision-state.json`；启动时若持久化为 `enabled`
-   会重跑 `detect`，二进制消失则降级为 `needs_install`（MCP 条目本身由注册表持久化，重启自动重连）。
+6. 状态持久化在 `<plugins_root>/<plugin_id>/provision-state.json`（临时文件 + rename 原子发布，
+   写失败写进 `detail`）；启动时若持久化为 `enabled`，由组合根在装配后调用
+   `PluginHost::revalidate_provision` 复检，二进制消失则降级为 `needs_install`
+   （MCP 条目本身由注册表持久化，重启自动重连）。装载路径本身不跑 detect，避免启动被探测超时拖住。
+7. 卸载或停用插件时宿主 `teardown`：撤销它注册的外部 MCP server 并丢弃声明与状态，
+   否则已消失的插件会继续留下可调用的工具。
 
 ## HTTP 面
 
@@ -28,11 +32,16 @@
   `[A-Za-z0-9._-]`，无路径、无 shell、无占位符展开）；参数是静态字符串数组。
 - `install.command` 额外受安装器白名单限制：`npm | pnpm | yarn | brew | cargo`。安装是唯一可能
   执行任意 setup 代码的步骤，因此被收窄到允许列表，且必须来自用户显式同意（`install: true`）。
-- 子进程：清空环境仅保留 `PATH`/`HOME`、无 shell、输出封顶（detail 截断）、超时
-  （detect 10s / install 600s，超时杀进程）、通过 `tokio::task::spawn_blocking` 执行。
+- 子进程：清空环境后只放行一组必要变量（`PATH`/`HOME`/`SYSTEMROOT`/`PATHEXT`/`TEMP` 等）、
+  无 shell、输出封顶（detail 截断）、超时（detect 10s / install 600s）杀**进程树**、管道排空有
+  宽限上限（孙进程继承管道时不会把阻塞池线程挂住）、通过 `tokio::task::spawn_blocking` 执行。
+- 裸二进制名由宿主按平台扩展名在 `PATH` 上解析：Windows 上 `npm`/`pnpm`/`yarn` 是 `.cmd`
+  批处理，只能经 `cmd.exe /d /c` 运行，且参数不得含任何元字符，否则拒绝。
+- `enable` 与 `teardown` 串行执行：重复点击不会把声明的安装命令跑两次。
 - 校验在装载期完成（`ProvisionSection::validate`）；失败即 `plugin_manifest_invalid`，
   插件被剔除，不影响其他插件。
-- 未启动（`failed`/`skipped`）的插件不生成 provision spec，其声明保持惰性。
+- 只有**已启动**的插件才有 provision spec，其声明保持惰性；`enable`/`provision_status` 对未加载
+  的插件直接拒绝。
 - `mcp_server` 仅支持 stdio 传输（命令 + 参数），`allow_tools` 透传给注册表。
 
 ## 状态机

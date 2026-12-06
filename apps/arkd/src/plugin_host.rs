@@ -25,7 +25,7 @@ use std::sync::Arc;
 use ark_common::Result;
 use ark_http::{CredentialVault, HttpBus, HttpPolicy, InMemoryDiagnosticSink};
 use ark_mcp::{McpBus, PluginTool};
-use ark_plugin::{load_host, HostHandles, PluginHost};
+use ark_plugin::{load_host, BuiltinPlugins, HostHandles, PluginHost};
 use ark_ports::services::LogRecord;
 use ark_ports::{
     HttpCapability, LogService, McpCapability, MetricService, NotifyService, Tool, TraceService,
@@ -54,7 +54,7 @@ impl std::fmt::Debug for PluginRuntime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PluginRuntime")
             .field("root", &self.root)
-            .field("report", self.host.report())
+            .field("report", &self.host.report())
             .finish_non_exhaustive()
     }
 }
@@ -116,11 +116,20 @@ pub fn plugin_tools(mcp: &Arc<McpBus>) -> Vec<Arc<dyn Tool>> {
 /// Returns a runtime whose report is already populated. A missing plugin
 /// directory is not an error: this build simply has no plugins installed.
 ///
+/// `builtins` are the implementations this binary compiled in; a plugin
+/// directory whose id names one of them is served by that implementation
+/// instead of the declarative loader.
+///
 /// Plugins are given no `EventSink`. The platform handle would expose the raw
 /// store, and a plugin could then append events to any thread it names — a
 /// capability nothing in this version needs, so it stays absent rather than
 /// becoming a hole the isolation model has to explain.
-pub fn assemble(data_dir: &Path, ui_bus: &Arc<UiBus>, mcp: Arc<McpBus>) -> Result<PluginRuntime> {
+pub fn assemble(
+    data_dir: &Path,
+    ui_bus: &Arc<UiBus>,
+    mcp: Arc<McpBus>,
+    builtins: BuiltinPlugins,
+) -> Result<PluginRuntime> {
     let root = data_dir.join(PLUGINS_DIR);
     std::fs::create_dir_all(&root)?;
 
@@ -150,7 +159,8 @@ pub fn assemble(data_dir: &Path, ui_bus: &Arc<UiBus>, mcp: Arc<McpBus>) -> Resul
         events: None,
     };
 
-    let host = load_host(&root, handles, http, http_diagnostics)?.with_mcp_bus(Arc::clone(&mcp));
+    let host =
+        load_host(&root, handles, http, http_diagnostics, builtins)?.with_mcp_bus(Arc::clone(&mcp));
     log_report(&host, &root);
 
     Ok(PluginRuntime {

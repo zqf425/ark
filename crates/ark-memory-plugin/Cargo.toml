@@ -12,9 +12,9 @@ ark-mcp = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
-tokio = { workspace = true }
 ark-ui = { workspace = true }
 ark-http = { workspace = true }

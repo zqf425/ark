@@ -9,12 +9,13 @@
 use crate::domain::directory::{DirectoryManifest, ToolAction};
 use crate::domain::manifest::PluginManifest;
 use crate::service::context::PluginContext;
+use crate::service::isolation::ScopedHttp;
 use crate::service::plugin::{Plugin, Registration};
 use crate::service::registry::PluginDiagnostic;
 use ark_common::{ArkError, Result};
 use ark_contract::Capability;
 use ark_mcp::{CallContext, McpHandler};
-use ark_ports::{HttpCapability, McpCallResult, McpToolSpec, OutboundRequest};
+use ark_ports::{McpCallResult, McpToolSpec, OutboundRequest};
 use async_trait::async_trait;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -90,7 +91,7 @@ pub fn scan_with_disabled(root: &Path) -> (Vec<ScannedPlugin>, Vec<PluginDiagnos
 }
 
 /// Read and validate one plugin directory.
-fn read_one(directory: &Path) -> std::result::Result<ScannedPlugin, PluginDiagnostic> {
+pub(crate) fn read_one(directory: &Path) -> std::result::Result<ScannedPlugin, PluginDiagnostic> {
     let name = directory
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -138,7 +139,7 @@ fn invalid(plugin_id: &str, version: &str, detail: impl Into<String>) -> PluginD
 pub struct DirectoryPlugin {
     manifest: PluginManifest,
     declarations: DirectoryManifest,
-    http: Arc<dyn HttpCapability>,
+    http: Arc<ScopedHttp>,
 }
 
 impl std::fmt::Debug for DirectoryPlugin {
@@ -151,7 +152,10 @@ impl std::fmt::Debug for DirectoryPlugin {
 }
 
 impl DirectoryPlugin {
-    pub fn new(scanned: &ScannedPlugin, http: Arc<dyn HttpCapability>) -> Self {
+    /// `http` must be the scoped view the host built for this plugin's id: the
+    /// declared `http` actions then spend that plugin's allowlist and nothing
+    /// else.
+    pub fn new(scanned: &ScannedPlugin, http: Arc<ScopedHttp>) -> Self {
         Self {
             manifest: scanned.manifest.clone(),
             declarations: scanned.declarations.clone(),
@@ -234,7 +238,6 @@ impl DirectoryPlugin {
                         headers,
                         credential,
                     } => Arc::new(HttpHandler {
-                        plugin_id: plugin_id.clone(),
                         request: OutboundRequest {
                             method: method.clone(),
                             url: url.clone(),
@@ -301,20 +304,17 @@ impl McpHandler for StaticHandler {
 /// One governed outbound request on behalf of the owning plugin.
 ///
 /// The bus applies the allowlist, header guards, quota and credential
-/// injection; this handler only carries the declaration.
+/// injection; this handler only carries the declaration. The scoped handle
+/// supplies the owner, so the declaration cannot name another plugin.
 struct HttpHandler {
-    plugin_id: String,
     request: OutboundRequest,
-    http: Arc<dyn HttpCapability>,
+    http: Arc<ScopedHttp>,
 }
 
 #[async_trait]
 impl McpHandler for HttpHandler {
     async fn call(&self, _ctx: &CallContext, _args: serde_json::Value) -> Result<McpCallResult> {
-        let response = self
-            .http
-            .request(&self.plugin_id, self.request.clone())
-            .await?;
+        let response = self.http.request(self.request.clone()).await?;
         Ok(McpCallResult {
             ok: response.status < 400,
             content: serde_json::json!({ "status": response.status, "body": response.body }),
@@ -430,15 +430,18 @@ mod tests {
         assert!(plugin.check_declaration().is_err());
     }
 
-    fn test_http() -> Arc<dyn HttpCapability> {
-        Arc::new(
-            ark_http::HttpBus::new(
-                ark_http::HttpPolicy::default(),
-                Arc::new(ark_http::CredentialVault::new()),
-                Arc::new(ark_http::InMemoryDiagnosticSink::new(16)),
-            )
-            .unwrap(),
-        )
+    fn test_http() -> Arc<ScopedHttp> {
+        Arc::new(ScopedHttp::new(
+            "ark.example.hello",
+            Arc::new(
+                ark_http::HttpBus::new(
+                    ark_http::HttpPolicy::default(),
+                    Arc::new(ark_http::CredentialVault::new()),
+                    Arc::new(ark_http::InMemoryDiagnosticSink::new(16)),
+                )
+                .unwrap(),
+            ),
+        ))
     }
 
     #[test]

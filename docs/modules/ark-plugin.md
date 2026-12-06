@@ -28,11 +28,26 @@
 `McpBus::dispatch_from_host`：它跳过插件间 `mcp.consume` 门禁（用户不是插件），但保留命名空间、
 调用深度、循环与死锁守卫。`name`/`schema` 在构造时 leak 一次，保证稳定前缀字节稳定。
 
+工具批量注册是原子的（`ToolRegistry::insert_batch`）：整批先校验再写入，冲突时一条都不留下。
+逐条插入会让冲突前已写入的工具留在总线上，而失败的插件拿不到句柄去撤销它们。
+
+## 内置实现绑定（已落地）
+
+目录插件是声明式的，只有 `static` 与受治理的 `http` 两种动作，表达不了需要本地状态的能力。
+`service/builtin.rs` 的 `BuiltinPlugins` 是桥：组合根登记本进程编译进来的实现（按插件 id），
+目录里出现同 id 的 `plugin.json` 时由该实现提供服务，而不是走声明式装载。
+
+- 目录文件必须与实现的 manifest 完全一致（版本、kind、能力、`requires`、`http`、`mcp`、`hooks`），
+  且不得声明 `tools`/`ui`/`provision`；不一致是 `plugin_declaration_mismatch`，安装回滚。
+- 实现本身不随插件分发：装入的目录里没有可执行内容，宿主决定哪些 id 有实现。
+- 装载期与运行期走同一条规则（`instantiate`），不会出现"启动拒绝、运行时放行"的分叉。
+
 ## 诊断与只读报告
 
 `PluginHost::host_report` 产出 `ark_contract::PluginHostReport`（已装载插件、`failed`/`skipped`、
 启动诊断、拒绝的 `http_denials`），由 `GET /v1/runtime/plugins` 只读暴露，经 `ark_ports::
-PluginHostService` 注入 `BaseServices`。组合根不重新解释这些字段。
+PluginHostService` 注入 `BaseServices`。组合根不重新解释这些字段。插件诊断是有界环
+（`MemoryPluginDiagnostics`，默认 256 条），报告每次克隆的是这个环而不是整段历史。
 
 ## Provision 启用流（已落地）
 
@@ -43,13 +58,20 @@ PluginHostService` 注入 `BaseServices`。组合根不重新解释这些字段�
 - `POST /v1/runtime/plugins/{id}/enable` 触发 `service/provision.rs` 的状态机：detect → 同意后
   install → `McpServerService::upsert` 注册 stdio server（工具以 `<server_id>.<tool>` 并入
   `mcp` 工具组）；未安装且未同意停在 `needs_install`，安装或注册失败停在 `failed` —— 均为
-  不起用状态。状态持久化在 `<plugins_root>/<plugin_id>/provision-state.json`，启动时重跑
-  detect，二进制消失则降级为 `needs_install`。
+  不起用状态。状态持久化在 `<plugins_root>/<plugin_id>/provision-state.json`（临时文件 + rename），
+  写失败会写进 `detail` 而不是被吞掉。
+- 只有**已启动**的插件才有 provision spec：声明集合随每次生命周期操作从运行中的插件重建
+  （`sync_provision`），`enable`/`provision_status` 对未加载的插件直接拒绝。
+- 启动不在装载路径上跑 detect：`ProvisionFlow::load` 只读状态文件，组合根在装配后调用
+  `PluginHost::revalidate_provision` 逐个复检，二进制消失则降级为 `needs_install`。
+- 卸载与停用会 `teardown`：撤销该插件注册的外部 MCP server，否则它的工具会继续为已消失的插件
+  回答。
 - 治理：命令必须是裸二进制名（无路径、无 shell、静态参数）；`install.command` 受安装器白名单
-  （`npm|pnpm|yarn|brew|cargo`）限制且必须来自用户显式同意；子进程清空环境、输出封顶、超时
-  杀进程。校验在装载期 fail closed，未启动的插件不生成 provision spec。
+  （`npm|pnpm|yarn|brew|cargo`）限制且必须来自用户显式同意；子进程清空环境（只放行一组必要变量）、
+  输出封顶、超时杀**进程树**、管道排空有宽限上限；Windows 上按 `.exe/.cmd/.bat` 解析裸名，批处理
+  只能经 `cmd.exe` 且参数不得含元字符。`enable` 与 `teardown` 串行，避免重复安装。
 - 组合根仅机械装配：`wiring` 把 `McpServerAdapter` 同时交给 `PluginHost::attach_mcp_servers`；
-  `PluginHostService` 新增 `provision_status`/`enable` 两个入口。
+  `PluginHostService` 的 `provision_status`/`enable` 两个入口。
 
 ## 生命周期
 
@@ -60,10 +82,24 @@ PluginHostService` 注入 `BaseServices`。组合根不重新解释这些字段�
 
 声明与实际注册项不一致、循环依赖、缺失服务、主版本不兼容在调用插件代码**之前**报错（剔除该插件）。
 
+**运行期变更重新推导，而不是就地打补丁。** install / uninstall / reload / activate / deactivate
+全部以 `PluginHost::refresh` 收尾：重扫目录、重算拓扑、撤下不再可装载的插件（依赖被卸载）、
+启动变得可装载的插件（依赖刚装上）、按实际启动的集合重建 provision 声明，并整体替换
+`LoadReport`。因此报告与 provision 不会停留在启动时的快照上。`unload` 同时撤销 egress 与
+`McpVisibility` 声明；`register_one` 与启动路径同规则（自依赖是环、依赖必须版本兼容）。
+
+`PluginHostService` 的五个生命周期方法是 `async`：复制、删除与重扫是阻塞文件 IO，必须离开
+运行时 worker（`spawn_blocking`），卸载还要撤销外部 MCP server。
+
 ## 隔离规则
 
 `PluginIdentity` 只能由宿主构造。配置、KV、文件、凭据、日志、追踪、指标、通知和 HTTP/MCP/UI
 句柄均已绑定 `plugin_id`，不暴露 owner 参数，也没有关闭隔离的 manifest 开关。
+
+端口 trait 的 `HttpCapability::request`、`McpCapability::call/expose` 与 `UiCapability::register_*`
+都把调用方 id 当参数，因此 `PluginContext` **不交出原始总线**：`http()`/`mcp()` 返回
+`ScopedHttp`/`ScopedMcp`（由宿主填入本插件 id，`ScopedMcp` 只看得到自己的工具），UI 只能走
+`register_page`/`register_panel`。事件句柄按 `Grant.global_events` 授权，当前没有任何授予路径。
 
 | 服务句柄 | 插件可做什么 | 宿主强制的边界 |
 |---|---|---|
@@ -72,6 +108,9 @@ PluginHostService` 注入 `BaseServices`。组合根不重新解释这些字段�
 | UI | 注册页面和面板 | route 冲突、能力门禁、主题和鉴权 |
 | config/KV/files | 维护私有配置和状态 | `plugin_id` 命名空间、相对路径（配额为计划，未实现） |
 | credentials/log/trace | 请求凭据、记录诊断 | 不返回明文，身份/脱敏字段由宿主注入 |
+
+`FileService` 提供 `remove_relative`/`rename_relative`（默认拒绝，`ScopedFiles` 实现），插件因此
+可以原子地发布一个文件；配额与目录枚举仍是计划。
 
 manifest 必须描述稳定 ID、版本、kind、能力、依赖和配置 schema。声明与实际注册项不一致、循环依赖、
 缺失服务、主版本不兼容或重复 ID 都应在调用插件代码前报错。

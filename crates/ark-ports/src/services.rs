@@ -53,6 +53,34 @@ pub trait FileService: Send + Sync {
     fn read_relative(&self, rel: &str) -> Result<Vec<u8>>;
 
     fn write_relative(&self, rel: &str, bytes: &[u8]) -> Result<()>;
+
+    /// Delete one file inside the root. Absent is not an error, so a caller can
+    /// retry a cleanup without probing first.
+    ///
+    /// Default refuses: a host that has not implemented deletion must fail
+    /// loudly instead of silently pretending the file is gone.
+    fn remove_relative(&self, rel: &str) -> Result<()> {
+        let _ = rel;
+        Err(ark_common::ArkError::new(
+            ark_common::ArkErrorCode::NotImplemented,
+            "this file service cannot delete files",
+        )
+        .with_detail("plugin_file_unsupported"))
+    }
+
+    /// Move one file inside the root, replacing `to` when it exists.
+    ///
+    /// Exists so a caller can write a temporary file and publish it in one
+    /// step: a whole-file rewrite through `write_relative` alone can be
+    /// observed (or interrupted) half-written.
+    fn rename_relative(&self, from: &str, to: &str) -> Result<()> {
+        let _ = (from, to);
+        Err(ark_common::ArkError::new(
+            ark_common::ArkErrorCode::NotImplemented,
+            "this file service cannot rename files",
+        )
+        .with_detail("plugin_file_unsupported"))
+    }
 }
 
 pub trait TraceService: Send + Sync {

@@ -151,6 +151,9 @@ pub async fn build(args: &ServeArgs, unattended: bool) -> Result<Wiring> {
     let platform = build_platform_services(&paths, &ctx.config, &ctx.roots)?;
     // ---- local plugins (design §7.7) ----
     let (plugins, plugin_mcp) = assemble_plugin_host(&paths, &platform.ui_bus)?;
+    // Detection for an already-enabled plugin runs here rather than inside the
+    // loader: one slow probe per plugin must not delay the first request.
+    plugins.host().revalidate_provision().await;
     plugins.http().register_grant(
         "ark.builtin.web",
         env!("CARGO_PKG_VERSION"),
@@ -454,8 +457,33 @@ fn assemble_plugin_host(
     ui_bus: &Arc<ark_ui::UiBus>,
 ) -> Result<(crate::plugin_host::PluginRuntime, Arc<ark_mcp::McpBus>)> {
     let plugin_mcp = Arc::new(ark_mcp::McpBus::default());
-    let plugins = crate::plugin_host::assemble(&paths.data, ui_bus, Arc::clone(&plugin_mcp))?;
+    let plugins = crate::plugin_host::assemble(
+        &paths.data,
+        ui_bus,
+        Arc::clone(&plugin_mcp),
+        builtin_plugins()?,
+    )?;
     Ok((plugins, plugin_mcp))
+}
+
+/// The plugin implementations this binary compiled in.
+///
+/// A directory plugin is declarative, so a capability that needs local state —
+/// the memory store — can only be served by an implementation the composition
+/// root registers here. Installing a directory whose id names one of these makes
+/// that implementation live; uninstalling it withdraws the implementation again.
+pub(crate) fn builtin_plugins() -> Result<ark_plugin::BuiltinPlugins> {
+    let mut builtins = ark_plugin::BuiltinPlugins::new();
+    builtins.register(
+        ark_memory_plugin::PLUGIN_ID,
+        Arc::new(|| {
+            let plugin = ark_memory_plugin::MemoryPlugin::from_manifest_json(
+                ark_memory_plugin::MemoryPlugin::MANIFEST_JSON,
+            )?;
+            Ok(Arc::new(plugin) as Arc<dyn ark_plugin::Plugin>)
+        }),
+    )?;
+    Ok(builtins)
 }
 
 /// Resolve the effective model client: provider table first, legacy config

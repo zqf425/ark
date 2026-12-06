@@ -106,6 +106,7 @@ impl Fixture {
             self.handles(Arc::clone(&http)),
             http,
             sink.clone(),
+            BuiltinPlugins::new(),
         )
         .unwrap();
         (host.with_mcp_bus(Arc::clone(&self.mcp)), sink)
@@ -409,6 +410,7 @@ fn a_failed_plugin_keeps_no_egress_rights() {
         fixture.handles(Arc::clone(&http)),
         Arc::clone(&http),
         sink,
+        BuiltinPlugins::new(),
     )
     .unwrap();
     assert_eq!(host.report().failed, vec!["ark.example.broken"]);

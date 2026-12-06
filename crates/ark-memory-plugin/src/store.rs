@@ -21,9 +21,25 @@ const MEMORY_DIR: &str = "memories";
 /// a directory. Without this mirror a fresh process would see an empty index and
 /// report "no memories" for a plugin whose files are all still on disk. Writing
 /// the list to a file we name ourselves is the only way to rediscover ids
-/// through the open port surface; the mirror is rewritten on every mutation, so
-/// a crash costs at most one entry.
+/// through the open port surface.
+///
+/// Each line is `id` or `id created_at`. Carrying the stamp lets `list` order
+/// and page without reading every record, which is what keeps a large store from
+/// turning one tool call into one read per memory.
 const MANIFEST_FILE: &str = "memories.index";
+
+/// Staging name for the index. Publishing through a rename means an interrupted
+/// write cannot truncate the only list of ids.
+const INDEX_TEMP: &str = "memories.index.tmp";
+
+/// One line of the index mirror.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct IndexEntry {
+    id: String,
+    /// Absent for a line written by an older version; such an entry has to be
+    /// read before it can be ordered.
+    created_at: Option<String>,
+}
 
 /// Hard cap on one memory's text, in characters.
 ///
@@ -127,19 +143,42 @@ impl MemoryStore {
         // File first: the KV index must never name a record that is not durable.
         self.files
             .write_relative(&record_path(&record.id), record_body(&record)?.as_bytes())?;
-        self.index_add(&record.id)?;
+        self.index_add(&record.id, &record.created_at)?;
         Ok(record)
     }
 
-    /// Every readable memory, newest first.
+    /// The newest `limit` memories, plus how many ids the index holds.
     ///
-    /// An unparseable file is skipped rather than failing the whole list: one
-    /// damaged entry must not hide the rest, and the damage is visible as a
-    /// missing id on the next `store`.
-    pub fn list(&self) -> Vec<MemoryRecord> {
-        let mut records = self.all_records();
-        records.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(a.id.cmp(&b.id)));
-        records
+    /// Ordering comes from the index stamps, so only the returned page is read.
+    /// Reading every record to sort them made one `memory_list` call cost one
+    /// file read per stored memory.
+    pub fn list(&self, limit: usize) -> (Vec<MemoryRecord>, usize) {
+        let entries = self.entries();
+        let total = entries.len();
+        let mut ordered: Vec<(String, String)> = Vec::with_capacity(total);
+        for entry in entries {
+            match entry.created_at {
+                Some(created_at) => ordered.push((entry.id, created_at)),
+                // Legacy line: the stamp only exists inside the record.
+                None => {
+                    if let Ok(record) = self.read(&entry.id) {
+                        if !record.deleted {
+                            ordered.push((record.id, record.created_at));
+                        }
+                    }
+                }
+            }
+        }
+        ordered.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let mut records = Vec::new();
+        for (id, _) in ordered.into_iter().take(limit) {
+            if let Ok(record) = self.read(&id) {
+                if !record.deleted {
+                    records.push(record);
+                }
+            }
+        }
+        (records, total)
     }
 
     /// Keyword search over text and tags, newest first, capped at `limit`.
@@ -208,15 +247,20 @@ impl MemoryStore {
     /// contents landed, and report a short (or empty) list while the memories
     /// are all still on disk.
     pub fn ids(&self) -> Vec<String> {
+        self.entries().into_iter().map(|entry| entry.id).collect()
+    }
+
+    /// Index entries, in file order.
+    fn entries(&self) -> Vec<IndexEntry> {
         let _guard = self.lock_index();
-        self.ids_unlocked()
+        self.entries_unlocked()
     }
 
     /// Read the mirror without taking the lock.
     ///
     /// Only for callers that already hold it (`index_add`, `index_remove`,
     /// `rebuild_index`); the mutex is not reentrant.
-    fn ids_unlocked(&self) -> Vec<String> {
+    fn entries_unlocked(&self) -> Vec<IndexEntry> {
         match self.files.read_relative(MANIFEST_FILE) {
             Ok(bytes) => parse_index(&String::from_utf8_lossy(&bytes)),
             // Absent mirror is the first-run case, not an error.
@@ -229,26 +273,37 @@ impl MemoryStore {
     /// Ids can only come from the mirror: `FileService` has no directory
     /// enumeration, so records whose ids are not in the mirror are
     /// unreachable — which is why every mutation rewrites it. Returns how many
-    /// live records remain.
+    /// ids remain.
+    ///
+    /// Only a tombstone drops an id. A read failure is kept, because it cannot
+    /// be told apart from a transient one (a file held open on Windows), and
+    /// dropping it would make a live memory unreachable for good.
     pub fn rebuild_index(&self) -> Result<usize> {
         let _guard = self.lock_index();
-        let ids: Vec<String> = self
-            .all_records_from(self.ids_unlocked())
-            .into_iter()
-            .map(|record| record.id)
-            .collect();
-        self.write_index(&ids)?;
-        Ok(ids.len())
+        let mut kept: Vec<IndexEntry> = Vec::new();
+        for entry in self.entries_unlocked() {
+            match self.read(&entry.id) {
+                Ok(record) if record.deleted => {}
+                Ok(record) => kept.push(IndexEntry {
+                    id: record.id,
+                    created_at: Some(record.created_at),
+                }),
+                Err(_) => kept.push(entry),
+            }
+        }
+        self.write_index(&kept)?;
+        Ok(kept.len())
     }
 
     /// Persist the id list to the mirror.
     ///
-    /// One file write under the index lock. `rebuild_index` filters out ids
-    /// whose record is unreadable before calling this, so the mirror and the
-    /// memory files cannot drift in the "id without a file" direction.
-    fn write_index(&self, ids: &[String]) -> Result<()> {
+    /// One staging write plus a rename, under the index lock. A plain overwrite
+    /// could be interrupted halfway, and the mirror is the only way back to the
+    /// records.
+    fn write_index(&self, entries: &[IndexEntry]) -> Result<()> {
         self.files
-            .write_relative(MANIFEST_FILE, ids.join("\n").as_bytes())
+            .write_relative(INDEX_TEMP, render_index(entries).as_bytes())?;
+        self.files.rename_relative(INDEX_TEMP, MANIFEST_FILE)
     }
 
     fn all_records(&self) -> Vec<MemoryRecord> {
@@ -271,24 +326,27 @@ impl MemoryStore {
             .map_err(|err| ArkError::store(format!("memory {id} is not valid JSON: {err}")))
     }
 
-    fn index_add(&self, id: &str) -> Result<()> {
+    fn index_add(&self, id: &str, created_at: &str) -> Result<()> {
         let _guard = self.lock_index();
-        let mut ids = self.ids_unlocked();
-        if !ids.iter().any(|existing| existing == id) {
-            ids.push(id.to_string());
-            self.write_index(&ids)?;
+        let mut entries = self.entries_unlocked();
+        if !entries.iter().any(|entry| entry.id == id) {
+            entries.push(IndexEntry {
+                id: id.to_string(),
+                created_at: Some(created_at.to_string()),
+            });
+            self.write_index(&entries)?;
         }
         Ok(())
     }
 
     fn index_remove(&self, id: &str) -> Result<()> {
         let _guard = self.lock_index();
-        let ids: Vec<String> = self
-            .ids_unlocked()
+        let entries: Vec<IndexEntry> = self
+            .entries_unlocked()
             .into_iter()
-            .filter(|existing| existing != id)
+            .filter(|entry| entry.id != id)
             .collect();
-        self.write_index(&ids)?;
+        self.write_index(&entries)?;
         Ok(())
     }
 }
@@ -328,12 +386,32 @@ fn normalise_tags(tags: &[String]) -> Vec<String> {
     unique.into_iter().collect()
 }
 
-fn parse_index(raw: &str) -> Vec<String> {
+fn parse_index(raw: &str) -> Vec<IndexEntry> {
     raw.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
-        .map(str::to_string)
+        .map(|line| match line.split_once(' ') {
+            Some((id, created_at)) => IndexEntry {
+                id: id.trim().to_string(),
+                created_at: Some(created_at.trim().to_string()),
+            },
+            None => IndexEntry {
+                id: line.to_string(),
+                created_at: None,
+            },
+        })
         .collect()
+}
+
+fn render_index(entries: &[IndexEntry]) -> String {
+    entries
+        .iter()
+        .map(|entry| match &entry.created_at {
+            Some(created_at) => format!("{} {}", entry.id, created_at),
+            None => entry.id.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn matches_tags(record: &MemoryRecord, wanted: &[String]) -> bool {
@@ -375,7 +453,8 @@ mod tests {
             )
             .unwrap();
 
-        let listed = store.list();
+        let (listed, total) = store.list(10);
+        assert_eq!(total, 1);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].text, "prefers short answers");
         assert_eq!(listed[0].tags, vec!["pref"]);
@@ -388,7 +467,7 @@ mod tests {
         assert!(store.store("mem_1", "   ", &[], None, &at(1)).is_err());
         let huge = "x".repeat(MAX_TEXT_CHARS + 1);
         assert!(store.store("mem_2", &huge, &[], None, &at(1)).is_err());
-        assert!(store.list().is_empty());
+        assert!(store.list(10).0.is_empty());
     }
 
     #[test]
@@ -453,11 +532,14 @@ mod tests {
                 )
                 .unwrap();
         }
-        let listed = store.list();
+        let (listed, total) = store.list(10);
+        assert_eq!(total, 3);
         assert_eq!(
             listed.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
             vec!["mem_3", "mem_2", "mem_1"]
         );
+        // The page is read after ordering, so a limit costs `limit` reads.
+        assert_eq!(store.list(2).0.len(), 2);
         assert_eq!(store.search("entry", &[], 2).len(), 2);
     }
 
@@ -468,7 +550,7 @@ mod tests {
         store.store("mem_1", "text", &[], None, &at(1)).unwrap();
         assert!(store.delete("mem_1").unwrap());
         assert!(!store.delete("mem_1").unwrap());
-        assert!(store.list().is_empty());
+        assert!(store.list(10).0.is_empty());
     }
 
     /// A deleted memory's payload must not stay readable on disk.
@@ -523,12 +605,14 @@ mod tests {
         // A new store sees an empty KV, and `FileService` cannot enumerate the
         // memories directory, so the id list has to come from the mirror file.
         let restarted = store_in(dir.path());
-        assert_eq!(restarted.list().len(), 1);
-        assert_eq!(restarted.list()[0].text, "durable");
+        let (listed, total) = restarted.list(10);
+        assert_eq!(total, 1);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].text, "durable");
     }
 
     #[test]
-    fn rebuild_drops_ids_whose_record_is_gone() {
+    fn rebuild_keeps_an_id_it_cannot_read_right_now() {
         let dir = tempfile::tempdir().unwrap();
         let store = store_in(dir.path());
         store.store("mem_1", "kept", &[], None, &at(1)).unwrap();
@@ -540,11 +624,26 @@ mod tests {
             .join("mem_2.json");
         std::fs::write(path, b"not json").unwrap();
 
-        // `rebuild_index` keeps only what it can still read.
-        assert_eq!(store.rebuild_index().unwrap(), 1);
+        // An unreadable record is not proof that it is gone: a file held open
+        // on Windows reads the same way, and dropping the id would make a live
+        // memory unreachable for good.
+        assert_eq!(store.rebuild_index().unwrap(), 2);
         let restarted = store_in(dir.path());
-        assert_eq!(restarted.list().len(), 1);
-        assert_eq!(restarted.list()[0].id, "mem_1");
+        let (listed, _) = restarted.list(10);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, "mem_1");
+    }
+
+    #[test]
+    fn rebuild_drops_a_tombstoned_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        store.store("mem_1", "kept", &[], None, &at(1)).unwrap();
+        store.store("mem_2", "gone", &[], None, &at(2)).unwrap();
+        assert!(store.delete("mem_2").unwrap());
+
+        assert_eq!(store.rebuild_index().unwrap(), 1);
+        assert_eq!(store.ids(), vec!["mem_1".to_string()]);
     }
 
     #[test]
@@ -562,7 +661,7 @@ mod tests {
             .join("mem_1.json");
         std::fs::write(path, b"not json").unwrap();
 
-        let listed = store.list();
+        let (listed, _) = store.list(10);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, "mem_2");
     }
@@ -598,11 +697,15 @@ mod tests {
             writer.join().expect("writer joins");
         }
 
-        assert_eq!(store.list().len(), 8, "every stored id must stay reachable");
+        assert_eq!(
+            store.list(usize::MAX).0.len(),
+            8,
+            "every stored id must stay reachable"
+        );
         // And a restart must see all 8: the file mirror is the durable copy.
         let restarted =
             MemoryStore::new(Arc::new(ScopedFiles::under(dir.path(), "ark.memory.core")));
-        assert_eq!(restarted.list().len(), 8);
+        assert_eq!(restarted.list(usize::MAX).0.len(), 8);
     }
 
     #[test]
@@ -648,7 +751,7 @@ mod tests {
         }
 
         // The two surviving originals plus the two new ones.
-        assert_eq!(store.list().len(), 4);
+        assert_eq!(store.list(usize::MAX).0.len(), 4);
     }
 
     /// A reader must never be able to resurrect a stale id list.
@@ -710,6 +813,6 @@ mod tests {
         }
         writer.join().expect("writer joins");
 
-        assert_eq!(store.list().len(), 8);
+        assert_eq!(store.list(usize::MAX).0.len(), 8);
     }
 }

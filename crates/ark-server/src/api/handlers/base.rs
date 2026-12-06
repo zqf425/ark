@@ -600,7 +600,9 @@ pub async fn plugin_install(
         .as_ref()
         .ok_or_else(|| missing("plugin"))?;
     Ok(Json(
-        service.install(std::path::Path::new(&request.source_path))?,
+        service
+            .install(std::path::Path::new(&request.source_path))
+            .await?,
     ))
 }
 
@@ -614,7 +616,7 @@ pub async fn plugin_uninstall(
         .plugins
         .as_ref()
         .ok_or_else(|| missing("plugin"))?;
-    Ok(Json(service.uninstall(&id)?))
+    Ok(Json(service.uninstall(&id).await?))
 }
 
 /// `POST /v1/runtime/plugins/{id}/reload` — re-read the directory.
@@ -627,7 +629,7 @@ pub async fn plugin_reload(
         .plugins
         .as_ref()
         .ok_or_else(|| missing("plugin"))?;
-    Ok(Json(service.reload(&id)?))
+    Ok(Json(service.reload(&id).await?))
 }
 
 /// `POST /v1/runtime/plugins/{id}/activate` — clear the disabled marker.
@@ -644,7 +646,7 @@ pub async fn plugin_activate(
         .plugins
         .as_ref()
         .ok_or_else(|| missing("plugin"))?;
-    Ok(Json(service.activate(&id)?))
+    Ok(Json(service.activate(&id).await?))
 }
 
 /// `POST /v1/runtime/plugins/{id}/deactivate` — write the disabled marker.
@@ -657,7 +659,7 @@ pub async fn plugin_deactivate(
         .plugins
         .as_ref()
         .ok_or_else(|| missing("plugin"))?;
-    Ok(Json(service.deactivate(&id)?))
+    Ok(Json(service.deactivate(&id).await?))
 }
 
 /// `GET /v1/runtime/plugins/{id}/provision` — enable-flow state of one plugin.

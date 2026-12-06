@@ -416,6 +416,7 @@ dependencies = [
  "ark-im",
  "ark-llm",
  "ark-mcp",
+ "ark-memory-plugin",
  "ark-obs",
  "ark-plugin",
  "ark-ports",

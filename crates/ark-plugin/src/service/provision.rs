@@ -18,13 +18,14 @@ use crate::domain::directory::{CommandDecl, ProvisionSection};
 use ark_common::{ArkError, Result};
 use ark_contract::{McpServerEntry, McpTransportKind, PluginEnableRequest, PluginProvisionView};
 use ark_ports::McpServerService;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::process::{Child, Command, Stdio};
+use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
+use tokio::sync::Mutex as AsyncMutex;
 
 /// Detect step budget: a tool that cannot answer within ten seconds counts as
 /// absent, so the UI can offer installation immediately.
@@ -33,8 +34,56 @@ pub const DETECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
 /// Detail text cap, so a chatty installer cannot bloat state or UI.
 const DETAIL_CAP: usize = 2000;
+/// How long the output drains may keep running after the child is gone.
+///
+/// A grandchild that inherited the pipe can hold it open long after the command
+/// we spawned exited, so joining the drain threads unconditionally could park a
+/// blocking-pool thread past the declared timeout.
+const DRAIN_GRACE: Duration = Duration::from_secs(2);
 /// State file next to `plugin.json`, inside the plugin's own directory.
 const STATE_FILE: &str = "provision-state.json";
+
+/// Environment a provision command may see. Everything else is cleared so a
+/// manifest cannot read the daemon's own secrets through the child.
+const ENV_PASSTHROUGH: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USERPROFILE",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "SYSTEMDRIVE",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "LANG",
+    "LC_ALL",
+];
+
+/// Extensions tried when resolving a bare binary name.
+///
+/// Windows matters here: `npm`, `pnpm` and `yarn` ship as `.cmd` shims, and
+/// `Command::new("npm")` only ever appends `.exe`.
+#[cfg(windows)]
+const PROGRAM_EXTENSIONS: &[&str] = &[".exe", ".cmd", ".bat"];
+#[cfg(not(windows))]
+const PROGRAM_EXTENSIONS: &[&str] = &[""];
+
+/// Characters a batch shim's argument may never contain.
+///
+/// A `.cmd` has to run through `cmd.exe`, whose parser treats these as syntax.
+/// The arguments come from an untrusted manifest, so anything that could escape
+/// the argument boundary is refused instead of quoted.
+const BATCH_ARG_FORBIDDEN: &[char] = &[
+    '"', '\'', '%', '!', '^', '&', '|', '<', '>', '(', ')', '\n', '\r', '\t', '`', '$',
+];
 
 /// One plugin's provision declarations, resolved against its directory.
 #[derive(Debug, Clone)]
@@ -113,14 +162,24 @@ impl StoredState {
         }
     }
 
-    fn save(&self, plugin_dir: &Path) {
+    fn save(&self, plugin_dir: &Path) -> Result<()> {
         let wire = WireState {
             state: self.state.as_str().to_string(),
             detail: self.detail.clone(),
         };
-        if let Ok(json) = serde_json::to_string(&wire) {
-            let _ = std::fs::write(plugin_dir.join(STATE_FILE), json);
-        }
+        let json = serde_json::to_string(&wire)
+            .map_err(|err| ArkError::internal(format!("cannot encode provision state: {err}")))?;
+        // Publish through a rename: a truncated write would otherwise leave a
+        // state file that parses as "disabled" and silently forgets consent.
+        let temp = plugin_dir.join(format!("{STATE_FILE}.tmp"));
+        std::fs::write(&temp, json).map_err(|err| {
+            ArkError::store(format!("cannot write {}: {err}", temp.display()))
+                .with_detail("plugin_provision_state_unwritable")
+        })?;
+        std::fs::rename(&temp, plugin_dir.join(STATE_FILE)).map_err(|err| {
+            ArkError::store(format!("cannot publish provision state: {err}"))
+                .with_detail("plugin_provision_state_unwritable")
+        })
     }
 }
 
@@ -159,63 +218,65 @@ fn cap_text(text: String) -> String {
     text.chars().take(DETAIL_CAP).collect()
 }
 
-/// Production runner: bare binary resolved through `PATH`, no shell, cleared
-/// environment, output drained on helper threads (a full pipe would deadlock
-/// the wait loop), killed at the deadline.
+/// How a resolved command has to be launched.
+enum Launch {
+    /// An executable the OS spawns directly.
+    Direct(PathBuf),
+    /// A Windows batch shim, which only `cmd.exe` can run.
+    Batch(PathBuf),
+}
+
+/// Production runner: bare binary resolved through `PATH`, no shell for
+/// executables, cleared environment, output drained on helper threads (a full
+/// pipe would deadlock the wait loop), process tree killed at the deadline.
 pub struct OsCommandRunner;
 
 impl CommandRunner for OsCommandRunner {
     fn run(&self, command: &str, args: &[String], timeout: Duration) -> RunOutcome {
-        let mut child = match Command::new(command)
-            .args(args)
-            .env_clear()
-            .env("PATH", std::env::var("PATH").unwrap_or_default())
-            .env("HOME", std::env::var("HOME").unwrap_or_default())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-        {
-            Ok(child) => child,
-            Err(err) => {
+        let launch = match resolve_program(command) {
+            Ok(launch) => launch,
+            Err(detail) => {
                 return RunOutcome {
                     success: false,
-                    detail: cap_text(format!("spawn {command}: {err}")),
+                    detail: cap_text(detail),
                 }
             }
         };
-        let stdout_pipe = child.stdout.take();
-        let stderr_pipe = child.stderr.take();
-        let stdout_thread = thread::spawn(move || {
-            stdout_pipe
-                .map(|pipe| drain(pipe, DETAIL_CAP))
-                .unwrap_or_default()
-        });
-        let stderr_thread = thread::spawn(move || {
-            stderr_pipe
-                .map(|pipe| drain(pipe, DETAIL_CAP))
-                .unwrap_or_default()
-        });
+        let mut child = match spawn(&launch, args) {
+            Ok(child) => child,
+            Err(detail) => {
+                return RunOutcome {
+                    success: false,
+                    detail: cap_text(format!("spawn {command}: {detail}")),
+                }
+            }
+        };
+        let (stdout_rx, stderr_rx) = drain_pipes(&mut child);
 
         let deadline = Instant::now() + timeout;
         let status = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break Some(status),
                 Ok(None) if Instant::now() >= deadline => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    kill_tree(&mut child);
                     break None;
                 }
-                Ok(None) => thread::sleep(Duration::from_millis(100)),
+                Ok(None) => thread::sleep(Duration::from_millis(50)),
                 Err(err) => {
+                    // Leaving the child running here would leak a process and
+                    // its pipes for the rest of the daemon's life.
+                    kill_tree(&mut child);
                     return RunOutcome {
                         success: false,
                         detail: cap_text(format!("wait {command}: {err}")),
-                    }
+                    };
                 }
             }
         };
-        let stdout = stdout_thread.join().unwrap_or_default();
-        let stderr = stderr_thread.join().unwrap_or_default();
+        // Bounded: a grandchild that inherited the pipe can keep it open long
+        // after the command we spawned is gone.
+        let stdout = stdout_rx.recv_timeout(DRAIN_GRACE).unwrap_or_default();
+        let stderr = stderr_rx.recv_timeout(DRAIN_GRACE).unwrap_or_default();
 
         match status {
             None => RunOutcome {
@@ -240,46 +301,224 @@ impl CommandRunner for OsCommandRunner {
     }
 }
 
+/// Find `command` on `PATH`, honouring the platform's executable extensions.
+///
+/// `Command::new("npm")` resolves only `npm.exe` on Windows, while the package
+/// managers this flow allowlists ship as `.cmd` shims; resolving here is what
+/// makes a governed install work on the platform the runtime ships on.
+fn resolve_program(command: &str) -> std::result::Result<Launch, String> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    for directory in std::env::split_paths(&path) {
+        for extension in PROGRAM_EXTENSIONS {
+            let candidate = directory.join(format!("{command}{extension}"));
+            if !candidate.is_file() {
+                continue;
+            }
+            #[cfg(windows)]
+            if extension.eq_ignore_ascii_case(".cmd") || extension.eq_ignore_ascii_case(".bat") {
+                return Ok(Launch::Batch(candidate));
+            }
+            return Ok(Launch::Direct(candidate));
+        }
+    }
+    Err(format!("{command} was not found on PATH"))
+}
+
+/// Spawn one resolved command with a cleared, allowlisted environment.
+fn spawn(launch: &Launch, args: &[String]) -> std::result::Result<Child, String> {
+    let mut process = match launch {
+        Launch::Direct(path) => {
+            let mut process = Command::new(path);
+            process.args(args);
+            process
+        }
+        Launch::Batch(path) => {
+            for arg in args {
+                if arg.chars().any(|c| BATCH_ARG_FORBIDDEN.contains(&c)) {
+                    return Err(format!(
+                        "argument {arg:?} is not allowed for a batch installer"
+                    ));
+                }
+            }
+            let mut process = Command::new("cmd.exe");
+            process.arg("/d").arg("/c").arg(path).args(args);
+            process
+        }
+    };
+    process.env_clear();
+    for name in ENV_PASSTHROUGH {
+        if let Some(value) = std::env::var_os(name) {
+            process.env(name, value);
+        }
+    }
+    process.stdin(Stdio::null());
+    process.stdout(Stdio::piped());
+    process.stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        // Own process group, so the deadline can take the whole tree down.
+        process.process_group(0);
+    }
+    process.spawn().map_err(|err| err.to_string())
+}
+
+/// Drain both pipes on helper threads, reporting through channels so the caller
+/// can stop waiting.
+fn drain_pipes(child: &mut Child) -> (mpsc::Receiver<Vec<u8>>, mpsc::Receiver<Vec<u8>>) {
+    let (stdout_tx, stdout_rx) = mpsc::channel();
+    let (stderr_tx, stderr_rx) = mpsc::channel();
+    if let Some(pipe) = child.stdout.take() {
+        thread::spawn(move || {
+            let _ = stdout_tx.send(drain(pipe, DETAIL_CAP));
+        });
+    }
+    if let Some(pipe) = child.stderr.take() {
+        thread::spawn(move || {
+            let _ = stderr_tx.send(drain(pipe, DETAIL_CAP));
+        });
+    }
+    (stdout_rx, stderr_rx)
+}
+
+/// Kill the command and everything it started.
+///
+/// `Child::kill` only reaches the direct child: a package manager leaves its
+/// own children running, holding the pipes this runner is draining.
+fn kill_tree(child: &mut Child) {
+    let pid = child.id();
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(unix)]
+    {
+        // The child leads its own process group, so the negative pid names the
+        // whole tree.
+        let _ = Command::new("kill")
+            .args(["-KILL", &format!("-{pid}")])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// The enable flow for every plugin that declares a `provision` section.
 /// Host-owned: a plugin can never reach this struct.
 pub struct ProvisionFlow {
-    specs: BTreeMap<String, ProvisionSpec>,
+    specs: Mutex<BTreeMap<String, ProvisionSpec>>,
     states: Mutex<BTreeMap<String, StoredState>>,
     runner: Arc<dyn CommandRunner>,
+    /// Serialises enable and teardown. Two clicks must not run the declared
+    /// installer twice, nor race the persisted state.
+    gate: AsyncMutex<()>,
     /// Attached by the composition root after the MCP registry exists.
     /// `OnceLock`: set exactly once, never mutated afterwards.
     mcp_servers: OnceLock<Arc<dyn McpServerService>>,
 }
 
 impl ProvisionFlow {
-    /// Build the flow from load-time specs, seeding persisted state. An
-    /// `enabled` entry re-runs detection so a vanished binary downgrades to
-    /// `needs_install` instead of a stale success.
+    /// Build the flow from load-time specs, seeding persisted state.
+    ///
+    /// Detection is deliberately *not* run here: this is the startup path, and
+    /// one slow probe per plugin would delay boot by their sum. [`Self::revalidate`]
+    /// does it afterwards, off the startup path.
     pub fn load(specs: Vec<ProvisionSpec>, runner: Arc<dyn CommandRunner>) -> Self {
-        let mut states = BTreeMap::new();
-        for spec in &specs {
-            let mut state = StoredState::load(&spec.plugin_dir);
-            if state.state == ProvisionState::Enabled {
-                let outcome = self_detect(&*runner, &spec.section.detect);
-                if !outcome.success {
-                    state = StoredState {
-                        state: ProvisionState::NeedsInstall,
-                        detail: format!("binary missing at boot: {}", outcome.detail),
-                    };
-                    state.save(&spec.plugin_dir);
-                }
-            }
-            states.insert(spec.plugin_id.clone(), state);
-        }
-        Self {
-            specs: specs
-                .into_iter()
-                .map(|spec| (spec.plugin_id.clone(), spec))
-                .collect(),
-            states: Mutex::new(states),
+        let flow = Self {
+            specs: Mutex::new(BTreeMap::new()),
+            states: Mutex::new(BTreeMap::new()),
             runner,
+            gate: AsyncMutex::new(()),
             mcp_servers: OnceLock::new(),
+        };
+        flow.sync(specs);
+        flow
+    }
+
+    /// Replace the declaration set with what the host currently serves.
+    ///
+    /// A plugin that disappeared takes its state with it; one that appeared
+    /// keeps whatever its state file says, so a reinstall does not lose consent.
+    pub fn sync(&self, specs: Vec<ProvisionSpec>) {
+        let mut current = self.lock_specs();
+        let mut states = self.lock_states();
+        let wanted: BTreeSet<String> = specs.iter().map(|spec| spec.plugin_id.clone()).collect();
+        current.retain(|id, _| wanted.contains(id));
+        states.retain(|id, _| wanted.contains(id));
+        for spec in specs {
+            if !states.contains_key(&spec.plugin_id) {
+                states.insert(spec.plugin_id.clone(), StoredState::load(&spec.plugin_dir));
+            }
+            current.insert(spec.plugin_id.clone(), spec);
         }
+    }
+
+    /// Re-run detection for every plugin that believes it is enabled, so a
+    /// vanished binary downgrades instead of staying a stale success.
+    pub async fn revalidate(&self) {
+        let specs: Vec<ProvisionSpec> = self.lock_specs().values().cloned().collect();
+        for spec in specs {
+            let state = self
+                .lock_states()
+                .get(&spec.plugin_id)
+                .cloned()
+                .unwrap_or_default();
+            if state.state != ProvisionState::Enabled {
+                continue;
+            }
+            let outcome = self
+                .run_blocking(&spec.section.detect, DETECT_TIMEOUT)
+                .await;
+            if outcome.success {
+                continue;
+            }
+            let next = StoredState {
+                state: ProvisionState::NeedsInstall,
+                detail: format!("binary missing: {}", outcome.detail),
+            };
+            self.persist(&spec, &next);
+        }
+    }
+
+    /// Withdraw everything one plugin registered outside its own directory.
+    ///
+    /// Without this an uninstall would leave the declared external MCP server
+    /// registered, and its tools would keep answering for a plugin that is gone.
+    pub async fn teardown(&self, plugin_id: &str) -> Result<()> {
+        let _guard = self.gate.lock().await;
+        let Some(spec) = self.spec_of(plugin_id) else {
+            return Ok(());
+        };
+        let state = self
+            .lock_states()
+            .get(plugin_id)
+            .cloned()
+            .unwrap_or_default();
+        if state.state == ProvisionState::Enabled {
+            if let Some(service) = self.mcp_servers.get() {
+                service
+                    .delete(&spec.section.mcp_server.id)
+                    .await
+                    .map_err(|err| {
+                        ArkError::store(format!(
+                            "cannot withdraw mcp server {}: {}",
+                            spec.section.mcp_server.id, err.message
+                        ))
+                        .with_detail("plugin_mcp_server_withdraw_failed")
+                    })?;
+            }
+        }
+        self.lock_specs().remove(plugin_id);
+        self.lock_states().remove(plugin_id);
+        Ok(())
     }
 
     /// Attach the registry the declared MCP server is registered into.
@@ -290,13 +529,18 @@ impl ProvisionFlow {
     /// Wire view of one plugin's provision state, or `None` when the plugin
     /// declares no section.
     pub fn status(&self, plugin_id: &str) -> Option<PluginProvisionView> {
-        let spec = self.specs.get(plugin_id)?;
+        let spec = self.spec_of(plugin_id)?;
         let state = self
             .lock_states()
             .get(plugin_id)
             .cloned()
             .unwrap_or_default();
-        Some(self.view(spec, state))
+        Some(self.view(&spec, state))
+    }
+
+    /// Ids that currently declare a provision section.
+    pub fn ids(&self) -> Vec<String> {
+        self.lock_specs().keys().cloned().collect()
     }
 
     /// Run the enable flow end to end. Every step is host-governed; the only
@@ -306,9 +550,13 @@ impl ProvisionFlow {
         plugin_id: &str,
         request: PluginEnableRequest,
     ) -> Result<PluginProvisionView> {
-        let spec = self.specs.get(plugin_id).ok_or_else(|| {
+        // One flow at a time: the declared installer must not run twice because
+        // the user double-clicked, and the persisted state must not interleave.
+        let _guard = self.gate.lock().await;
+        let spec = self.spec_of(plugin_id).ok_or_else(|| {
             ArkError::validation(format!("plugin {plugin_id} declares no provision section"))
         })?;
+        let spec = &spec;
 
         // 1) Presence check.
         let detect = self
@@ -415,7 +663,13 @@ impl ProvisionFlow {
     fn persist(&self, spec: &ProvisionSpec, state: &StoredState) {
         self.lock_states()
             .insert(spec.plugin_id.clone(), state.clone());
-        state.save(&spec.plugin_dir);
+        if let Err(err) = state.save(&spec.plugin_dir) {
+            // The in-memory state is what the next call reads, so keep it and
+            // say why the file on disk disagrees instead of dropping the write.
+            if let Some(stored) = self.lock_states().get_mut(&spec.plugin_id) {
+                stored.detail = format!("{} (state not persisted: {})", stored.detail, err.message);
+            }
+        }
     }
 
     fn view(&self, spec: &ProvisionSpec, state: StoredState) -> PluginProvisionView {
@@ -432,13 +686,17 @@ impl ProvisionFlow {
         }
     }
 
+    fn spec_of(&self, plugin_id: &str) -> Option<ProvisionSpec> {
+        self.lock_specs().get(plugin_id).cloned()
+    }
+
+    fn lock_specs(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, ProvisionSpec>> {
+        self.specs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn lock_states(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, StoredState>> {
         self.states.lock().unwrap_or_else(PoisonError::into_inner)
     }
-}
-
-fn self_detect(runner: &dyn CommandRunner, detect: &CommandDecl) -> RunOutcome {
-    runner.run(&detect.command, &detect.args, DETECT_TIMEOUT)
 }
 
 #[cfg(test)]
@@ -486,6 +744,16 @@ mod tests {
 
     struct FakeMcp {
         upserts: Mutex<Vec<McpServerEntry>>,
+        deletes: Mutex<Vec<String>>,
+    }
+
+    impl FakeMcp {
+        fn new() -> Self {
+            Self {
+                upserts: Mutex::new(Vec::new()),
+                deletes: Mutex::new(Vec::new()),
+            }
+        }
     }
 
     #[async_trait]
@@ -506,7 +774,11 @@ mod tests {
             })
         }
 
-        async fn delete(&self, _id: &str) -> Result<McpServerListResponse> {
+        async fn delete(&self, id: &str) -> Result<McpServerListResponse> {
+            self.deletes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(id.to_string());
             Ok(McpServerListResponse {
                 servers: Vec::new(),
             })
@@ -568,9 +840,7 @@ mod tests {
     #[tokio::test]
     async fn detect_ok_registers_mcp_without_install() {
         let dir = tempfile::tempdir().unwrap();
-        let mcp = Arc::new(FakeMcp {
-            upserts: Mutex::new(Vec::new()),
-        });
+        let mcp = Arc::new(FakeMcp::new());
         let flow = flow(dir.path(), vec![true], false, Arc::clone(&mcp));
 
         let view = flow
@@ -590,9 +860,7 @@ mod tests {
     #[tokio::test]
     async fn detect_fail_without_consent_stays_unusable() {
         let dir = tempfile::tempdir().unwrap();
-        let mcp = Arc::new(FakeMcp {
-            upserts: Mutex::new(Vec::new()),
-        });
+        let mcp = Arc::new(FakeMcp::new());
         let flow = flow(dir.path(), vec![false], false, Arc::clone(&mcp));
 
         let view = flow
@@ -610,9 +878,7 @@ mod tests {
     #[tokio::test]
     async fn consent_installs_then_enables() {
         let dir = tempfile::tempdir().unwrap();
-        let mcp = Arc::new(FakeMcp {
-            upserts: Mutex::new(Vec::new()),
-        });
+        let mcp = Arc::new(FakeMcp::new());
         // detect fails, install succeeds, re-detect succeeds.
         let flow = flow(dir.path(), vec![false, true], true, Arc::clone(&mcp));
 
@@ -628,9 +894,7 @@ mod tests {
     #[tokio::test]
     async fn install_failure_leaves_the_plugin_unusable() {
         let dir = tempfile::tempdir().unwrap();
-        let mcp = Arc::new(FakeMcp {
-            upserts: Mutex::new(Vec::new()),
-        });
+        let mcp = Arc::new(FakeMcp::new());
         let flow = flow(dir.path(), vec![false, false], false, Arc::clone(&mcp));
 
         let view = flow
@@ -644,11 +908,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn state_persists_across_reload_and_boot_detect_downgrades() {
+    async fn state_persists_across_reload_and_revalidation_downgrades() {
         let dir = tempfile::tempdir().unwrap();
-        let mcp = Arc::new(FakeMcp {
-            upserts: Mutex::new(Vec::new()),
-        });
+        let mcp = Arc::new(FakeMcp::new());
         let boot = flow(dir.path(), vec![true], false, Arc::clone(&mcp));
         let view = boot
             .enable("ark.plugins.test", PluginEnableRequest { install: false })
@@ -656,32 +918,84 @@ mod tests {
             .unwrap();
         assert_eq!(view.state, "enabled");
 
-        // Reload with detection still passing: state survives.
-        let reloaded = flow(dir.path(), vec![true, true], false, Arc::clone(&mcp));
+        // A fresh flow reads the state file; loading must not probe, so the
+        // state survives without consuming a detect result.
+        let reloaded = flow(dir.path(), vec![true], false, Arc::clone(&mcp));
         assert_eq!(
             reloaded.status("ark.plugins.test").unwrap().state,
             "enabled"
         );
 
-        // Reload with the binary gone: boot detect downgrades to needs_install.
-        let degraded = flow(
-            dir.path(),
-            vec![false, false, false],
-            false,
-            Arc::clone(&mcp),
-        );
+        // The binary is gone: revalidation downgrades the stale success.
+        let degraded = flow(dir.path(), vec![false], false, Arc::clone(&mcp));
+        degraded.revalidate().await;
         assert_eq!(
             degraded.status("ark.plugins.test").unwrap().state,
             "needs_install"
         );
     }
 
+    #[tokio::test]
+    async fn teardown_withdraws_the_registered_server_and_the_spec() {
+        let dir = tempfile::tempdir().unwrap();
+        let mcp = Arc::new(FakeMcp::new());
+        let flow = flow(dir.path(), vec![true], false, Arc::clone(&mcp));
+        flow.enable("ark.plugins.test", PluginEnableRequest { install: false })
+            .await
+            .unwrap();
+        assert_eq!(mcp.upserts.lock().unwrap().len(), 1);
+
+        flow.teardown("ark.plugins.test").await.unwrap();
+
+        assert_eq!(
+            mcp.deletes.lock().unwrap().as_slice(),
+            ["test-tool".to_string()],
+            "an uninstalled plugin must not leave its external server registered"
+        );
+        assert!(flow.status("ark.plugins.test").is_none());
+        assert!(flow.ids().is_empty());
+    }
+
+    #[tokio::test]
+    async fn sync_forgets_a_plugin_that_is_no_longer_served() {
+        let dir = tempfile::tempdir().unwrap();
+        let mcp = Arc::new(FakeMcp::new());
+        let flow = flow(dir.path(), vec![true], false, Arc::clone(&mcp));
+        assert_eq!(flow.ids(), vec!["ark.plugins.test".to_string()]);
+
+        flow.sync(Vec::new());
+
+        assert!(flow.ids().is_empty());
+        assert!(flow.status("ark.plugins.test").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_plugin_that_appears_later_is_enableable() {
+        let dir = tempfile::tempdir().unwrap();
+        let mcp = Arc::new(FakeMcp::new());
+        let flow = ProvisionFlow::load(
+            Vec::new(),
+            Arc::new(FakeRunner {
+                detect_results: Mutex::new(vec![true].into()),
+                install_ok: false,
+            }),
+        );
+        flow.attach_mcp_servers(Arc::clone(&mcp) as Arc<dyn McpServerService>);
+        assert!(flow.status("ark.plugins.test").is_none());
+
+        flow.sync(vec![spec(dir.path())]);
+
+        let view = flow
+            .enable("ark.plugins.test", PluginEnableRequest { install: false })
+            .await
+            .unwrap();
+        assert_eq!(view.state, "enabled");
+    }
+
     #[test]
     fn unknown_plugin_id_is_a_validation_error() {
         let dir = tempfile::tempdir().unwrap();
-        let mcp = Arc::new(FakeMcp {
-            upserts: Mutex::new(Vec::new()),
-        });
+        let mcp = Arc::new(FakeMcp::new());
         let flow = flow(dir.path(), vec![true], false, Arc::clone(&mcp));
         let err = tokio::runtime::Runtime::new()
             .unwrap()

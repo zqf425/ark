@@ -189,19 +189,26 @@ pub trait PluginHostService: Send + Sync {
     /// No integrity check: the source is trusted because a user chose it
     /// (requirements/plugin-installation.md §5). The manifest is still validated
     /// and the directory name must equal its id.
-    fn install(&self, source_path: &std::path::Path) -> Result<PluginHostReport>;
+    ///
+    /// Async because the copy and the rescan are blocking filesystem work that
+    /// must not run on a runtime worker, and because a successful install can
+    /// re-plan the topology and revalidate provision state.
+    async fn install(&self, source_path: &std::path::Path) -> Result<PluginHostReport>;
 
     /// Remove a plugin and delete its directory.
-    fn uninstall(&self, plugin_id: &str) -> Result<PluginHostReport>;
+    ///
+    /// Also withdraws whatever the plugin's provision flow registered outside
+    /// the plugin root, so an uninstall cannot leave a live external server.
+    async fn uninstall(&self, plugin_id: &str) -> Result<PluginHostReport>;
 
     /// Re-read one plugin directory and register it again.
-    fn reload(&self, plugin_id: &str) -> Result<PluginHostReport>;
+    async fn reload(&self, plugin_id: &str) -> Result<PluginHostReport>;
 
     /// Suspend a plugin without deleting it.
-    fn deactivate(&self, plugin_id: &str) -> Result<PluginHostReport>;
+    async fn deactivate(&self, plugin_id: &str) -> Result<PluginHostReport>;
 
     /// Re-enable a suspended plugin.
-    fn activate(&self, plugin_id: &str) -> Result<PluginHostReport>;
+    async fn activate(&self, plugin_id: &str) -> Result<PluginHostReport>;
 }
 
 /// Native folder chooser for local UI flows (workspace switch, thread runtime
