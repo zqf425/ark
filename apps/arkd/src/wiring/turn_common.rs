@@ -365,12 +365,14 @@ pub(crate) const CHILD_ROLE_LINE: &str =
      You cannot delegate further, and you have no `todo_write` tool: state your \
      steps directly in the reply instead of writing a plan.";
 
-/// Append the workspace's project instructions to a seed's dynamic tail.
+/// Append the workspace's project instructions to a seed's stable part.
 ///
 /// Shared by the parent and child paths so both sit in the same repository
-/// voice (requirements/project-instructions.md). This is a dynamic-tail
-/// message, never part of the static prefix: the text varies per workspace and
-/// must not poison the byte-stable prompt-cache window.
+/// voice (requirements/project-instructions.md). It goes right after the static
+/// prefix and before the replayed history: the text is constant for a thread's
+/// workspace, so it stays inside the cached prefix across rounds and turns,
+/// while staying out of the static prefix itself — parent and child may run in
+/// different workspaces and must keep sharing those first bytes.
 pub(crate) fn push_project_instructions(
     workspace: &std::path::Path,
     messages: &mut Vec<ModelMessage>,
@@ -393,10 +395,11 @@ mod tests {
     #[test]
     fn the_child_prefix_extends_the_parent_prefix_byte_for_byte() {
         let workspace = std::path::Path::new("/tmp/ark");
-        // Parent path: seed_prefix, then history and the dynamic tail.
+        // Parent path: seed_prefix, then the stable part and the history; the
+        // per-turn tail rides the end of the request, not the prefix.
         let mut parent = seed_prefix(workspace);
+        parent.push(ModelMessage::system("project instructions"));
         parent.push(ModelMessage::system("history message one"));
-        parent.push(ModelMessage::system("[skill instructions]\nfallback"));
         // Child path: seed_prefix, then the role line and the skill tail.
         let mut child = seed_prefix(workspace);
         child.push(ModelMessage::system(CHILD_ROLE_LINE));
@@ -407,8 +410,8 @@ mod tests {
             parent[..2],
             "the shared prompt-cache window diverged"
         );
-        // The first divergence is exactly the role line vs the first history
-        // message: nothing else may differ before the dynamic tail.
+        // The first divergence is exactly the role line vs the first stable
+        // parent row: nothing else may differ before the dynamic tail.
         assert_ne!(child[2].content, parent[2].content);
         assert_eq!(child[2].content, CHILD_ROLE_LINE);
     }

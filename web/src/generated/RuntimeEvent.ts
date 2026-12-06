@@ -60,7 +60,14 @@ model_request_failed: boolean, } | { "kind": "turn_aborted", seq: number, thread
 /**
  * The validated tool arguments, retained for Code projections.
  */
-arguments: JsonValue, } | { "kind": "tool_call_finished", seq: number, thread_id: ThreadId, turn_id: TurnId, item_id?: ItemId, timestamp: string, call_id: string, tool: string, ok: boolean, duration_ms: number, 
+arguments: JsonValue, 
+/**
+ * 1-based model round of the turn that issued this call. Calls sharing
+ * a round were declared by one assistant message, so replay must
+ * rebuild them into a single assistant row to keep the wire bytes the
+ * live turn sent. `None` on rows written before the field existed.
+ */
+round?: number, } | { "kind": "tool_call_finished", seq: number, thread_id: ThreadId, turn_id: TurnId, item_id?: ItemId, timestamp: string, call_id: string, tool: string, ok: boolean, duration_ms: number, 
 /**
  * Capped tool output. It is already part of the model's durable turn
  * history, so retaining it here avoids a second file/terminal parser.

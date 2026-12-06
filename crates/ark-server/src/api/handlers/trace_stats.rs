@@ -503,6 +503,7 @@ mod tests {
             call_id: call.to_string(),
             tool: tool.to_string(),
             arguments,
+            round: Some(1),
         }
     }
 

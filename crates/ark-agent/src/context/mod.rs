@@ -5,6 +5,7 @@ pub mod completion;
 pub mod hygiene;
 pub mod replay;
 pub mod token;
+pub mod tool_output;
 
 pub use checkpoint::ContextCheckpoint;
 pub use completion::{
@@ -15,6 +16,7 @@ pub use completion::{
 pub use hygiene::{HistoryHygiene, HygieneReport};
 pub use replay::model_history;
 pub use token::TokenEstimator;
+pub use tool_output::{project_tool_output, TOOL_OUTPUT_BUDGET_BYTES};
 
 #[cfg(test)]
 #[path = "checkpoint_evidence_tests.rs"]

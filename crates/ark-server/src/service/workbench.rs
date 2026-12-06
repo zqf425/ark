@@ -312,6 +312,7 @@ mod tests {
                 tool: "write".into(),
                 arguments: serde_json::json!({ "path": "src/main.rs" }),
                 item_id: None,
+                round: Some(1),
             },
             RuntimeEvent::ToolCallFinished {
                 seq: 2,

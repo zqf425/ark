@@ -82,6 +82,7 @@ fn open_backfills_legacy_item_ids_for_replay() {
         call_id: "legacy-call".into(),
         tool: "read".into(),
         arguments: serde_json::json!({}),
+        round: None,
     };
     std::fs::write(paths.events_jsonl(), encode_event(&legacy).unwrap()).unwrap();
 
@@ -120,6 +121,7 @@ fn append_backfills_legacy_item_ids_before_fanout() {
         call_id: "legacy-call".into(),
         tool: "read".into(),
         arguments: serde_json::json!({}),
+        round: None,
     };
 
     let stored = state.append(legacy).unwrap();
@@ -589,6 +591,7 @@ fn append_fsync_skips_deltas_and_respects_the_limit() {
         call_id: "call".into(),
         tool: "read".into(),
         arguments: serde_json::json!({}),
+        round: Some(1),
     };
     let usage = RuntimeEvent::Usage {
         seq: 4,

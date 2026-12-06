@@ -63,8 +63,11 @@ gated 在 `Notice` kind 上）。取消原因词表与自治权词表不在本 c
 
 `ToolStormSuppressed` 除 `tool`/`count` 外还携带 `arguments`（serde default，旧行省略时读为 null）：
 被熔断抑制的调用必须留下"重复的是什么"的原始参数记录，且不要求审计方把抑制事件与配对的
-`ToolCallStarted` 做跨事件 join。`with_seq` 的逐变体重写集中在 `event/with_seq.rs`；每行拼写一个
-变体的完整字段表，新增变体或载荷字段必须在此同步一行，编译器的穷尽检查保证不漏。
+`ToolCallStarted` 做跨事件 join。`ToolCallStarted` 另带可选 `round`（serde default，省略空值）：
+记录发出该调用的 1-based 模型轮次，条目投影把它写进 `ToolPayload.round`，供下一回合按轮次重建
+活回合发出的 assistant 行；旧日志缺字段时回放保持一调用一行。`with_seq` 的逐变体重写集中在
+`event/with_seq.rs`；每行拼写一个变体的完整字段表，新增变体或载荷字段必须在此同步一行，
+编译器的穷尽检查保证不漏。
 
 `ThreadItem.model`（serde default，省略空值）记录创建该 item 的回合实际使用的 `provider:model`
 标识：reactor 在回合开始时从注入的 `ModelClient` 取快照盖在开场的 `UserMessage` item（及 steer

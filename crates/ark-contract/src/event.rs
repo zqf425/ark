@@ -442,6 +442,13 @@ pub enum RuntimeEvent {
         /// The validated tool arguments, retained for Code projections.
         #[serde(default)]
         arguments: serde_json::Value,
+        /// 1-based model round of the turn that issued this call. Calls sharing
+        /// a round were declared by one assistant message, so replay must
+        /// rebuild them into a single assistant row to keep the wire bytes the
+        /// live turn sent. `None` on rows written before the field existed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(as = "Option<f64>")]
+        round: Option<u32>,
     },
     ToolCallFinished {
         #[ts(as = "f64")]

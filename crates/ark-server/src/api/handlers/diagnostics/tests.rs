@@ -215,6 +215,7 @@ fn running_turn_horizon_includes_trailing_tool_events() {
             call_id: "c1".into(),
             tool: "bash".into(),
             arguments: serde_json::json!({}),
+            round: Some(1),
         },
         RuntimeEvent::ToolCallFinished {
             seq: 3,

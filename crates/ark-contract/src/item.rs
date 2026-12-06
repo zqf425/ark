@@ -66,6 +66,13 @@ pub struct ToolPayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(as = "Option<f64>")]
     pub duration_ms: Option<u64>,
+    /// 1-based model round of the turn that issued this call. Consecutive calls
+    /// sharing a round belong to one assistant row on the wire; replay groups
+    /// by it so the next turn re-sends the bytes the live turn sent. `None`
+    /// means the row predates the field and each call keeps its own row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub round: Option<u32>,
 }
 
 /// One render-ready row of the conversation.

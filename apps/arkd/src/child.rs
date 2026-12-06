@@ -361,6 +361,9 @@ impl ChildTurnExecutor for ChildTurnExecutorImpl {
             cancel: (*cancel).clone(),
             seed: ModelSeed {
                 messages: seed_messages,
+                // A child replays no history, so its whole seed already sits in
+                // front of everything the run appends and stays cached.
+                dynamic_tail: Vec::new(),
                 // Evaluated per turn so a tool-catalog hook (P2) always sees the
                 // current registry; the parent path already does exactly this.
                 tools: self.child_tools.schemas(),
