@@ -502,17 +502,70 @@ body,
   background: color-mix(in srgb, var(--a1) 8%, transparent);
 }
 
-/* A live thread keeps the accent mark even when it is not the open row; the
-   finished rows stay on the secondary grey so the two states never blur. */
+/* A live mark keeps its accent border; the orbiting highlight is a masked
+   conic ring drawn on ::after, so it never affects the row's layout. */
 .ark-threadrow.is-running .ark-threadrow__mark {
+  position: relative;
   color: var(--a1);
   border-color: color-mix(in srgb, var(--a1) 45%, transparent);
   background: color-mix(in srgb, var(--a1) 13%, transparent);
 }
 
+.ark-threadrow.is-running .ark-threadrow__mark::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  padding: 1.5px;
+  border-radius: 7px;
+  background: conic-gradient(
+    from var(--ark-thread-orbit),
+    transparent 0deg 270deg,
+    var(--a1) 330deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--a1) 55%, transparent));
+  pointer-events: none;
+}
+
+@property --ark-thread-orbit {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .ark-threadrow.is-running .ark-threadrow__mark {
     animation: ark-thread-mark-pulse 2.4s ease-in-out infinite;
+  }
+
+  .ark-threadrow.is-running .ark-threadrow__mark::after {
+    animation: ark-thread-mark-orbit 2s linear infinite;
+  }
+
+  /* Off-phase from the orbit so the two pulses read as one live signal
+     instead of a strobe. */
+  .ark-threadrow.is-running .ark-threadrow__mark svg {
+    animation: ark-thread-mark-blink 2.6s ease-in-out -0.9s infinite;
+  }
+}
+
+@keyframes ark-thread-mark-orbit {
+  to {
+    --ark-thread-orbit: 360deg;
+  }
+}
+
+@keyframes ark-thread-mark-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
   }
 }
 

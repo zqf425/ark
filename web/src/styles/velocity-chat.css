@@ -33,11 +33,32 @@
 }
 
 .ark-msg--user .ark-msg__head {
-  color: color-mix(in srgb, var(--on-accent) 72%, transparent);
+  color: var(--on-accent);
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-micro);
   text-transform: uppercase;
   letter-spacing: 0.1em;
+}
+
+/* The footer timestamp and model badge keep their own neutral colours by
+   default; on the accent gradient those turn muddy, so both take the
+   on-accent ink at full strength. */
+.ark-msg--user .ark-msg__time,
+.ark-msg--user .ark-msg__model {
+  color: var(--on-accent);
+}
+
+.ark-msg--user .ark-msg__model {
+  border-color: color-mix(in srgb, var(--on-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--on-accent) 10%, transparent);
+}
+
+/* Skill mentions inherit the skill colour in the rest of the app; inside the
+   user bubble that cyan disappears into the gradient, so use on-accent ink. */
+.ark-msg--user .ark-skillchip,
+.ark-msg--user .ark-skillchip__name,
+.ark-msg--user .ark-skillchip__icon {
+  color: var(--on-accent);
 }
 
 /* The footer is painted on the accent gradient, so the shared neutral copy

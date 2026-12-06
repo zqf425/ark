@@ -58,7 +58,7 @@ function ThreadRow({
       <div className="ark-threadrow__main">
         <button type="button" className="ark-threadrow__select" onClick={onSelect} title={thread.title}>
           <span className="ark-threadrow__mark" aria-hidden="true">
-            {thread.running ? <Icon name="bolt" size={13} fill="currentColor" stroke="none" /> : <Icon name="chat" size={13} />}
+            {thread.running ? <Icon name="bolt" size={19.5} fill="currentColor" stroke="none" /> : <Icon name="chat" size={13} />}
           </span>
           <span className="ark-threadrow__text">
             <span className="ark-threadrow__title">
