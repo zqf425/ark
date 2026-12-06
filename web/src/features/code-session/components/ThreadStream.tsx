@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, EmptyState, Icon, useToast } from '../../../shared/ui'
+import { Button, EmptyState, Icon } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
-import { translateNow } from '../../../shared/i18n/current'
-import { describeError } from '../../../shared/api/error-describe'
 import { useCodeSessionStore } from '../state/store'
 import {
   approvalCards,
@@ -24,7 +22,6 @@ import { Composer } from './Composer'
 import { SessionStatsBar } from './SessionStatsBar'
 import { rewindAvailabilityByTurn, userTextOfTurn } from './rewind-flow'
 import { turnLabelPreview } from './jumprail-preview'
-import { startReview } from '../api/turns-api'
 
 /** Pixels of slack that still count as "at the bottom" (caret/last-pixel noise). */
 const BOTTOM_THRESHOLD = 32
@@ -106,7 +103,6 @@ export function ThreadStream({
   onCreateThread?: () => Promise<unknown>
 }): JSX.Element {
   const { t } = useI18n()
-  const toast = useToast()
 
   // One slice per channel: an event that only appends a delta leaves
   // `approvals` and `userInputs` untouched, so their subscribers never wake up
@@ -199,22 +195,7 @@ export function ThreadStream({
   const resolveApprovalLocally = useCodeSessionStore((s) => s.noteApprovalResolved)
   const answerInputLocally = useCodeSessionStore((s) => s.noteUserInputAnswered)
   const toggleLeft = useCodeSessionStore((s) => s.toggleLeft)
-
-  // The review action starts a system-composed turn; progress then flows
-  // through the same event stream as any other turn.
-  const [reviewBusy, setReviewBusy] = useState(false)
-  const startReviewTurn = async (): Promise<void> => {
-    if (!threadId || reviewBusy) return
-    setReviewBusy(true)
-    try {
-      await startReview(threadId)
-      toast.push('success', t('canvas.header.reviewStarted'))
-    } catch (error) {
-      toast.push('error', t('canvas.header.reviewFailed'), describeError(error, translateNow))
-    } finally {
-      setReviewBusy(false)
-    }
-  }
+  const leftCollapsed = useCodeSessionStore((s) => s.leftCollapsed)
 
   const jumpToTurn = useCallback((turnId: string): void => {
     document.getElementById(`ark-turn-${turnId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -280,6 +261,16 @@ export function ThreadStream({
       <header className={`ark-threadfocus${live ? ' is-live' : ''}`}>
         <div className="ark-threadfocus__identity">
           <div className="ark-threadfocus__title">
+            <button
+              type="button"
+              className="ark-threadfocus__iconbtn"
+              title={leftCollapsed ? t('workbench.layout.showThreads') : t('workbench.layout.hideThreads')}
+              aria-label={leftCollapsed ? t('workbench.layout.showThreads') : t('workbench.layout.hideThreads')}
+              aria-expanded={!leftCollapsed}
+              onClick={toggleLeft}
+            >
+              <Icon name="menu" size={16} />
+            </button>
             <Icon name="bolt" size={16} className="ark-threadfocus__glyph" />
             <h1 title={activeThread?.title ?? ''}>{activeThread?.title || t('canvas.untitled')}</h1>
           </div>
@@ -289,27 +280,6 @@ export function ThreadStream({
             </b>
             <SessionStatsBar threadId={threadId} />
           </div>
-        </div>
-        <div className="ark-threadfocus__actions">
-          <button
-            type="button"
-            className="ark-threadfocus__iconbtn"
-            title={t('workbench.layout.hideThreads')}
-            aria-label={t('workbench.layout.hideThreads')}
-            onClick={toggleLeft}
-          >
-            <Icon name="menu" size={16} />
-          </button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ark-threadfocus__review"
-            disabled={live || reviewBusy}
-            onClick={() => void startReviewTurn()}
-          >
-            <Icon name="code" size={13} />
-            {reviewBusy ? t('canvas.header.reviewBusy') : t('canvas.header.review')}
-          </Button>
         </div>
       </header>
       {/* Active background children stay visible above the canvas even while

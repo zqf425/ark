@@ -44,9 +44,6 @@ export const SESSION_CANVAS_MESSAGES = {
   'canvas.jumpRail.turnWithPreview': ['第 {index} 个回合：{preview}', 'Turn {index}: {preview}'],
 
   'canvas.header.review': ['评审改动', 'Review changes'],
-  'canvas.header.reviewBusy': ['正在发起评审…', 'Starting review…'],
-  'canvas.header.reviewStarted': ['评审回合已开始', 'Review turn started'],
-  'canvas.header.reviewFailed': ['发起评审失败', 'Failed to start review'],
 
   'canvas.attachments.title': ['附件', 'Attachments'],
   'canvas.attachments.image': ['图片', 'Image'],

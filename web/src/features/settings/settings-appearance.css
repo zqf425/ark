@@ -63,7 +63,10 @@
   display: block;
   height: 26px;
   border-radius: var(--ark-radius-sm);
-  background: var(--ark-gradient-accent);
+  /* Paint from the swatch's own `--ark-accent` pair. The shared gradient token
+     is resolved on :root and inherits one fixed value, which painted every
+     swatch in the active palette instead of its own. */
+  background: linear-gradient(100deg, var(--ark-accent), var(--ark-accent-2));
 }
 
 /* The chamfer the primary action carries, shown only on the selected preset:

@@ -156,164 +156,6 @@ body,
   color: var(--text);
 }
 
-.console-iconbtn.is-on {
-  color: var(--a1);
-  border-color: color-mix(in srgb, var(--a1) 26%, transparent);
-  background: color-mix(in srgb, var(--a1) 8%, transparent);
-}
-
-.console-avatar {
-  width: 32px;
-  height: 32px;
-  margin-left: 4px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--a1) 78%, #000), color-mix(in srgb, var(--a2) 60%, #000));
-  color: var(--on-accent);
-  font-family: var(--ark-display);
-  font-size: var(--ark-fs-ui);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
-}
-
-.console-palette-wrap {
-  position: relative;
-}
-
-.console-palpop {
-  position: absolute;
-  right: 0;
-  top: 42px;
-  z-index: 60;
-  width: 272px;
-  padding: 10px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--r);
-  background: color-mix(in srgb, var(--panel) 96%, transparent);
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(22px);
-}
-
-.console-palpop__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 2px 4px 9px;
-  color: var(--dim);
-  font-family: var(--ark-mono);
-  font-size: var(--ark-fs-micro);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.console-palpop__mode {
-  color: var(--a1);
-}
-
-.console-palpop__list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.console-palopt {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 8px;
-  color: var(--dim);
-  font-size: var(--ark-fs-ui);
-  font-weight: 600;
-}
-
-.console-palopt:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.console-palopt__swatch {
-  width: 26px;
-  height: 16px;
-  border-radius: 5px;
-  background: linear-gradient(118deg, var(--ark-accent), var(--ark-accent-2));
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
-}
-
-.console-palopt__check {
-  margin-left: auto;
-  color: var(--a1);
-  opacity: 0;
-}
-
-.console-palopt[aria-checked='true'] .console-palopt__check {
-  opacity: 1;
-}
-
-.console-palpop__foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  padding-top: 9px;
-  border-top: 1px solid var(--line);
-}
-
-.console-palpop__label {
-  color: var(--faint);
-  font-family: var(--ark-mono);
-  font-size: var(--ark-fs-micro);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.console-mode-seg {
-  margin-left: auto;
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--chip);
-}
-
-.console-mode-seg button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 5px;
-  color: var(--faint);
-  font-size: var(--ark-fs-meta);
-  font-weight: 600;
-}
-
-.console-mode-seg button.is-active {
-  background: var(--panel-3);
-  color: var(--text);
-}
-
-.console-palpop__link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  margin-top: 8px;
-  padding: 7px 8px;
-  border-radius: 7px;
-  color: var(--dim);
-  font-size: var(--ark-fs-meta);
-}
-
-.console-palpop__link:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
 /* =========================================================
    status bar
    ========================================================= */
@@ -850,21 +692,17 @@ body,
   text-transform: none;
 }
 
-.ark-threadfocus__actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-
 .ark-threadfocus__iconbtn {
   width: 32px;
   height: 32px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   border: 1px solid transparent;
   border-radius: var(--r-sm);
+  background: transparent;
   color: var(--dim);
 }
 
@@ -872,21 +710,6 @@ body,
   background: var(--hover);
   border-color: var(--line);
   color: var(--text);
-}
-
-.ark-threadfocus__review {
-  height: 32px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-sm);
-  background: var(--chip);
-  color: var(--text);
-  font-size: var(--ark-fs-meta);
-  font-weight: 600;
-}
-
-.ark-threadfocus__review:hover:not(:disabled) {
-  background: var(--hover);
-  border-color: var(--line-3);
 }
 
 /* =========================================================
