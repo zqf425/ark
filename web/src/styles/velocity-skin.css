@@ -1,0 +1,244 @@
+/**
+ * VELOCITY HUD — design tokens (the only interface).
+ *
+ * Replaces the previous skin switch: dark is the default chassis, light is the
+ * `data-ark-theme="light"` override, and the six palettes in accents.css feed
+ * the `--ark-accent*` family. This file also exposes the design aliases
+ * (`--a1`, `--a2`, `--grad`, `--panel*`, `--line*`, `--r-*`) consumed by the
+ * structural layers (velocity-shell.css, velocity-chat.css).
+ *
+ * Literal colours are allowed here because this file lives in `src/styles/`
+ * (see check-hard-rules.mjs).
+ */
+:root {
+  color-scheme: dark;
+
+  --ark-bg: #06070a;
+  --ark-bg-canvas: #080a0e;
+  --ark-bg-raised: #0b0e13;
+  --ark-bg-inset: #050608;
+  --ark-bg-hover: #10151b;
+
+  --ark-border: rgba(255, 255, 255, 0.075);
+  --ark-border-muted: rgba(255, 255, 255, 0.05);
+  --ark-border-strong: rgba(255, 255, 255, 0.16);
+
+  --ark-text: #eef2f6;
+  --ark-text-dim: #98a3af;
+  --ark-text-faint: #5f6a77;
+  --ark-text-placeholder: #6b7682;
+
+  --ark-ok: #39dfa4;
+  --ark-warn: #ffb84d;
+  --ark-error: #ff5f6d;
+  --ark-error-strong: #ff8a90;
+  --ark-skill: #b18cff;
+
+  --ark-card-soft: #0b0e13;
+  --ark-card-strong: #101419;
+  --ark-card-ghost: color-mix(in srgb, #0b0e13 92%, transparent);
+  --ark-chip-bg: rgba(255, 255, 255, 0.045);
+  --ark-chip-border: rgba(255, 255, 255, 0.1);
+  --ark-chip-active: color-mix(in srgb, var(--ark-accent) 16%, #101419);
+  --ark-im-qr-surface: #ffffff;
+
+  --ark-code-block-bg: #050609;
+  --ark-code-block-border: #1a2028;
+  --ark-code-block-bar-bg: #0b0e13;
+  --ark-inline-code-bg: #10141a;
+  --ark-terminal-bg: #050609;
+  --ark-terminal-text: #98a3af;
+
+  --ark-sidebar-gradient: linear-gradient(180deg, #0c0f14, #0b0e13);
+  --ark-sidebar-haze: none;
+  --ark-sidebar-border: rgba(255, 255, 255, 0.07);
+  --ark-sidebar-divider: rgba(255, 255, 255, 0.05);
+  --ark-sidebar-row-hover: rgba(255, 255, 255, 0.055);
+  --ark-sidebar-row-active: color-mix(in srgb, var(--ark-accent) 12%, transparent);
+  --ark-sidebar-row-ring: color-mix(in srgb, var(--ark-accent) 24%, transparent);
+  --ark-sidebar-field-bg: #0b0e13;
+
+  --ark-stage-gradient: #080a0e;
+  --ark-body-wash: #06070a;
+  --ark-body-glow: none;
+
+  --ark-glow-accent: 0 0 26px color-mix(in srgb, var(--ark-accent) 30%, transparent);
+
+  --ark-shadow-ctl: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --ark-shadow-1: var(--ark-shadow-ctl);
+  --ark-shadow-card: 0 8px 22px rgba(0, 0, 0, 0.35);
+  --ark-shadow-float: 0 22px 48px rgba(0, 0, 0, 0.5);
+  --ark-shadow-2: 0 30px 70px rgba(0, 0, 0, 0.6);
+  --ark-composer-shadow: 0 20px 48px rgba(0, 0, 0, 0.48);
+  --ark-composer-shadow-focus:
+    0 0 0 3px color-mix(in srgb, var(--ark-accent) 10%, transparent),
+    0 20px 48px rgba(0, 0, 0, 0.48),
+    0 0 34px rgba(var(--ark-accent-rgb), 0.12);
+  --ark-overlay: rgba(2, 4, 6, 0.72);
+
+  --ark-scrollbar-thumb: #2b3540;
+  --ark-scrollbar-thumb-hover: #3b4754;
+
+  --ark-radius-sm: 9px;
+  --ark-radius: 13px;
+  --ark-radius-lg: 18px;
+  --ark-radius-xl: 26px;
+  --ark-radius-composer: 16px;
+  --ark-chamfer-sm: 10px;
+  --ark-chamfer: 14px;
+  --ark-chamfer-lg: 22px;
+
+  --ark-font: 'Inter', 'Segoe UI Variable Text', -apple-system, BlinkMacSystemFont, 'SF Pro Text',
+    'Segoe UI', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --ark-display: 'Bahnschrift', 'DIN Alternate', 'Avenir Next Condensed', 'Roboto Condensed',
+    'Arial Narrow', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --ark-mono: 'Cascadia Code', 'JetBrains Mono', 'SF Mono', SFMono-Regular, Consolas, monospace;
+
+  --ark-topbar: 64px;
+  --ark-left: 306px;
+  --ark-right: 400px;
+  --ark-canvas: 820px;
+  --ark-canvas-width: 820px;
+
+  --console-status: 32px;
+  --console-line: rgba(255, 255, 255, 0.08);
+  --console-line-soft: rgba(255, 255, 255, 0.05);
+  --console-line-strong: rgba(255, 255, 255, 0.16);
+  --console-blue: #4cc9ff;
+  --console-code: #050609;
+  --console-scrim: rgba(2, 4, 6, 0.72);
+
+  --ark-backdrop-image: none;
+  --ark-backdrop-dim: 0.5;
+  --ark-backdrop-blur: 0px;
+
+  /* design aliases consumed by the structural layers */
+  --a1: var(--ark-accent);
+  --a2: var(--ark-accent-2);
+  --a1-rgb: var(--ark-accent-rgb);
+  --a2-rgb: var(--ark-accent-2-rgb);
+  --on-accent: var(--ark-accent-ink);
+  --grad: linear-gradient(118deg, var(--a1) 0%, var(--a2) 100%);
+  --bg: var(--ark-bg);
+  --bg-2: var(--ark-bg-canvas);
+  --panel: var(--ark-bg-raised);
+  --panel-2: #101419;
+  --panel-3: #151a21;
+  --line: var(--ark-border);
+  --line-2: var(--ark-border-strong);
+  --line-3: rgba(255, 255, 255, 0.24);
+  --text: var(--ark-text);
+  --dim: var(--ark-text-dim);
+  --faint: var(--ark-text-faint);
+  --chip: var(--ark-chip-bg);
+  --hover: rgba(255, 255, 255, 0.06);
+  --active: rgba(var(--a1-rgb), 0.1);
+  --topbar: rgba(8, 10, 14, 0.8);
+  --shadow: 0 20px 48px rgba(0, 0, 0, 0.48);
+  --shadow-sm: 0 6px 18px rgba(0, 0, 0, 0.3);
+  --chat-scrim: rgba(5, 7, 10, 0.58);
+  --pattern-ink: rgba(255, 255, 255, 0.06);
+  --r-xs: 6px;
+  --r-sm: 9px;
+  --r: 13px;
+  --r-lg: 18px;
+  --r-xl: 26px;
+  --topbar-h: var(--ark-topbar);
+  --status-h: var(--console-status);
+}
+
+:root[data-ark-theme='light'] {
+  color-scheme: light;
+
+  --ark-bg: #edf0f3;
+  --ark-bg-canvas: #f4f6f8;
+  --ark-bg-raised: #ffffff;
+  --ark-bg-inset: #e8ecf0;
+  --ark-bg-hover: #e2e8ee;
+
+  --ark-border: rgba(11, 16, 22, 0.09);
+  --ark-border-muted: rgba(11, 16, 22, 0.06);
+  --ark-border-strong: rgba(11, 16, 22, 0.16);
+
+  --ark-text: #0a0e13;
+  --ark-text-dim: #4c5763;
+  --ark-text-faint: #7b8694;
+  --ark-text-placeholder: #707b87;
+
+  --ark-ok: #0a7a50;
+  --ark-warn: #8f5a00;
+  --ark-error: #c73f37;
+  --ark-error-strong: #a32e27;
+  --ark-skill: #5b4bc4;
+
+  --ark-accent: var(--ark-accent-on-light);
+  --ark-accent-2: var(--ark-accent-2-on-light);
+  --ark-accent-ink: var(--ark-accent-ink-on-light);
+
+  --ark-card-soft: #ffffff;
+  --ark-card-strong: #ffffff;
+  --ark-card-ghost: rgba(255, 255, 255, 0.94);
+  --ark-chip-bg: rgba(11, 16, 22, 0.04);
+  --ark-chip-border: rgba(11, 16, 22, 0.1);
+  --ark-chip-active: color-mix(in srgb, var(--ark-accent) 14%, #ffffff);
+
+  --ark-code-block-bg: #f5f7f9;
+  --ark-code-block-border: #d5dbe3;
+  --ark-code-block-bar-bg: #eceff3;
+  --ark-inline-code-bg: #e9edf2;
+  --ark-terminal-bg: #f5f7f9;
+  --ark-terminal-text: #46515e;
+
+  --ark-sidebar-gradient: #ffffff;
+  --ark-sidebar-border: #d5dbe3;
+  --ark-sidebar-divider: #e3e8ee;
+  --ark-sidebar-row-hover: #eef1f5;
+  --ark-sidebar-field-bg: #eceff3;
+
+  --ark-stage-gradient: #f4f6f8;
+  --ark-body-wash: #edf0f3;
+
+  --ark-glow-accent:
+    0 0 0 1px color-mix(in srgb, var(--ark-accent) 38%, transparent),
+    0 0 18px color-mix(in srgb, var(--ark-accent) 16%, transparent);
+
+  --ark-shadow-ctl: 0 1px 2px rgba(18, 28, 40, 0.08);
+  --ark-shadow-1: var(--ark-shadow-ctl);
+  --ark-shadow-card: 0 8px 22px rgba(18, 28, 40, 0.08);
+  --ark-shadow-float: 0 18px 40px rgba(18, 28, 40, 0.14);
+  --ark-shadow-2: 0 24px 60px rgba(18, 28, 40, 0.18);
+  --ark-composer-shadow: 0 22px 48px rgba(18, 28, 40, 0.13);
+  --ark-composer-shadow-focus:
+    0 0 0 3px color-mix(in srgb, var(--ark-accent) 10%, transparent),
+    0 22px 48px rgba(18, 28, 40, 0.13);
+  --ark-overlay: rgba(13, 18, 24, 0.34);
+
+  --ark-scrollbar-thumb: #b9c2cd;
+  --ark-scrollbar-thumb-hover: #9aa5b2;
+
+  --console-line: rgba(11, 16, 22, 0.1);
+  --console-line-soft: rgba(11, 16, 22, 0.06);
+  --console-line-strong: rgba(11, 16, 22, 0.18);
+  --console-blue: #2b6cd4;
+  --console-code: #f5f7f9;
+  --console-scrim: rgba(13, 18, 24, 0.34);
+
+  --panel-2: #f7f9fb;
+  --panel-3: #eef2f5;
+  --line-3: rgba(11, 16, 22, 0.28);
+  --hover: rgba(11, 16, 22, 0.055);
+  --topbar: rgba(255, 255, 255, 0.82);
+  --shadow: 0 22px 48px rgba(18, 28, 40, 0.13);
+  --shadow-sm: 0 8px 22px rgba(18, 28, 40, 0.08);
+  --chat-scrim: rgba(244, 247, 250, 0.6);
+  --pattern-ink: rgba(11, 16, 22, 0.07);
+}
+
+/* Light mode maps the accent to its darkened stops; the RGB pair keeps the
+   wash formulas working on paper. */
+:root[data-ark-theme='light'][data-ark-accent='volt'] { --ark-accent-rgb: 63, 107, 0; --ark-accent-2-rgb: 11, 143, 120; }
+:root[data-ark-theme='light'][data-ark-accent='pulse'] { --ark-accent-rgb: 11, 110, 168; --ark-accent-2-rgb: 47, 79, 208; }
+:root[data-ark-theme='light'][data-ark-accent='inferno'] { --ark-accent-rgb: 194, 65, 12; --ark-accent-2-rgb: 194, 24, 91; }
+:root[data-ark-theme='light'][data-ark-accent='ultra'] { --ark-accent-rgb: 124, 58, 237; --ark-accent-2-rgb: 190, 24, 93; }
+:root[data-ark-theme='light'][data-ark-accent='aurora'] { --ark-accent-rgb: 4, 120, 87; --ark-accent-2-rgb: 29, 78, 216; }
+:root[data-ark-theme='light'][data-ark-accent='solar'] { --ark-accent-rgb: 161, 98, 7; --ark-accent-2-rgb: 180, 83, 9; }

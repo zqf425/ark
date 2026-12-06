@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  accentPack,
   BACKDROP_IMAGE_MAX_CHARS,
   DEFAULT_UI_PREFERENCES,
   normalizeUiPreferences,
@@ -8,14 +7,13 @@ import {
 } from './preferences'
 
 describe('UI preferences', () => {
-  it('defaults to Chinese, a medium font and the dark chassis, and rejects unsupported persisted values', () => {
+  it('defaults to Chinese, a medium font, the dark chassis and the volt palette', () => {
     expect(DEFAULT_UI_PREFERENCES).toEqual({
       locale: 'zh-CN',
       fontSize: 'medium',
       theme: 'dark',
       accent: 'volt',
-      customAccent: '#c8ff2e',
-      backdrop: { kind: 'none', skin: 'grid', image: null, dim: 0.5, blur: 0 }
+      backdrop: { kind: 'skin', skin: 'streak', image: null, url: null, dim: 0.5, blur: 0, opacity: 0.55 }
     })
     expect(normalizeUiPreferences({ locale: 'en-US', fontSize: 'large', theme: 'dark' })).toEqual({
       ...DEFAULT_UI_PREFERENCES,
@@ -31,13 +29,45 @@ describe('UI preferences', () => {
       locale: 'zh-CN',
       fontSize: 'medium',
       theme: 'light',
-      accent: 'pulse',
-      customAccent: '#FF00AA',
-      backdrop: { kind: 'skin', skin: 'speed', image: null, dim: 4, blur: 90 }
+      accent: 'inferno',
+      backdrop: { kind: 'skin', skin: 'mesh', image: null, dim: 4, blur: 90, opacity: 4 }
     })
-    expect(stored.accent).toBe('pulse')
-    expect(stored.customAccent).toBe('#ff00aa')
-    expect(stored.backdrop).toEqual({ kind: 'skin', skin: 'speed', image: null, dim: 1, blur: 24 })
+    expect(stored.accent).toBe('inferno')
+    expect(stored.backdrop).toEqual({ kind: 'skin', skin: 'mesh', image: null, url: null, dim: 1, blur: 24, opacity: 1 })
+  })
+
+  it('rejects retired palettes and textures instead of painting a missing layer', () => {
+    expect(
+      normalizeUiPreferences({ locale: 'zh-CN', fontSize: 'medium', theme: 'dark', accent: 'glacier' }).accent
+    ).toBe('volt')
+    expect(
+      normalizeUiPreferences({
+        locale: 'zh-CN',
+        fontSize: 'medium',
+        theme: 'dark',
+        backdrop: { kind: 'skin', skin: 'grid' }
+      }).backdrop.skin
+    ).toBe('streak')
+  })
+
+  it('accepts a remote backdrop URL and rejects anything that is not http(s)', () => {
+    const kept = normalizeUiPreferences({
+      locale: 'zh-CN',
+      fontSize: 'medium',
+      theme: 'dark',
+      backdrop: { kind: 'url', url: 'https://example.com/bg.png', dim: 0.4, blur: 4 }
+    })
+    expect(kept.backdrop.kind).toBe('url')
+    expect(kept.backdrop.url).toBe('https://example.com/bg.png')
+
+    const rejected = normalizeUiPreferences({
+      locale: 'zh-CN',
+      fontSize: 'medium',
+      theme: 'dark',
+      backdrop: { kind: 'url', url: 'javascript:alert(1)' }
+    })
+    expect(rejected.backdrop.kind).toBe('none')
+    expect(rejected.backdrop.url).toBeNull()
   })
 
   it('drops a backdrop image that is not a data URL or is too large to persist', () => {
@@ -68,23 +98,5 @@ describe('UI preferences', () => {
     expect(resolveTheme('dark', false)).toBe('dark')
     expect(resolveTheme('system', true)).toBe('dark')
     expect(resolveTheme('system', false)).toBe('light')
-  })
-})
-
-describe('custom accent derivation', () => {
-  it('derives a distinct second stop and an ink that stays readable', () => {
-    const pack = accentPack('#c8ff2e')
-    expect(pack.base).toBe('#c8ff2e')
-    expect(pack.second).not.toBe(pack.base)
-    // A bright accent gets dark ink; a dark one gets white ink.
-    expect(pack.ink).toBe('#0a0f14')
-    expect(accentPack('#1b2a4a').ink).toBe('#ffffff')
-    // The light theme gets a darkened variant of the same hue, never the neon one.
-    expect(pack.onLight).not.toBe(pack.base)
-    expect(pack.inkOnLight).toBe('#ffffff')
-  })
-
-  it('falls back to the default preset for a malformed colour', () => {
-    expect(accentPack('nope').base).toBe('#c8ff2e')
   })
 })

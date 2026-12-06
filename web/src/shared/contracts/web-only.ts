@@ -45,28 +45,33 @@ export const SKILLS_EXTRA_DIRS_MAX = 16
 export type UiLocale = 'zh-CN' | 'en-US'
 export type UiFontSize = 'small' | 'medium' | 'large'
 export type UiTheme = 'light' | 'dark' | 'system'
-/** Accent preset ids; `custom` reads the picked colour from `customAccent`. */
-export type UiAccent = 'volt' | 'ignite' | 'pulse' | 'ion' | 'aurora' | 'glacier' | 'custom'
-/** Built-in chat backdrop skins; every one is derived from the active accent. */
-export type UiBackdropSkin = 'grid' | 'speed' | 'aurora' | 'dusk'
-export type UiBackdropKind = 'none' | 'skin' | 'image'
+/** The six gradient palettes from the VELOCITY HUD design. */
+export type UiAccent = 'volt' | 'pulse' | 'inferno' | 'ultra' | 'aurora' | 'solar'
+/**
+ * Built-in chat backdrop textures. Every one is derived from the active accent,
+ * so a palette switch repaints the stage in one step.
+ */
+export type UiBackdropSkin = 'streak' | 'pulse' | 'carbon' | 'mesh' | 'stars' | 'plain'
+export type UiBackdropKind = 'none' | 'skin' | 'image' | 'url'
 export type UiBackdrop = {
   kind: UiBackdropKind
   skin: UiBackdropSkin
   /** Data URL of the user's image; `null` unless `kind === 'image'`. */
   image: string | null
+  /** Remote image URL; `null` unless `kind === 'url'`. */
+  url: string | null
   /** Scrim strength, 0..1. */
   dim: number
   /** Media blur in px, 0..24. */
   blur: number
+  /** Image opacity, 0.1..1. Only the velocity skin consumes it. */
+  opacity: number
 }
 export type UiPreferences = {
   locale: UiLocale
   fontSize: UiFontSize
   theme: UiTheme
   accent: UiAccent
-  /** `#rrggbb`; only read when `accent === 'custom'`. */
-  customAccent: string
   backdrop: UiBackdrop
 }
 

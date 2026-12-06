@@ -56,6 +56,11 @@ export const SESSION_CANVAS_MESSAGES = {
   'canvas.attachments.skipped': ['超出图片预算', 'Over image budget'],
   'canvas.attachments.unavailable': ['读取失败', 'Unavailable'],
   'canvas.reasoning.done': ['已思考', 'Thought'],
+  'canvas.thinking.title': ['思考过程', 'Reasoning'],
+  'canvas.thinking.running': ['正在思考', 'Thinking'],
+  'canvas.thinking.done': ['思考完成', 'Thought'],
+  'canvas.thinking.steps': ['{count} 步', '{count} steps'],
+  'canvas.usernav.jump': ['跳到该发言：{preview}', 'Jump to this message: {preview}'],
   'canvas.aborted': ['已中断', 'Interrupted'],
   'canvas.failed': ['失败', 'Failed'],
   'canvas.generating': ['正在生成', 'Generating'],
@@ -235,6 +240,13 @@ export const SESSION_CANVAS_MESSAGES = {
   'canvas.stats.durationTitle': ['会话活跃时长：各回合挂钟时间之和，扣除等你审批/回答的间隔（工具执行、重试、恢复退避、子任务均计入）', "The session's active span: sum of per-turn wall clocks minus the waits on your approvals/answers (tool runs, retries, recovery backoff and child runs all count)"],
   'canvas.stats.cacheTitle': ['供应商报告的提示缓存命中率', 'Provider-reported prompt cache hit rate'],
   'canvas.stats.costTitle': ['供应商报告或运行时核算的费用', 'Provider-reported or runtime-derived cost'],
+
+  /* Chat header telemetry line: four facts under the thread title. */
+  'canvas.meta.turns': ['轮次', 'Rounds'],
+  'canvas.meta.time': ['用时', 'Time'],
+  'canvas.meta.context': ['上下文', 'Context'],
+  'canvas.meta.rate': ['速率', 'Rate'],
+  'canvas.meta.percent': ['{percent}%', '{percent}%'],
 
   'canvas.context.title': ['上下文结构', 'Context structure'],
   'canvas.context.messages': ['消息', 'Messages'],

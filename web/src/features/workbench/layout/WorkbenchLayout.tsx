@@ -56,7 +56,7 @@ export type WorkbenchLayoutProps = {
  * to both side columns (its own floor is 480px), so the thread list collapses
  * on the way in.
  */
-const NARROW_WORKBENCH = '(max-width: 1180px)'
+const NARROW_WORKBENCH = '(max-width: 1020px)'
 
 /**
  * The narrow auto-collapse fires at most once per page session. Layout state
@@ -66,6 +66,11 @@ const NARROW_WORKBENCH = '(max-width: 1180px)'
  * user had already re-opened.
  */
 let narrowAutoCollapseFired = false
+
+/** At and above this width the chat still has room beside both columns. */
+const WIDE_WORKBENCH = '(min-width: 1381px)'
+/** Same one-shot rule for the initial wide-screen inspector. */
+let wideInspectorAutoOpenFired = false
 
 /**
  * Workbench scene of the approved ARK Console shell: thread list, conversation
@@ -104,6 +109,18 @@ export function WorkbenchLayout({ left, center, right }: WorkbenchLayoutProps): 
     return () => query.removeEventListener('change', onChange)
   }, [])
 
+  // The design's wide workbench is a three-column skeleton. On a fresh page at
+  // desktop width the inspector starts open; it is still a user choice from
+  // then on, and a single fire per page session keeps settings round-trips from
+  // reopening a column the user deliberately collapsed.
+  useEffect(() => {
+    if (wideInspectorAutoOpenFired || typeof window.matchMedia !== 'function') return
+    if (!window.matchMedia(WIDE_WORKBENCH).matches) return
+    wideInspectorAutoOpenFired = true
+    const state = useCodeSessionStore.getState()
+    if (state.rightCollapsed) state.toggleRight()
+  }, [])
+
   return (
     <div
       className="console-workbench"
@@ -121,21 +138,7 @@ export function WorkbenchLayout({ left, center, right }: WorkbenchLayoutProps): 
         </button>
       ) : (
         <>
-          <div className="console-col console-col--left">
-            {left}
-            {/* 收起入口放在列内右下角：与检查器折叠按钮同视觉语言，避开列表头部的
-                定时任务/新建动作，也不与行级 kebab 菜单争位。 */}
-            <button
-              type="button"
-              className="console-sidebar-collapse"
-              title={t('workbench.layout.hideThreads')}
-              aria-label={t('workbench.layout.hideThreads')}
-              aria-expanded
-              onClick={toggleLeft}
-            >
-              ‹
-            </button>
-          </div>
+          <div className="console-col console-col--left">{left}</div>
           <Resizer
             width={leftWidth}
             setWidth={setLeftWidth}

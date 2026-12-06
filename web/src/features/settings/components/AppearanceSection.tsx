@@ -1,17 +1,18 @@
 /**
- * Appearance: language, font size, theme, the accent energy, and the chat
- * backdrop.
+ * Appearance: language, font size, theme, the six gradient palettes and the
+ * chat backdrop.
  *
  * Everything here is device-local renderer state (see `UiPreferences` in
  * `shared/contracts/web-only.ts`); nothing is sent to the runtime. The accent
- * swatches preview a preset without switching the app to it — `accents.css`
+ * swatches preview a palette without switching the app to it — `accents.css`
  * remaps `--ark-accent` / `--ark-accent-2` on the swatch element itself — so a
- * user can compare presets before committing to one.
+ * user can compare palettes before committing to one.
  */
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { Button, useToast } from '../../../shared/ui'
 import { readBackdropImage } from '../../../shared/ui/backdrop-image'
 import {
+  isRemoteImageUrl,
   useI18n,
   UI_ACCENTS,
   UI_BACKDROP_SKINS,
@@ -28,29 +29,28 @@ import { SettingsSection } from './SectionShell'
 import '../settings-appearance.css'
 
 const ACCENT_LABEL_KEYS: Record<UiAccent, MessageKey> = {
-  volt: 'settings.accent.volt',
-  ignite: 'settings.accent.ignite',
-  pulse: 'settings.accent.pulse',
-  ion: 'settings.accent.ion',
-  aurora: 'settings.accent.aurora',
-  glacier: 'settings.accent.glacier',
-  custom: 'settings.accent.custom'
+  volt: 'settings.accent.velocity.volt',
+  pulse: 'settings.accent.velocity.pulse',
+  inferno: 'settings.accent.velocity.inferno',
+  ultra: 'settings.accent.velocity.ultra',
+  aurora: 'settings.accent.velocity.aurora',
+  solar: 'settings.accent.velocity.solar'
 }
 
-const SKIN_LABEL_KEYS: Record<UiBackdropSkin, MessageKey> = {
-  grid: 'settings.backdrop.skin.grid',
-  speed: 'settings.backdrop.skin.speed',
-  aurora: 'settings.backdrop.skin.aurora',
-  dusk: 'settings.backdrop.skin.dusk'
+const BACKDROP_LABEL_KEYS: Record<UiBackdropSkin, MessageKey> = {
+  streak: 'settings.backdrop.skin.streak',
+  pulse: 'settings.backdrop.skin.pulse',
+  carbon: 'settings.backdrop.skin.carbon',
+  mesh: 'settings.backdrop.skin.mesh',
+  stars: 'settings.backdrop.skin.stars',
+  plain: 'settings.backdrop.skin.plain'
 }
 
-/** Language / font size / theme plus the accent energy picker. */
+/** Language / font size / theme plus the palette picker. */
 export function AppearancePreferences(): JSX.Element {
-  const { locale, fontSize, theme, accent, customAccent, setLocale, setFontSize, setTheme, setAccent, setCustomAccent, t } =
-    useI18n()
+  const { locale, fontSize, theme, accent, setLocale, setFontSize, setTheme, setAccent, t } = useI18n()
   return (
     <SettingsSection title={t('settings.appearance.title')} desc={t('settings.appearance.desc')}>
-      {/* Three independent device-local preferences share one row. */}
       <div className="ark-settings__grid ark-settings__grid--appearance">
         <SelectField<UiLocale>
           id="settings-language"
@@ -101,19 +101,6 @@ export function AppearancePreferences(): JSX.Element {
         </div>
       </div>
 
-      <div className="ark-appearance__block">
-        <label className="ark-appearance__color" htmlFor="settings-accent-custom">
-          <span>{t('settings.accent.customLabel')}</span>
-          <input
-            id="settings-accent-custom"
-            type="color"
-            value={customAccent}
-            onChange={(event) => setCustomAccent(event.target.value)}
-          />
-        </label>
-        <p className="ark-settings__hint">{t('settings.accent.customHint')}</p>
-      </div>
-
       {/* Live sample so a font-size switch is visible without leaving settings. */}
       <div className="ark-settings__font-preview" aria-label={t('settings.fontSize.previewAria')}>
         <p>{t('settings.fontSize.previewMessage')}</p>
@@ -123,11 +110,12 @@ export function AppearancePreferences(): JSX.Element {
   )
 }
 
-/** Chat stage backdrop: nothing, an accent-derived skin, or the user's image. */
+/** Chat stage backdrop: nothing, an accent-derived texture, or the user's image. */
 export function ChatBackdropSettings(): JSX.Element {
   const { backdrop, setBackdrop, t } = useI18n()
   const toast = useToast()
   const fileRef = useRef<HTMLInputElement>(null)
+  const [urlDraft, setUrlDraft] = useState(backdrop.url ?? '')
 
   const onFile = async (file: File | undefined): Promise<void> => {
     if (!file) return
@@ -137,6 +125,15 @@ export function ChatBackdropSettings(): JSX.Element {
       return
     }
     setBackdrop({ kind: 'image', image: result.dataUrl })
+  }
+
+  const applyUrl = (): void => {
+    const url = urlDraft.trim()
+    if (!isRemoteImageUrl(url)) {
+      toast.push('error', t('settings.backdrop.urlInvalid'))
+      return
+    }
+    setBackdrop({ kind: 'url', url })
   }
 
   return (
@@ -152,21 +149,39 @@ export function ChatBackdropSettings(): JSX.Element {
           <span className="ark-backdrop-option__thumb is-empty" aria-hidden="true" />
           <span className="ark-backdrop-option__label">{t('settings.backdrop.none')}</span>
         </button>
-        {UI_BACKDROP_SKINS.map((skin) => (
+        {UI_BACKDROP_SKINS.map((id) => (
           <button
-            key={skin}
+            key={id}
             type="button"
             role="radio"
-            aria-checked={backdrop.kind === 'skin' && backdrop.skin === skin}
+            aria-checked={backdrop.kind === 'skin' && backdrop.skin === id}
             className="ark-backdrop-option"
-            onClick={() => setBackdrop({ kind: 'skin', skin })}
+            onClick={() => setBackdrop({ kind: 'skin', skin: id })}
           >
-            <span className={`ark-backdrop-option__thumb ark-backdrop--${skin}`} aria-hidden="true">
+            <span className={`ark-backdrop-option__thumb ark-backdrop--${id}`} aria-hidden="true">
               <span className="ark-backdrop__media" />
             </span>
-            <span className="ark-backdrop-option__label">{t(SKIN_LABEL_KEYS[skin])}</span>
+            <span className="ark-backdrop-option__label">{t(BACKDROP_LABEL_KEYS[id])}</span>
           </button>
         ))}
+      </div>
+
+      <div className="ark-appearance__actions">
+        <input
+          className="ark-appearance__url"
+          type="url"
+          value={urlDraft}
+          placeholder={t('settings.backdrop.urlPlaceholder')}
+          aria-label={t('settings.backdrop.urlPlaceholder')}
+          onChange={(event) => setUrlDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') applyUrl()
+          }}
+        />
+        <Button size="sm" onClick={applyUrl}>
+          {t('settings.backdrop.urlApply')}
+        </Button>
+        {backdrop.kind === 'url' ? <span className="ark-chip ark-chip--live">{t('settings.backdrop.urlActive')}</span> : null}
       </div>
 
       <div className="ark-appearance__actions">
@@ -185,14 +200,25 @@ export function ChatBackdropSettings(): JSX.Element {
         <Button size="sm" onClick={() => fileRef.current?.click()}>
           {t('settings.backdrop.upload')}
         </Button>
-        {backdrop.kind === 'image' ? (
-          <Button size="sm" variant="ghost" onClick={() => setBackdrop({ kind: 'none', image: null })}>
+        {backdrop.kind === 'image' || backdrop.kind === 'url' ? (
+          <Button size="sm" variant="ghost" onClick={() => setBackdrop({ kind: 'none', image: null, url: null })}>
             {t('settings.backdrop.clear')}
           </Button>
         ) : null}
       </div>
 
       <div className="ark-appearance__sliders">
+        <label className="ark-appearance__range">
+          <span>{t('settings.backdrop.opacity')}</span>
+          <input
+            type="range"
+            min={10}
+            max={100}
+            step={5}
+            value={Math.round(backdrop.opacity * 100)}
+            onChange={(event) => setBackdrop({ opacity: Number(event.target.value) / 100 })}
+          />
+        </label>
         <label className="ark-appearance__range">
           <span>{t('settings.backdrop.dim')}</span>
           <input

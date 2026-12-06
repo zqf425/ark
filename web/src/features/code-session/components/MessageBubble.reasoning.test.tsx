@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Reasoning rows read as timeline entries: a settled block summarizes itself
- * as "已思考 · <one-line preview>" (Qoder-referenced layout) instead of a bare
- * "思考过程" label, and a streaming one says "思考中". The full text stays one
- * click away in the fold body.
+ * The thinking box follows the design: while streaming it shows only the newest
+ * three lines, and once settled it collapses to `思考完成 · N 步` with the
+ * verbatim text one click away.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ThreadItem } from '../../../shared/contracts'
@@ -23,32 +22,37 @@ function reasoning(text: string, status: ThreadItem['status'] = 'completed'): Th
   }
 }
 
-describe('ReasoningBlock timeline summary', () => {
+describe('ReasoningBlock thinking box', () => {
   afterEach(() => {
     document.body.innerHTML = ''
   })
 
-  it('summarizes a settled block as 已思考 with a one-line preview', async () => {
+  it('collapses a settled block to 思考完成 with a step count', async () => {
     const h = await mountWithProviders(<ReasoningBlock item={reasoning('先检查目录结构\n再决定改动范围')} />)
-    const summary = h.host.querySelector('.ark-reasoning__summary')!
-    expect(summary.textContent).toContain('已思考')
-    const preview = summary.querySelector('.ark-reasoning__preview')
-    expect(preview).not.toBeNull()
-    // Newlines collapse so the summary stays one line.
-    expect(preview!.textContent).toBe('先检查目录结构 再决定改动范围')
+    const box = h.host.querySelector('details.ark-think')!
+    expect(box).not.toBeNull()
+    expect(box.hasAttribute('open')).toBe(false)
+    const summary = box.querySelector('.ark-think__head')!
+    expect(summary.textContent).toContain('思考完成')
+    expect(summary.textContent).toContain('2 步')
     // The full text is still in the fold body, verbatim.
-    expect(h.host.querySelector('.ark-reasoning__body')!.textContent).toBe('先检查目录结构\n再决定改动范围')
+    expect(h.host.querySelector('.ark-think__body')!.textContent).toBe('先检查目录结构\n再决定改动范围')
   })
 
-  it('says 思考中 while the block streams', async () => {
-    const h = await mountWithProviders(<ReasoningBlock item={reasoning('正在权衡', 'streaming')} />)
-    const summary = h.host.querySelector('.ark-reasoning__summary')!
-    expect(summary.textContent).toContain('思考中')
-    expect(summary.textContent).not.toContain('已思考')
+  it('shows only the newest three lines while streaming', async () => {
+    const h = await mountWithProviders(
+      <ReasoningBlock item={reasoning('一\n二\n三\n四\n五', 'streaming')} />
+    )
+    const box = h.host.querySelector('.ark-think')!
+    expect(box.className).toContain('is-live')
+    expect(box.textContent).toContain('正在思考')
+    const lines = Array.from(h.host.querySelectorAll('.ark-think__line')).map((node) => node.textContent)
+    expect(lines).toEqual(['三', '四', '五'])
   })
 
-  it('renders no preview span for an empty block', async () => {
+  it('renders an empty settled block without a body', async () => {
     const h = await mountWithProviders(<ReasoningBlock item={reasoning('')} />)
-    expect(h.host.querySelector('.ark-reasoning__preview')).toBeNull()
+    expect(h.host.querySelector('.ark-think__head')!.textContent).toContain('0 步')
+    expect((h.host.querySelector('.ark-think__body') as HTMLElement).textContent).toBe('')
   })
 })

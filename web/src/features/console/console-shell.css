@@ -302,33 +302,6 @@ button.console-chip:hover {
   position: relative;
 }
 
-/* Collapse affordance for the thread list: same visual language as the
-   inspector's header button, docked to the column's bottom-right corner so it
-   never competes with the header actions or row menus. */
-.console-sidebar-collapse {
-  position: absolute;
-  right: 6px;
-  bottom: 34px;
-  width: 22px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--console-line);
-  border-radius: var(--ark-radius-sm);
-  background: var(--ark-bg-canvas);
-  color: var(--ark-text-faint);
-  cursor: pointer;
-  z-index: 2;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-
-.console-sidebar-collapse:hover {
-  background: var(--ark-bg-hover);
-  border-color: var(--console-line-strong);
-  color: var(--ark-text);
-}
-
 .console-col--center {
   flex: 1;
   min-width: 480px;

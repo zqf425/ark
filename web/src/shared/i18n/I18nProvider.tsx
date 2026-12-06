@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { setActiveLocale } from './current'
 import { translate, type MessageKey, type MessageParams } from './messages'
 import {
-  accentPack,
   DEFAULT_UI_PREFERENCES,
   readUiPreferences,
   resolveTheme,
@@ -20,8 +19,6 @@ type I18nContextValue = UiPreferences & {
   setFontSize: (fontSize: UiFontSize) => void
   setTheme: (theme: UiTheme) => void
   setAccent: (accent: UiAccent) => void
-  /** Picking a colour implies the `custom` preset. */
-  setCustomAccent: (hex: string) => void
   setBackdrop: (patch: Partial<UiBackdrop>) => void
   t: (key: MessageKey, params?: MessageParams) => string
 }
@@ -35,21 +32,6 @@ function initialPreferences(): UiPreferences {
 
 function initialSystemPrefersDark(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
-}
-
-/**
- * The six values the `custom` accent preset reads (see styles/accents.css).
- * They are set on the root even while a preset is active, so switching to
- * `custom` repaints in the same frame instead of waiting for an effect.
- */
-function applyCustomAccent(root: HTMLElement, hex: string): void {
-  const pack = accentPack(hex)
-  root.style.setProperty('--ark-accent-custom', pack.base)
-  root.style.setProperty('--ark-accent-2-custom', pack.second)
-  root.style.setProperty('--ark-accent-ink-custom', pack.ink)
-  root.style.setProperty('--ark-accent-on-light-custom', pack.onLight)
-  root.style.setProperty('--ark-accent-2-on-light-custom', pack.secondOnLight)
-  root.style.setProperty('--ark-accent-ink-on-light-custom', pack.inkOnLight)
 }
 
 /**
@@ -96,7 +78,6 @@ export function I18nProvider({ children }: { children: ReactNode }): JSX.Element
     root.dataset.arkFontSize = preferences.fontSize
     root.dataset.arkTheme = resolveTheme(preferences.theme, systemPrefersDark)
     root.dataset.arkAccent = preferences.accent
-    applyCustomAccent(root, preferences.customAccent)
     persist(preferences)
   }, [preferences, systemPrefersDark])
 
@@ -107,8 +88,6 @@ export function I18nProvider({ children }: { children: ReactNode }): JSX.Element
       setFontSize: (fontSize) => setPreferences((current) => ({ ...current, fontSize })),
       setTheme: (theme) => setPreferences((current) => ({ ...current, theme })),
       setAccent: (accent) => setPreferences((current) => ({ ...current, accent })),
-      setCustomAccent: (customAccent) =>
-        setPreferences((current) => ({ ...current, accent: 'custom', customAccent })),
       setBackdrop: (patch) =>
         setPreferences((current) => ({ ...current, backdrop: { ...current.backdrop, ...patch } })),
       t: (key, params) => translate(preferences.locale, key, params)

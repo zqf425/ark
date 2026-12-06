@@ -80,11 +80,11 @@ describe('SessionStatsBar total duration format', () => {
     const harness = await mountWithProviders(<SessionStatsBar threadId="00000000-0000-0000-0000-0000000000ff" />)
     // The pre-seeded aggregate and per-turn rows render without another HTTP read.
     await vi.waitFor(() => {
-      expect(harness.host.textContent).toContain('耗时')
+      expect(harness.host.textContent).toContain('用时')
     })
 
     const text = harness.host.textContent ?? ''
-    expect(text).toContain('耗时 30分45秒')
+    expect(text).toMatch(/用时\s*30分45秒/)
     // Not the old `m:ss` clock.
     expect(text).not.toContain('30:45')
   })
@@ -125,12 +125,12 @@ describe('SessionStatsBar total duration format', () => {
     // The seeded rows contain the settled 30m45s history; the live T3 row adds
     // 10m30s, so the two disjoint spans sum to 41m15s.
     await vi.waitFor(() => {
-      expect(harness.host.textContent).toContain('耗时')
+      expect(harness.host.textContent).toContain('用时')
     })
     expect(harness.host.textContent).toContain('41分15秒')
 
     await vi.waitFor(() => {
-      expect(harness.host.textContent).toContain('耗时')
+      expect(harness.host.textContent).toContain('用时')
     })
     // A pending approval freezes the live extension at its requested_at: the
     // printed clock stays 41分15秒 even as wall time passes.
@@ -191,7 +191,7 @@ describe('SessionStatsBar total duration format', () => {
 
     const harness = await mountWithProviders(<SessionStatsBar threadId="00000000-0000-0000-0000-0000000000ff" />)
     await vi.waitFor(() => {
-      expect(harness.host.textContent).toContain('耗时 2时27分')
+      expect(harness.host.textContent).toMatch(/用时\s*2时27分/)
     })
   })
 
@@ -223,7 +223,8 @@ describe('SessionStatsBar total duration format', () => {
     await settle()
 
     expect(getThreadUsage).not.toHaveBeenCalled()
-    expect(h.host.textContent).toContain('2 次调用')
+    expect(h.host.textContent).toContain('轮次')
+    expect(h.host.textContent).toContain('2')
     await h.unmount()
   })
 })

@@ -86,27 +86,6 @@
   letter-spacing: 0.02em;
 }
 
-.ark-appearance__color {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ark-space-3);
-  font-family: var(--ark-display);
-  font-size: var(--ark-fs-ui);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--ark-text);
-}
-
-.ark-appearance__color input[type='color'] {
-  width: 40px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--ark-border-strong);
-  border-radius: var(--ark-radius-sm);
-  background: var(--ark-bg-inset);
-  cursor: pointer;
-}
-
 .ark-appearance__actions {
   display: flex;
   align-items: center;
@@ -236,4 +215,73 @@
   .ark-backdrop-option {
     transition: none;
   }
+}
+
+/* Miniature of each texture for the picker. The live class names are shared
+   with the stage layer, but a thumb has no `__fx` child, so each thumbnail gets
+   a compact version of its pattern here. */
+.ark-backdrop-option__thumb.is-empty {
+  background:
+    repeating-linear-gradient(45deg, var(--ark-border) 0 1px, transparent 1px 8px),
+    var(--ark-bg-canvas);
+  opacity: 0.7;
+}
+
+.ark-backdrop-option__thumb.ark-backdrop--streak {
+  background:
+    repeating-linear-gradient(114deg, transparent 0 10px, var(--ark-accent) 10px 11px, transparent 11px 26px),
+    var(--ark-bg-canvas);
+}
+
+.ark-backdrop-option__thumb.ark-backdrop--pulse {
+  background:
+    repeating-radial-gradient(circle at 78% 30%, transparent 0 9px, var(--ark-accent) 9px 10px, transparent 10px 20px),
+    var(--ark-bg-canvas);
+}
+
+.ark-backdrop-option__thumb.ark-backdrop--carbon {
+  background:
+    repeating-linear-gradient(45deg, var(--ark-border-strong) 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(-45deg, var(--ark-border-strong) 0 1px, transparent 1px 5px),
+    var(--ark-bg-canvas);
+}
+
+.ark-backdrop-option__thumb.ark-backdrop--mesh {
+  background:
+    radial-gradient(60% 70% at 25% 30%, var(--ark-accent), transparent 70%),
+    radial-gradient(60% 70% at 75% 30%, var(--ark-accent-2), transparent 70%),
+    var(--ark-bg-canvas);
+}
+
+.ark-backdrop-option__thumb.ark-backdrop--stars {
+  background-image:
+    radial-gradient(circle, var(--ark-text-dim) 0.7px, transparent 1px),
+    radial-gradient(circle, var(--ark-accent) 0.8px, transparent 1.2px);
+  background-size: 12px 12px, 19px 19px;
+  background-position: 0 0, 7px 9px;
+  background-color: var(--ark-bg-canvas);
+}
+
+.ark-backdrop-option__thumb.ark-backdrop--plain {
+  background: var(--ark-bg-canvas);
+}
+
+/* ---------- remote backdrop URL ---------- */
+
+.ark-appearance__url {
+  flex: 1;
+  min-width: 160px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--ark-border);
+  border-radius: var(--ark-radius-sm);
+  background: var(--ark-bg-inset);
+  color: var(--ark-text);
+  font-size: var(--ark-fs-ui);
+}
+
+.ark-appearance__url:focus-visible {
+  outline: none;
+  border-color: var(--ark-accent-dim);
+  box-shadow: 0 0 0 3px var(--ark-selection);
 }

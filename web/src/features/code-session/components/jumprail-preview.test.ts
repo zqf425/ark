@@ -6,18 +6,18 @@ describe('turnLabelPreview', () => {
     expect(turnLabelPreview('修复登录页 bug')).toBe('修复登录页 bug')
   })
 
-  it('超过 15 字符时只保留前 15 字符并以 ... 结尾', () => {
+  it('超过 20 字符时只保留前 20 字符并以 ... 结尾', () => {
     const text = '帮我梳理这个模块的完整设计思路并给出落地步骤清单'
-    expect(turnLabelPreview(text)).toBe(`${text.slice(0, 15)}...`)
+    expect(turnLabelPreview(text)).toBe(`${text.slice(0, 20)}...`)
   })
 
-  it('常量为 15，防止无意收紧或放宽', () => {
-    expect(JUMPRAIL_PREVIEW_LIMIT).toBe(15)
+  it('常量为 20，防止无意收紧或放宽', () => {
+    expect(JUMPRAIL_PREVIEW_LIMIT).toBe(20)
   })
 
   it('按码点截断，不劈开代理对（emoji）', () => {
-    const text = '🚀'.repeat(20)
-    expect(turnLabelPreview(text)).toBe(`${'🚀'.repeat(15)}...`)
+    const text = '🚀'.repeat(25)
+    expect(turnLabelPreview(text)).toBe(`${'🚀'.repeat(20)}...`)
   })
 
   it('去掉首尾空白后再计算', () => {

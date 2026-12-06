@@ -5,6 +5,9 @@
 @import './primitives.css';
 @import './toast.css';
 @import './backdrop.css';
+@import './velocity-skin.css';
+@import './velocity-shell.css';
+@import './velocity-chat.css';
 
 /**
  * Global entry for the ARK // APEX redesign.

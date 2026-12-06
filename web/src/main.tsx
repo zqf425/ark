@@ -4,8 +4,10 @@ import { App } from './App'
 import { ToastProvider } from './shared/ui'
 import { I18nProvider } from './shared/i18n'
 import { useCodeSessionStore } from './features/code-session/state/store'
-import './styles/global.css'
 import './features/code-session/code-session.css'
+// Loaded last on purpose: the VELOCITY HUD token and structural layers must win
+// over every component sheet, including the code-session aggregator above.
+import './styles/global.css'
 
 const container = document.getElementById('root')
 if (!container) throw new Error('#root is missing: index.html did not load correctly')

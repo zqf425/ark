@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Tabs } from '../../../shared/ui'
+import { Icon } from '../../../shared/ui'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
 import { useCodeSessionStore } from '../../code-session/state/store'
 import type { PanelId } from '../../code-session/state/workbench-slice'
@@ -9,30 +9,12 @@ import { PlanPanel } from './PlanPanel'
 import { SubagentsPanel } from './SubagentsPanel'
 import { TerminalPanel } from './TerminalPanel'
 
-const PANEL_TABS: { id: PanelId; labelKey: MessageKey }[] = [
-  { id: 'changes', labelKey: 'workbench.panel.changes' },
-  { id: 'plan', labelKey: 'workbench.panel.plan' },
-  { id: 'subagents', labelKey: 'workbench.panel.subagents' },
-  { id: 'file', labelKey: 'workbench.panel.file' },
-  { id: 'terminal', labelKey: 'workbench.panel.terminal' }
-]
-
-/**
- * Two labelled groups instead of one flat strip. The fourth tab used to carry a
- * literal `│` prefix as a grouping hack, which read as a stray glyph in the
- * label and told the user nothing about why the strip was split.
- */
-const PANEL_GROUPS: { labelKey: MessageKey; ariaKey: MessageKey; tabs: PanelId[] }[] = [
-  {
-    labelKey: 'workbench.slot.groupSession',
-    ariaKey: 'workbench.slot.groupSessionAria',
-    tabs: ['changes', 'plan', 'subagents']
-  },
-  {
-    labelKey: 'workbench.slot.groupWorkspace',
-    ariaKey: 'workbench.slot.groupWorkspaceAria',
-    tabs: ['file', 'terminal']
-  }
+const PANEL_TABS: { id: PanelId; labelKey: MessageKey; icon: string }[] = [
+  { id: 'changes', labelKey: 'workbench.panel.changes', icon: 'code' },
+  { id: 'plan', labelKey: 'workbench.panel.plan', icon: 'layers' },
+  { id: 'subagents', labelKey: 'workbench.panel.subagents', icon: 'cpu' },
+  { id: 'file', labelKey: 'workbench.panel.file', icon: 'file' },
+  { id: 'terminal', labelKey: 'workbench.panel.terminal', icon: 'terminal' }
 ]
 
 function PanelBody({ panel }: { panel: PanelId }): ReactNode {
@@ -53,55 +35,37 @@ function PanelBody({ panel }: { panel: PanelId }): ReactNode {
 }
 
 /**
- * The right-hand slot: four registered panels behind one tab strip.
- *
- * Switching panels is layout state (`workbench` slice), not thread state, so a
- * panel never triggers a runtime request.
+ * The right-hand slot: the five registered panels behind one flat tab row
+ * (changes / plan / subagents / file / terminal), exactly as the design lays
+ * them out. Switching panels is layout state (`workbench` slice), not thread
+ * state, so a panel never triggers a runtime request.
  */
 export function PanelSlot(): JSX.Element {
   const { t } = useI18n()
   const activePanel = useCodeSessionStore((s) => s.activePanel)
   const setActivePanel = useCodeSessionStore((s) => s.setActivePanel)
-  const toggleRight = useCodeSessionStore((s) => s.toggleRight)
-  // Live count for the subagents tab badge. Zero is hidden by the caller, so
-  // the tab strip stays quiet when nothing is delegated.
+  // Live count for the subagents tab badge. Zero is hidden, so the tab strip
+  // stays quiet when nothing is delegated.
   const activeChildRuns = useCodeSessionStore((s) => s.childRunActiveCount)
 
   return (
     <section className="ark-panelslot" aria-label={t('workbench.slot.title')}>
-      <header className="ark-panelslot__head">
-        <h2>{t('workbench.slot.title')}</h2>
-        <button
-          type="button"
-          className="ark-panelslot__close"
-          onClick={toggleRight}
-          aria-label={t('workbench.slot.close')}
-          title={t('workbench.slot.close')}
-        >
-          ×
-        </button>
-      </header>
-      <div className="ark-panelslot__tabs">
-        {PANEL_GROUPS.map((group) => (
-          <div className="ark-panelslot__tabgroup" key={group.labelKey}>
-            <span className="ark-panelslot__tabgroup-label">{t(group.labelKey)}</span>
-            <Tabs
-              items={group.tabs.map((id) => {
-                const tab = PANEL_TABS.find((row) => row.id === id)
-                return {
-                  id,
-                  label: t(tab?.labelKey ?? 'workbench.panel.changes'),
-                  badge:
-                    id === 'subagents' && activeChildRuns > 0 ? (
-                      <span className="ark-tabs__badge is-live">{activeChildRuns}</span>
-                    ) : undefined
-                }
-              })}
-              active={activePanel}
-              onChange={setActivePanel}
-              label={t(group.ariaKey)}
-            />
-          </div>
+      <div className="ark-panelslot__tabs" role="tablist" aria-label={t('workbench.slot.title')}>
+        {PANEL_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activePanel === tab.id}
+            className={`ark-panel-tab${activePanel === tab.id ? ' is-active' : ''}`}
+            onClick={() => setActivePanel(tab.id)}
+          >
+            <Icon name={tab.icon} size={13} />
+            <span>{t(tab.labelKey)}</span>
+            {tab.id === 'subagents' && activeChildRuns > 0 ? (
+              <span className="ark-panel-tab__badge">{activeChildRuns}</span>
+            ) : null}
+          </button>
         ))}
       </div>
       <div className="ark-panelslot__body">

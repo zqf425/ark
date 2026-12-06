@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, ConfirmDialog, EmptyState, ErrorBoundary, Icon, useToast } from '../../../shared/ui'
+import { ConfirmDialog, EmptyState, ErrorBoundary, Icon, useToast } from '../../../shared/ui'
 import type { ThreadSummary } from '../../../shared/contracts'
 import { useI18n } from '../../../shared/i18n'
 import { useCodeSessionStore } from '../state/store'
@@ -8,7 +8,7 @@ import { useThreadRunning } from '../hooks/use-thread-running'
 import { getWorkspaceView } from '../../settings/api/workspace-api'
 import { filterThreadsWithWorkspace, type ThreadListScope } from './thread-list-filter'
 import { groupThreadsByProject, workspaceBasename, type ThreadProject } from './thread-projects'
-import { RunningDot, ThreadMeta, ThreadRowMenu, menuAnchorOf } from './ThreadListMenus'
+import { ThreadMeta, ThreadRowMenu, menuAnchorOf } from './ThreadListMenus'
 import { ScheduleCreateDialog } from './ScheduleCreateDialog'
 
 type MenuAnchor = ReturnType<typeof menuAnchorOf>
@@ -57,11 +57,15 @@ function ThreadRow({
     <div className={`ark-threadrow${active ? ' is-active' : ''}`}>
       <div className="ark-threadrow__main">
         <button type="button" className="ark-threadrow__select" onClick={onSelect} title={thread.title}>
-          <span className="ark-threadrow__title">
-            {thread.running ? <RunningDot /> : null}
-            {thread.title || t('thread.row.untitled')}
+          <span className="ark-threadrow__mark" aria-hidden="true">
+            {thread.running ? <Icon name="bolt" size={13} /> : <Icon name="chat" size={13} />}
           </span>
-          <ThreadMeta thread={thread} sourceTitle={sourceTitle} />
+          <span className="ark-threadrow__text">
+            <span className="ark-threadrow__title">
+              {thread.title || t('thread.row.untitled')}
+            </span>
+            <ThreadMeta thread={thread} sourceTitle={sourceTitle} />
+          </span>
         </button>
         <button
           type="button"
@@ -206,7 +210,10 @@ export function ThreadListPanel(): JSX.Element {
   return (
     <aside className="ark-threadlist">
       <header className="ark-threadlist__head">
-        <h1 className="ark-threadlist__title">{t('thread.list.title')}</h1>
+        <h1 className="ark-threadlist__title">
+          {t('thread.list.title')}
+          <span>{recentCount}</span>
+        </h1>
         <div className="ark-threadlist__head-actions">
           {query ? <span className="ark-threadlist__count">{t('thread.list.matches', { count: visibleThreads.length })}</span> : null}
           <button
@@ -218,9 +225,16 @@ export function ThreadListPanel(): JSX.Element {
           >
             <Icon name="clock" size={14} />
           </button>
-          <Button variant="primary" size="sm" disabled={busy} onClick={() => void create()}>
-            {busy ? t('thread.list.creating') : t('thread.list.create')}
-          </Button>
+          <button
+            type="button"
+            className="ark-threadlist__new"
+            disabled={busy}
+            title={busy ? t('thread.list.creating') : t('thread.list.create')}
+            aria-label={busy ? t('thread.list.creating') : t('thread.list.create')}
+            onClick={() => void create()}
+          >
+            <Icon name="plus" size={16} />
+          </button>
         </div>
       </header>
 

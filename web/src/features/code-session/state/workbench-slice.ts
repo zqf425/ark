@@ -25,8 +25,15 @@ export type WorkbenchSlice = {
 
 const MIN_SIDE = 200
 const MAX_SIDE = 640
-const DEFAULT_LEFT = 272
-const DEFAULT_RIGHT = 392
+
+/**
+ * The design's workbench narrows its side columns below 1560px (286 / 372)
+ * and drops the thread column to 280px once the inspector is hidden at
+ * 1380px. Widths stay user-resizable after the first load.
+ */
+const initialViewport = typeof window === 'undefined' ? 1440 : window.innerWidth
+const DEFAULT_LEFT = initialViewport > 1560 ? 306 : initialViewport > 1380 ? 286 : 280
+const DEFAULT_RIGHT = initialViewport > 1560 ? 400 : 372
 
 export function clampSideWidth(width: number): number {
   if (!Number.isFinite(width)) return DEFAULT_LEFT

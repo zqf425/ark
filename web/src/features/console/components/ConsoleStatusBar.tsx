@@ -48,6 +48,12 @@ export function ConsoleStatusBar({ meta }: { meta: ConsoleMeta }): JSX.Element {
           <b>{meta.workspacePath ?? t('console.top.workspace')}</b>
         </span>
 
+        {meta.headSha ? (
+          <span className="console-status__item console-status__version" title={meta.headSha}>
+            {meta.headSha.slice(0, 7)}
+          </span>
+        ) : null}
+
         <span className="console-status__item">
           {meta.changeCount > 0
             ? t('console.status.changes', { count: meta.changeCount })

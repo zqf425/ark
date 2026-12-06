@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, EmptyState, useToast } from '../../../shared/ui'
+import { Button, EmptyState, Icon, useToast } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import { translateNow } from '../../../shared/i18n/current'
 import { describeError } from '../../../shared/api/error-describe'
@@ -198,6 +198,7 @@ export function ThreadStream({
 
   const resolveApprovalLocally = useCodeSessionStore((s) => s.noteApprovalResolved)
   const answerInputLocally = useCodeSessionStore((s) => s.noteUserInputAnswered)
+  const toggleLeft = useCodeSessionStore((s) => s.toggleLeft)
 
   // The review action starts a system-composed turn; progress then flows
   // through the same event stream as any other turn.
@@ -278,22 +279,39 @@ export function ThreadStream({
       <ChatBackdrop />
       <header className={`ark-threadfocus${live ? ' is-live' : ''}`}>
         <div className="ark-threadfocus__identity">
-          <h1 title={activeThread?.title ?? ''}>{activeThread?.title || t('canvas.untitled')}</h1>
-          <p className={live ? 'is-live' : ''} aria-live="polite">
-            {live ? t('canvas.live') : groups.length > 0 ? t('canvas.turnCount', { count: groups.length }) : t('canvas.ready')}
-          </p>
+          <div className="ark-threadfocus__title">
+            <Icon name="bolt" size={16} className="ark-threadfocus__glyph" />
+            <h1 title={activeThread?.title ?? ''}>{activeThread?.title || t('canvas.untitled')}</h1>
+          </div>
+          <div className={`ark-threadfocus__sub${live ? ' is-live' : ''}`}>
+            <b className="ark-threadfocus__state" aria-live="polite">
+              {live ? t('canvas.live') : t('canvas.ready')}
+            </b>
+            <SessionStatsBar threadId={threadId} />
+          </div>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ark-threadfocus__review"
-          disabled={live || reviewBusy}
-          onClick={() => void startReviewTurn()}
-        >
-          {reviewBusy ? t('canvas.header.reviewBusy') : t('canvas.header.review')}
-        </Button>
+        <div className="ark-threadfocus__actions">
+          <button
+            type="button"
+            className="ark-threadfocus__iconbtn"
+            title={t('workbench.layout.hideThreads')}
+            aria-label={t('workbench.layout.hideThreads')}
+            onClick={toggleLeft}
+          >
+            <Icon name="menu" size={16} />
+          </button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ark-threadfocus__review"
+            disabled={live || reviewBusy}
+            onClick={() => void startReviewTurn()}
+          >
+            <Icon name="code" size={13} />
+            {reviewBusy ? t('canvas.header.reviewBusy') : t('canvas.header.review')}
+          </Button>
+        </div>
       </header>
-      <SessionStatsBar threadId={threadId} />
       {/* Active background children stay visible above the canvas even while
           the stream scrolls; the durable list lives in the subagents panel. */}
       <ChildActivityBanner threadId={threadId} />
@@ -347,22 +365,27 @@ export function ThreadStream({
         </div>
       </div>
 
-      {groups.length > 1 ? (
+      {groups.filter((group) => previewByTurn.get(group.turnId)).length > 0 ? (
         <nav className="ark-jumprail" aria-label={t('canvas.jumpRail.aria')}>
-          {groups.map((group, index) => (
-            <button
-              key={group.turnId}
-              type="button"
-              className={index === groups.length - 1 ? 'is-current' : undefined}
-              title={turnLabel(index)}
-              aria-label={turnLabel(index)}
-              onClick={() => jumpToTurn(group.turnId)}
-            >
-              <span className="ark-jumprail__preview" aria-hidden="true">
-                {turnLabel(index)}
-              </span>
-            </button>
-          ))}
+          {groups.map((group, index) => {
+            const preview = previewByTurn.get(group.turnId)
+            if (!preview) return null
+            return (
+              <button
+                key={group.turnId}
+                type="button"
+                className={index === groups.length - 1 ? 'is-current' : undefined}
+                title={preview}
+                aria-label={turnLabel(index)}
+                onClick={() => jumpToTurn(group.turnId)}
+              >
+                <span className="ark-jumprail__num" aria-hidden="true">{index + 1}</span>
+                <span className="ark-jumprail__preview" aria-hidden="true">
+                  {preview}
+                </span>
+              </button>
+            )
+          })}
         </nav>
       ) : null}
 

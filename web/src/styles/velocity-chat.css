@@ -1,0 +1,668 @@
+/**
+ * VELOCITY HUD — conversation surface.
+ *
+ * Message geometry (gradient user banner, glass assistant card, thinking box),
+ * the gradient composer, the five-tab inspector and the six chat textures.
+ */
+
+/* =========================================================
+   messages
+   ========================================================= */
+.ark-msg--user {
+  align-self: flex-end;
+  max-width: min(640px, 82%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--grad);
+  color: var(--on-accent);
+  box-shadow: 0 14px 34px rgba(var(--a1-rgb), 0.2);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+}
+
+.ark-msg--user .ark-msg__body {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.55;
+}
+
+.ark-msg--user .ark-msg__head {
+  color: color-mix(in srgb, var(--on-accent) 72%, transparent);
+  font-family: var(--ark-mono);
+  font-size: var(--ark-fs-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.ark-msg--assistant {
+  position: relative;
+  padding: 18px 22px 20px;
+  border: 1px solid var(--line);
+  border-radius: 4px 16px 16px 16px;
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
+  backdrop-filter: blur(16px) saturate(1.1);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+}
+
+.ark-msg--assistant::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 16px;
+  bottom: 16px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--grad);
+  box-shadow: 0 0 12px rgba(var(--a1-rgb), 0.4);
+}
+
+.ark-msg__body--prose {
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.ark-reply {
+  position: relative;
+  padding: 18px 22px 20px;
+  border: 1px solid var(--line);
+  border-radius: 4px 16px 16px 16px;
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
+  backdrop-filter: blur(16px) saturate(1.1);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+}
+
+.ark-reply::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 16px;
+  bottom: 16px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--grad);
+  box-shadow: 0 0 12px rgba(var(--a1-rgb), 0.4);
+}
+
+.ark-reply__head {
+  font-family: var(--ark-mono);
+  font-size: var(--ark-fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.ark-reply__title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ark-reply__glyph {
+  color: var(--a1);
+}
+
+.ark-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ark-process {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--panel-2) 72%, transparent);
+}
+
+.ark-process__head {
+  padding: 9px 11px;
+  font-family: var(--ark-mono);
+  font-size: var(--ark-fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* thinking box: last three lines while live, one-line fold when settled */
+.ark-think {
+  margin: 0 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--panel-2) 64%, transparent);
+  overflow: hidden;
+}
+
+.ark-think__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 11px;
+  color: var(--faint);
+  text-align: left;
+  list-style: none;
+  cursor: pointer;
+}
+
+.ark-think__head::-webkit-details-marker {
+  display: none;
+}
+
+.ark-think__head:hover {
+  background: var(--hover);
+}
+
+.ark-think__dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.ark-think.is-live .ark-think__dot {
+  background: var(--a1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--a1) 16%, transparent);
+  animation: ark-live-pulse 1.2s ease-in-out infinite;
+}
+
+.ark-think__title {
+  color: var(--dim);
+  font-family: var(--ark-mono);
+  font-size: var(--ark-fs-micro);
+  letter-spacing: 0.1em;
+}
+
+.ark-think__count {
+  margin-left: auto;
+  color: var(--faint);
+  font-family: var(--ark-mono);
+  font-size: var(--ark-fs-micro);
+  letter-spacing: 0.08em;
+}
+
+.ark-think__chev {
+  margin-left: auto;
+  color: var(--faint);
+  transition: transform 0.18s ease;
+}
+
+.ark-think[open] .ark-think__chev {
+  transform: rotate(180deg);
+}
+
+.ark-think__body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 11px 10px;
+  color: var(--dim);
+  font-family: var(--ark-font);
+  font-size: var(--ark-fs-meta);
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.ark-think:not([open]) .ark-think__body,
+.ark-think__body:empty {
+  display: none;
+}
+
+.ark-think__line {
+  position: relative;
+  padding-left: 13px;
+}
+
+.ark-think__line::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.62em;
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--a1);
+  transform: rotate(45deg);
+  opacity: 0.65;
+}
+
+/* =========================================================
+   composer
+   ========================================================= */
+.ark-composer-stack {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 2;
+  padding: 12px 40px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--bg-2);
+  box-shadow: 0 -18px 28px -26px rgba(0, 0, 0, 0.55);
+}
+
+.ark-composer {
+  width: 100%;
+  max-width: var(--ark-canvas);
+  margin: 0 auto;
+  padding: 0;
+}
+
+.ark-composer .ark-composer__box {
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background:
+    linear-gradient(color-mix(in srgb, var(--panel) 92%, transparent), color-mix(in srgb, var(--panel) 92%, transparent)) padding-box,
+    linear-gradient(118deg, color-mix(in srgb, var(--a1) 45%, var(--line-2)), var(--line-2) 42%, color-mix(in srgb, var(--a2) 34%, var(--line-2))) border-box;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(22px) saturate(1.15);
+}
+
+.ark-composer .ark-composer__box:focus-within,
+.ark-composer .ark-composer__box.is-dragover {
+  background:
+    linear-gradient(color-mix(in srgb, var(--panel) 94%, transparent), color-mix(in srgb, var(--panel) 94%, transparent)) padding-box,
+    linear-gradient(118deg, var(--a1), var(--a2)) border-box;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--a1) 10%, transparent), var(--shadow), 0 0 34px rgba(var(--a1-rgb), 0.12);
+}
+
+.ark-composer .ark-composer__editor {
+  padding: 0;
+}
+
+.ark-composer .ark-composer__input {
+  min-height: 60px;
+  max-height: 168px;
+  padding: 16px 18px 10px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.ark-composer .ark-composer__actions {
+  padding: 8px 12px 12px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ark-composer .ark-composer__pill,
+.ark-composer .ark-composer__delivery-trigger {
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--chip);
+  color: var(--dim);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.ark-composer .ark-composer__pill:hover:not(:disabled),
+.ark-composer .ark-composer__delivery-trigger:hover {
+  background: var(--hover);
+  color: var(--text);
+  border-color: var(--line-2);
+}
+
+.ark-composer .ark-composer__pill--autonomy {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 28%, transparent);
+  background: color-mix(in srgb, var(--warn) 7%, transparent);
+}
+
+.ark-composer .ark-composer__pill--model {
+  border-color: color-mix(in srgb, var(--a1) 24%, transparent);
+  background: color-mix(in srgb, var(--a1) 6%, transparent);
+  color: var(--a1);
+}
+
+.ark-composer .ark-composer__round {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--chip);
+  color: var(--dim);
+}
+
+.ark-composer .ark-composer__round:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.ark-composer .ark-composer__sendbtn {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--grad);
+  color: var(--on-accent);
+  box-shadow: 0 10px 24px rgba(var(--a1-rgb), 0.28);
+}
+
+.ark-composer .ark-composer__sendbtn:hover:not(:disabled) {
+  transform: translateY(-1px) scale(1.03);
+  filter: brightness(1.05);
+  box-shadow: 0 14px 30px rgba(var(--a1-rgb), 0.4);
+}
+
+.ark-composer__ring {
+  height: 28px;
+  padding: 0 9px;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--chip);
+  color: var(--dim);
+  font-family: var(--ark-mono);
+  font-size: 10px;
+}
+
+.ark-composer__ring svg {
+  width: 15px;
+  height: 15px;
+}
+
+.ark-composer__ring:hover {
+  background: var(--hover);
+  border-color: var(--line-2);
+}
+
+/* =========================================================
+   inspector — five flat tabs
+   ========================================================= */
+.ark-panelslot {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.ark-panelslot .ark-panelslot__head {
+  display: none;
+}
+
+.ark-panelslot__tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ark-panelslot__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ark-panel-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--faint);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ark-panel-tab:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.ark-panel-tab.is-active {
+  background: var(--panel-3);
+  color: var(--text);
+}
+
+.ark-panel-tab.is-active svg {
+  color: var(--a1);
+}
+
+.ark-panel-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: -7px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--grad);
+}
+
+.ark-panel-tab__badge {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--a1) 11%, transparent);
+  color: var(--a1);
+  font-family: var(--ark-mono);
+  font-size: var(--ark-fs-micro);
+  font-weight: 500;
+}
+
+.ark-panelslot__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+}
+
+/* =========================================================
+   chat backdrop — six kinetic textures
+   ========================================================= */
+.ark-backdrop__media {
+  background-image: var(--ark-backdrop-image);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  opacity: var(--ark-backdrop-opacity, 1);
+  filter: blur(var(--ark-backdrop-blur)) saturate(1.05);
+}
+
+.ark-backdrop__fx {
+  position: absolute;
+  inset: 0;
+  opacity: 0.9;
+  transition: opacity 0.3s ease;
+}
+
+.ark-backdrop.has-image .ark-backdrop__fx {
+  opacity: 0.32;
+}
+
+.ark-backdrop__fx::before,
+.ark-backdrop__fx::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.ark-backdrop__scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(900px 420px at 50% -10%, rgba(var(--a1-rgb), 0.08), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--chat-scrim) 58%, transparent), var(--chat-scrim) 62%, color-mix(in srgb, var(--chat-scrim) 82%, transparent));
+  opacity: var(--ark-backdrop-dim, 0.5);
+}
+
+.ark-backdrop::after {
+  display: none;
+}
+
+.ark-backdrop__vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 80% at 50% 45%, transparent 45%, rgba(0, 0, 0, 0.28) 100%);
+  opacity: 0.6;
+}
+
+:root[data-ark-theme='light'] .ark-backdrop__vignette {
+  background: radial-gradient(120% 80% at 50% 45%, transparent 52%, rgba(20, 32, 46, 0.1) 100%);
+}
+
+.ark-backdrop--streak .ark-backdrop__fx::before {
+  background: repeating-linear-gradient(114deg, transparent 0 46px, color-mix(in srgb, var(--a1) 22%, transparent) 46px 48px, transparent 48px 132px, color-mix(in srgb, var(--a2) 14%, transparent) 132px 134px, transparent 134px 240px);
+  opacity: 0.62;
+  animation: ark-drift 26s linear infinite;
+}
+
+.ark-backdrop--streak .ark-backdrop__fx::after {
+  background:
+    radial-gradient(700px 340px at 18% 0%, rgba(var(--a1-rgb), 0.18), transparent 66%),
+    radial-gradient(760px 420px at 88% 100%, rgba(var(--a2-rgb), 0.16), transparent 66%);
+  filter: blur(28px);
+  opacity: 0.7;
+}
+
+.ark-backdrop--pulse .ark-backdrop__fx::before {
+  background: repeating-radial-gradient(circle at 78% 22%, transparent 0 54px, color-mix(in srgb, var(--a1) 15%, transparent) 54px 56px, transparent 56px 112px);
+  opacity: 0.55;
+}
+
+.ark-backdrop--pulse .ark-backdrop__fx::after {
+  background:
+    radial-gradient(380px 380px at 78% 20%, rgba(var(--a1-rgb), 0.2), transparent 68%),
+    radial-gradient(560px 420px at 12% 92%, rgba(var(--a2-rgb), 0.16), transparent 72%);
+  filter: blur(20px);
+}
+
+.ark-backdrop--carbon .ark-backdrop__fx::before {
+  background-image:
+    repeating-linear-gradient(45deg, var(--pattern-ink) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(-45deg, var(--pattern-ink) 0 1px, transparent 1px 7px);
+  background-size: 14px 14px, 14px 14px;
+  opacity: 0.9;
+}
+
+.ark-backdrop--carbon .ark-backdrop__fx::after {
+  background:
+    radial-gradient(640px 320px at 50% -4%, rgba(var(--a1-rgb), 0.16), transparent 70%),
+    radial-gradient(540px 380px at 96% 100%, rgba(var(--a2-rgb), 0.12), transparent 70%);
+  filter: blur(24px);
+}
+
+.ark-backdrop--mesh .ark-backdrop__fx::before {
+  background:
+    radial-gradient(44% 52% at 22% 24%, rgba(var(--a1-rgb), 0.24), transparent 70%),
+    radial-gradient(42% 48% at 72% 18%, rgba(var(--a2-rgb), 0.22), transparent 72%),
+    radial-gradient(50% 50% at 68% 78%, rgba(var(--a1-rgb), 0.13), transparent 70%),
+    radial-gradient(40% 40% at 12% 82%, rgba(var(--a2-rgb), 0.16), transparent 70%);
+  filter: blur(30px);
+  opacity: 0.85;
+}
+
+.ark-backdrop--stars .ark-backdrop__fx::before {
+  background-image:
+    radial-gradient(circle, color-mix(in srgb, var(--text) 55%, transparent) 0.8px, transparent 1.2px),
+    radial-gradient(circle, color-mix(in srgb, var(--a1) 55%, transparent) 0.9px, transparent 1.4px);
+  background-size: 34px 34px, 57px 57px;
+  background-position: 0 0, 17px 23px;
+  opacity: 0.35;
+}
+
+.ark-backdrop--stars .ark-backdrop__fx::after {
+  background:
+    radial-gradient(620px 320px at 70% 12%, rgba(var(--a1-rgb), 0.14), transparent 70%),
+    radial-gradient(680px 420px at 20% 90%, rgba(var(--a2-rgb), 0.12), transparent 72%);
+  filter: blur(26px);
+}
+
+.ark-backdrop--plain .ark-backdrop__fx::before {
+  background: none;
+}
+
+.ark-backdrop--plain .ark-backdrop__fx::after {
+  background: radial-gradient(780px 420px at 50% -12%, rgba(var(--a1-rgb), 0.09), transparent 72%);
+}
+
+/* =========================================================
+   primary action glow + motion
+   ========================================================= */
+.ark-btn--primary {
+  box-shadow: 0 8px 22px rgba(var(--a1-rgb), 0.22);
+}
+
+.ark-btn--primary:hover:not(:disabled) {
+  box-shadow: 0 10px 26px rgba(var(--a1-rgb), 0.32);
+}
+
+@keyframes ark-live-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@keyframes ark-drift {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 240px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ark-backdrop--streak .ark-backdrop__fx::before,
+  .ark-think.is-live .ark-think__dot {
+    animation: none;
+  }
+}
+
+@media (max-width: 1560px) {
+  .ark-stream__scroll {
+    padding-left: 32px;
+    padding-right: 32px;
+  }
+
+  .ark-composer-stack {
+    padding-left: 32px;
+    padding-right: 32px;
+  }
+}
+
+@media (max-width: 1180px) {
+  /* The legacy shell capped (and at 1000px overlaid) the inspector. The
+     VELOCITY workbench keeps it an inline column at every width: the five tabs
+     then stay whole and the conversation narrows instead of being covered. */
+  .console-inspector {
+    max-width: none;
+  }
+}
+
+@media (max-width: 1000px) {
+  .console-inspector {
+    position: static;
+    width: var(--ark-right);
+    max-width: none;
+    z-index: auto;
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .console-search__label,
+  .console-search__keys {
+    display: none;
+  }
+
+  .console-search {
+    max-width: 40px;
+    flex: none;
+    padding: 0 12px;
+  }
+
+  .ark-chatmeta__item:nth-child(3),
+  .ark-chatmeta__item:nth-child(4) {
+    display: none;
+  }
+}

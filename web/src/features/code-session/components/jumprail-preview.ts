@@ -14,7 +14,7 @@
  */
 
 /** Max user-perceived characters of the user input shown in the rail label. */
-export const JUMPRAIL_PREVIEW_LIMIT = 15
+export const JUMPRAIL_PREVIEW_LIMIT = 20
 
 /** Collapse line breaks so multi-line input still yields one readable line. */
 function normalize(text: string): string {

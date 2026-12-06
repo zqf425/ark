@@ -41,40 +41,8 @@
   filter: blur(var(--ark-backdrop-blur));
 }
 
-/* Built-in skins. Every colour is accent-derived, so they follow the theme. */
-.ark-backdrop--grid .ark-backdrop__media {
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--ark-accent) 7%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--ark-accent) 7%, transparent) 1px, transparent 1px),
-    radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--ark-accent) 18%, transparent), transparent 70%);
-  background-size: 48px 48px, 48px 48px, 100% 100%;
-}
-
-.ark-backdrop--speed .ark-backdrop__media {
-  background-image:
-    repeating-linear-gradient(
-      115deg,
-      color-mix(in srgb, var(--ark-accent) 10%, transparent) 0 2px,
-      transparent 2px 28px
-    ),
-    radial-gradient(90% 70% at 100% 0%, color-mix(in srgb, var(--ark-accent-2) 20%, transparent), transparent 65%);
-}
-
-.ark-backdrop--aurora .ark-backdrop__media {
-  background-image:
-    radial-gradient(60% 55% at 12% 8%, color-mix(in srgb, var(--ark-accent) 26%, transparent), transparent 70%),
-    radial-gradient(55% 60% at 92% 20%, color-mix(in srgb, var(--ark-accent-2) 22%, transparent), transparent 70%),
-    radial-gradient(70% 60% at 50% 100%, color-mix(in srgb, var(--ark-accent) 12%, transparent), transparent 75%);
-}
-
-.ark-backdrop--dusk .ark-backdrop__media {
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--ark-accent) 22%, transparent) 0%,
-    color-mix(in srgb, var(--ark-accent-2) 8%, transparent) 38%,
-    transparent 62%
-  );
-}
+/* Built-in textures live in velocity-chat.css; they share this layer stack and
+   take every colour from the active palette. */
 
 .ark-backdrop__scrim {
   position: absolute;

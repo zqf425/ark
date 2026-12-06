@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import type { MessageKey } from '../../../shared/i18n/messages'
 import type {
   ThreadItem,
@@ -273,25 +273,46 @@ export const FinalReplyCard = memo(function FinalReplyCard({
 })
 
 /**
- * Reasoning as a timeline entry: the summary reads "已思考 · <one-line
- * preview>" once settled ("思考中" while streaming), so a folded trace still
- * shows what each thinking stretch was about. The full text stays verbatim in
- * the fold body; the preview collapses whitespace and never rewrites it.
+ * Reasoning as a thinking box, following the design.
+ *
+ * While the item streams only the newest three lines are visible — a long
+ * reasoning stretch scans from its latest step instead of pushing the answer
+ * away. Once it settles the box collapses to a one-line summary (`思考完成 ·
+ * N 步`) and the verbatim text stays one click away.
  */
 export const ReasoningBlock = memo(function ReasoningBlock({ item }: { item: ThreadItem }): JSX.Element {
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   const streaming = item.status === 'streaming' || item.status === 'pending'
   const text = item.text ?? ''
-  const preview = text.trim().replace(/\s+/g, ' ').slice(0, 90)
+  const lines = useMemo(
+    () => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+    [text]
+  )
+  const recent = lines.slice(-3)
+  if (streaming) {
+    return (
+      <div className="ark-think is-live">
+        <div className="ark-think__head">
+          <span className="ark-think__dot" aria-hidden="true" />
+          <span className="ark-think__title">{t('canvas.thinking.running')}</span>
+        </div>
+        <div className="ark-think__body">
+          {recent.map((line, index) => (
+            <div className="ark-think__line" key={`${index}-${line.slice(0, 12)}`}>{line}</div>
+          ))}
+        </div>
+      </div>
+    )
+  }
   return (
-    <details className="ark-reasoning">
-      <summary className="ark-reasoning__summary">
-        <span className="ark-reasoning__status" aria-hidden="true" />
-        <span className="ark-reasoning__label">{streaming ? t('canvas.activity.thinking') : t('canvas.reasoning.done')}</span>
-        {preview ? <span className="ark-reasoning__preview">{preview}</span> : null}
-        <span className="ark-reasoning__meta">{formatClock(item.created_at, locale)}</span>
+    <details className="ark-think">
+      <summary className="ark-think__head">
+        <span className="ark-think__dot" aria-hidden="true" />
+        <span className="ark-think__title">{t('canvas.thinking.done')}</span>
+        <span className="ark-think__count">{t('canvas.thinking.steps', { count: lines.length })}</span>
+        <span className="ark-think__chev" aria-hidden="true">⌄</span>
       </summary>
-      <pre className="ark-reasoning__body">{text}</pre>
+      <pre className="ark-think__body">{text}</pre>
     </details>
   )
 })

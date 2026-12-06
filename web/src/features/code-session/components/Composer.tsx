@@ -875,8 +875,8 @@ export function Composer({
           </div>
           <div className="ark-composer__send">
             <WorkspacePicker threadId={threadId} stagedRuntime={stagedRuntime} onStagedChange={onStagedChange} />
-            <ContextRing threadId={threadId} stagedRuntime={stagedRuntime} />
             <ModelPicker threadId={threadId} stagedRuntime={stagedRuntime} onStagedChange={onStagedChange} />
+            <ContextRing threadId={threadId} stagedRuntime={stagedRuntime} />
             {/* Running state, mirroring the composer design: the rightmost
                 control has one job at a time — interrupt while the draft is
                 empty, submit (with a steer/queue chooser) once the user types. */}

@@ -69,14 +69,13 @@ describe('WorkbenchLayout 布局交互', () => {
     expect(useCodeSessionStore.getState().rightWidth).toBe(408)
   })
 
-  it('左列头部收起按钮把 leftCollapsed 置真，边轨按钮恢复', async () => {
+  it('左列收起后只剩边轨按钮，点击边轨恢复', async () => {
     harness = await mountWithProviders(
       <WorkbenchLayout left={<div />} center={<div />} right={<div />} />
     )
-    const collapse = harness.host.querySelector<HTMLButtonElement>('.console-sidebar-collapse')
-    expect(collapse).not.toBeNull()
+    // 收起入口在会话头部（ThreadStream），这里直接驱动同一布局动作。
     await act(async () => {
-      collapse!.click()
+      useCodeSessionStore.getState().toggleLeft()
     })
     expect(useCodeSessionStore.getState().leftCollapsed).toBe(true)
     // 收起后左列消失，只剩 26px 边轨按钮。

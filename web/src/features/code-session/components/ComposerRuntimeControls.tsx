@@ -556,7 +556,7 @@ export function ContextRing({
             transform={`rotate(-90 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
           />
         </svg>
-        <span className="ark-composer__ring-num">{percent == null ? '·' : percent}</span>
+        <span className="ark-composer__ring-num">{percent == null ? '·' : `${percent}%`}</span>
       </button>
       {open ? (
         <div className="ark-composer__popover ark-context-popover" role="group" aria-label={t('canvas.context.title')}>
