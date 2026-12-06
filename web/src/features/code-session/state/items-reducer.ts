@@ -52,6 +52,8 @@ export function emptyItemsState(): ItemsSnapshot {
     usageRequest: null,
     usageTail: null,
     usageSeedSeq: 0,
+    contextUsage: null,
+    contextUsageSeq: 0,
     roundWindow: null,
     lastCompaction: null,
     rounds: [],
@@ -550,6 +552,11 @@ export function applyEvent(state: ItemsSnapshot, event: RuntimeEvent): ItemsSnap
       resetDeltaWindow(draft)
       return commitDraft(draft)
     }
+
+    case 'context_usage':
+      draft.contextUsage = event.context
+      draft.contextUsageSeq = event.seq
+      return commitDraft(draft)
 
     case 'goal_updated': {
       const plan = draftPlan(draft)

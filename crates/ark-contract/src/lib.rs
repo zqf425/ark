@@ -12,6 +12,7 @@ pub mod attachment;
 pub mod base;
 pub mod capability;
 pub mod config;
+pub mod context;
 pub mod dto;
 pub mod event;
 pub mod im;
@@ -51,6 +52,7 @@ pub use config::{
     SubagentSettings, TuningSettings, UnattendedApproval, SKILLS_EXTRA_DIRS_MAX,
     SKILLS_EXTRA_DIR_MAX_CHARS, SUBAGENT_CONCURRENCY_MAX, SUBAGENT_CONCURRENCY_MIN,
 };
+pub use context::ContextUsage;
 pub use dto::{
     BulkDeleteSkipped, BulkDeleteThreadsResponse, ChildRunActionResult, ChildRunAggregates,
     ChildRunEventsResponse, ChildRunListResponse, ChildRunSummary, CreateThreadRequest,

@@ -5,7 +5,8 @@
 - **当前实现**：`ark-agent` 每个模型轮次都发送完整 history 与完整 tool schema；跨回合重放把工具输出截到
   16 KiB，但当前回合内工具结果直接进入 history，没有统一的二次模型投影。
 - **当前实现**：每个模型轮次前执行确定性 checkpoint；动态 system 上下文受保护，不参与 checkpoint 折叠。
-- **当前实现**：provider 原生 usage 已持久化并可投影到线程用量与 LLM round 诊断，但没有请求构成归因。
+- **当前实现**：provider 原生 usage 已持久化并可投影到线程用量与 LLM round 诊断；另有粗粒度
+  `ContextUsage` 请求构成估算（system/tools/messages/other），但尚无 request id、origin 级归因或失败请求关联。
 - **本方案**：arkd 0.2.0 独立只读检视于 2026-11-29 返回 `VERDICT: PASS`，无未解决 P0/P1 findings；仍需用户检视，方可批准实现。本文不构成实现授权。
 - **待决**：P2 的 schema 渐进披露、读取 memoization、memory 检索、图片策略与模型路由是否立项。
 

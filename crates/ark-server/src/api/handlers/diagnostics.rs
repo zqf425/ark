@@ -11,8 +11,9 @@ use std::collections::HashMap;
 
 use ark_common::{ArkErrorCode, ThreadId, TurnId, Usage};
 use ark_contract::{
-    EventKind, LlmRound, LlmRoundError, LlmRoundsResponse, RuntimeEvent, ThreadUsageResponse,
-    TurnUsage, LLM_ROUNDS_DEFAULT_LIMIT, LLM_ROUNDS_MAX_LIMIT, LLM_ROUNDS_MAX_THREADS,
+    ContextUsage, EventKind, LlmRound, LlmRoundError, LlmRoundsResponse, RuntimeEvent,
+    ThreadUsageResponse, TurnUsage, LLM_ROUNDS_DEFAULT_LIMIT, LLM_ROUNDS_MAX_LIMIT,
+    LLM_ROUNDS_MAX_THREADS,
 };
 use axum::extract::{Path, Query, State};
 use axum::Json;
@@ -37,6 +38,7 @@ const USAGE_EVENT_KINDS: &[EventKind] = &[
     EventKind::UserInputRequested,
     EventKind::UserInputResolved,
     EventKind::Usage,
+    EventKind::ContextUsage,
     EventKind::ToolCallStarted,
     EventKind::ToolCallFinished,
 ];
@@ -172,6 +174,8 @@ fn aggregate_thread_usage(thread: ThreadId, events: &[RuntimeEvent]) -> ThreadUs
     let mut samples = 0u64;
     let mut usage = ark_common::Usage::default();
     let mut last_valid_prompt_tokens = None;
+    let mut last_context_usage: Option<ContextUsage> = None;
+    let mut last_context_usage_seq = None;
     // First-seen order over all turns, including those that failed before their
     // first model round but still have active time for the clock to cover.
     let mut order: Vec<TurnId> = Vec::new();
@@ -185,6 +189,10 @@ fn aggregate_thread_usage(thread: ThreadId, events: &[RuntimeEvent]) -> ThreadUs
             }
         }
         clock.observe(event);
+        if let RuntimeEvent::ContextUsage { seq, context, .. } = event {
+            last_context_usage = Some(*context);
+            last_context_usage_seq = Some(*seq);
+        }
         if let RuntimeEvent::Usage {
             turn_id,
             usage: sample,
@@ -244,6 +252,8 @@ fn aggregate_thread_usage(thread: ThreadId, events: &[RuntimeEvent]) -> ThreadUs
         last_seq: events.last().map(RuntimeEvent::seq),
         usage,
         last_valid_prompt_tokens,
+        last_context_usage,
+        last_context_usage_seq,
         active_ms: Some(span.total_ms),
         gate_suspensions: Some(total_gate_suspensions(&turn_usage)),
         turn_usage,

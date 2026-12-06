@@ -5,6 +5,7 @@
 //! estimate elsewhere would make the compaction decision disagree with the
 //! budget check.
 
+use ark_contract::ContextUsage;
 use ark_ports::{ModelMessage, ModelRequest, ModelRole};
 
 /// Per-message framing overhead charged by the chat formats.
@@ -139,6 +140,44 @@ impl TokenEstimator {
             .map(|cost| self.scale_tokens(*cost))
             .sum();
         messages + tools + REQUEST_OVERHEAD_TOKENS
+    }
+
+    /// Split one request into the mutually exclusive buckets shown by the
+    /// session meter. The sum is exactly the same estimate used by compaction.
+    pub fn estimate_request_breakdown_with_schema_costs(
+        &self,
+        request: &ModelRequest,
+        schema_costs: &[u64],
+    ) -> ContextUsage {
+        let mut usage = ContextUsage::default();
+        for message in &request.messages {
+            let base = self.estimate_text(&message.content) + MESSAGE_OVERHEAD_TOKENS;
+            match message.role {
+                ModelRole::System => usage.system_tokens += base,
+                ModelRole::Tool => usage.tool_tokens += base,
+                ModelRole::User | ModelRole::Assistant => usage.message_tokens += base,
+            }
+            if let Some(call_id) = &message.tool_call_id {
+                usage.tool_tokens += self.estimate_text(call_id);
+            }
+            if let Some(name) = &message.name {
+                usage.tool_tokens += self.estimate_text(name);
+            }
+            for call in &message.tool_calls {
+                usage.tool_tokens += self.estimate_text(&call.call_id);
+                usage.tool_tokens += self.estimate_text(&call.name);
+                usage.tool_tokens += self.estimate_text(&call.arguments.to_string());
+            }
+            usage.other_tokens += IMAGE_PART_TOKENS * message.images.len() as u64;
+        }
+        usage.tool_tokens += schema_costs
+            .iter()
+            .map(|cost| self.scale_tokens(*cost))
+            .sum::<u64>();
+        usage.other_tokens += REQUEST_OVERHEAD_TOKENS;
+        usage.estimated_prompt_tokens =
+            usage.system_tokens + usage.tool_tokens + usage.message_tokens + usage.other_tokens;
+        usage
     }
 
     /// Does the request exceed `limit` tokens?
@@ -305,6 +344,61 @@ mod tests {
             MESSAGE_OVERHEAD_TOKENS + 1 + REQUEST_OVERHEAD_TOKENS
         );
         assert!(estimator.estimate_request(&with_tool) > estimator.estimate_request(&bare));
+    }
+
+    #[test]
+    fn request_breakdown_is_exhaustive_and_matches_the_gate_estimate() {
+        let mut image_user = user("inspect");
+        image_user.images = vec![ark_ports::ModelImage {
+            mime_type: "image/png".to_string(),
+            data: "A".repeat(4_000_000),
+        }];
+        let assistant = ModelMessage::assistant_with_tool_calls(
+            "reading",
+            vec![ToolCallRef {
+                call_id: "call_1".to_string(),
+                name: "read".to_string(),
+                arguments: serde_json::json!({ "path": "a.rs" }),
+            }],
+        );
+        let tool = ModelMessage {
+            role: ModelRole::Tool,
+            content: "contents".to_string(),
+            images: Vec::new(),
+            tool_call_id: Some("call_1".to_string()),
+            name: Some("read".to_string()),
+            tool_calls: Vec::new(),
+        };
+        let request = ModelRequest {
+            messages: vec![ModelMessage::system("rules"), image_user, assistant, tool],
+            tools: vec![serde_json::json!({ "name": "read", "description": "read a file" })],
+            ..Default::default()
+        };
+        let costs: Vec<u64> = request
+            .tools
+            .iter()
+            .map(TokenEstimator::tool_schema_cost)
+            .collect();
+        for scale in [0.25, 1.0, 2.5, 4.0] {
+            let estimator = TokenEstimator::new().with_scale(scale);
+            let breakdown =
+                estimator.estimate_request_breakdown_with_schema_costs(&request, &costs);
+            assert_eq!(
+                breakdown.estimated_prompt_tokens,
+                estimator.estimate_request_with_schema_costs(&request, &costs)
+            );
+            assert_eq!(
+                breakdown.estimated_prompt_tokens,
+                breakdown.system_tokens
+                    + breakdown.tool_tokens
+                    + breakdown.message_tokens
+                    + breakdown.other_tokens
+            );
+            assert!(breakdown.system_tokens > 0);
+            assert!(breakdown.tool_tokens > 0);
+            assert!(breakdown.message_tokens > 0);
+            assert!(breakdown.other_tokens >= IMAGE_PART_TOKENS + REQUEST_OVERHEAD_TOKENS);
+        }
     }
 
     #[test]

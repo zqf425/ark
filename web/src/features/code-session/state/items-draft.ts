@@ -12,7 +12,7 @@
  * hole: a snapshot re-sending an item with identical content keeps the original
  * object, so the row memo still bails out.
  */
-import type { ItemId, ThreadItem, TurnId, TurnState } from '../../../shared/contracts'
+import type { ContextUsage, ItemId, ThreadItem, TurnId, TurnState } from '../../../shared/contracts'
 import type { CompactionNotice, ItemsSnapshot, PendingApproval, PendingUserInput, PlanView, RoundTiming, RoundWindow, UsageAggregate, UsageRequest, UsageTailNode } from './types'
 
 export type ItemsDraft = {
@@ -35,6 +35,8 @@ export type ItemsDraft = {
   usageRequest: UsageRequest | null
   usageTail: UsageTailNode | null
   usageSeedSeq: number
+  contextUsage: ContextUsage | null
+  contextUsageSeq: number
   roundWindow: RoundWindow | null
   lastCompaction: CompactionNotice | null
   rounds: RoundTiming[]
@@ -68,6 +70,8 @@ export function draftOf(base: ItemsSnapshot): ItemsDraft {
     usageRequest: base.usageRequest,
     usageTail: base.usageTail,
     usageSeedSeq: base.usageSeedSeq,
+    contextUsage: base.contextUsage,
+    contextUsageSeq: base.contextUsageSeq,
     roundWindow: base.roundWindow,
     lastCompaction: base.lastCompaction,
     rounds: base.rounds,
@@ -179,6 +183,8 @@ export function commitDraft(draft: ItemsDraft): ItemsSnapshot {
     usageRequest: draft.usageRequest,
     usageTail: draft.usageTail,
     usageSeedSeq: draft.usageSeedSeq,
+    contextUsage: draft.contextUsage,
+    contextUsageSeq: draft.contextUsageSeq,
     // `roundWindow` is a value field, not a copy-on-write channel: null means
     // "window reset", so it must not fall back to the base snapshot here.
     roundWindow: draft.roundWindow,

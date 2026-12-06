@@ -213,7 +213,9 @@
   （不含工具执行），并作为轮次耗时的唯一 wire 载体。线程 usage 聚合直接对这些样本做严格折叠，不为
   旧日志缺失值补时；只有诊断用的 llm-rounds 投影会在单个旧样本缺少耗时时回退到回合边界窗口。
   同一次重放还发布 `last_valid_prompt_tokens`：只接受正 `prompt_tokens`，全零样本照常计数和累计，
-  但不覆盖最近一次有效读数；从未出现有效读数时省略该字段。`ThreadUsageResponse.last_seq` 返回同一份
+  但不覆盖最近一次有效读数；从未出现有效读数时省略该字段。同一窄回放折叠最新的 `ContextUsage` 事件，
+  以 `last_context_usage` / `last_context_usage_seq` 返回请求构成估算及其水位；该事件不进入累计 token，
+  也不写入 `usage.jsonl`。`ThreadUsageResponse.last_seq` 返回同一份
   事件输入的最后一条持久日志序号（空日志为 `None`），让客户端能精确重放响应水位之后的 live usage 帧，
   避免首次加载时把 lifetime 样本数误当成实时覆盖数。两条路由都按各自折叠的事件种类做有界回放
   （usage 侧含 turn/gate 生命周期、`Usage` 与工具调用时间戳；llm-rounds 侧含 turn 生命周期、`Usage`

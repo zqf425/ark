@@ -27,7 +27,7 @@ use crate::{
     AttachmentDiagnostics, AttachmentEntry, AttachmentUploadRequest, AttachmentUploadResponse,
     BulkDeleteSkipped, BulkDeleteThreadsResponse, CapabilitiesResponse, ChildCompletionNotice,
     ChildRunActionResult, ChildRunAggregates, ChildRunEventsResponse, ChildRunListResponse,
-    ChildRunSummary, ConfigPatch, CreateImChannelRequest, CreateMemoryRequest,
+    ChildRunSummary, ConfigPatch, ContextUsage, CreateImChannelRequest, CreateMemoryRequest,
     CreateScheduleRequest, CreateThreadRequest, EventKind, FeishuDomain, FieldPath, FilePreview,
     FolderPickResponse, GoalRequest, HealthResponse, HookAuditView, ImBinding,
     ImBindingListResponse, ImChannel, ImChannelId, ImChannelKind, ImChannelListItem,
@@ -118,6 +118,7 @@ fn export_roots(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     TerminalEntriesResponse::export_all_to(dir)?;
     TerminalEntry::export_all_to(dir)?;
     UsageResponse::export_all_to(dir)?;
+    ContextUsage::export_all_to(dir)?;
     ThreadUsageResponse::export_all_to(dir)?;
     TurnUsage::export_all_to(dir)?;
     LlmRound::export_all_to(dir)?;
@@ -291,6 +292,7 @@ const ROOT_NAMES: &[&str] = &[
     "ChildId",
     "AttachmentId",
     "Usage",
+    "ContextUsage",
     "ArkErrorCode",
     "ArkErrorPayload",
     "ThreadSummary",

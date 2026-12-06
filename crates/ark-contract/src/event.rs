@@ -66,6 +66,7 @@ pub enum EventKind {
     BashSessionUpdated,
     BashSessionCompleted,
     Usage,
+    ContextUsage,
     Error,
     Heartbeat,
     LlmSpanStart,
@@ -145,6 +146,7 @@ impl EventKind {
             EventKind::BashSessionUpdated,
             EventKind::BashSessionCompleted,
             EventKind::Usage,
+            EventKind::ContextUsage,
             EventKind::Error,
             EventKind::Heartbeat,
             EventKind::LlmSpanStart,
@@ -198,6 +200,7 @@ impl EventKind {
             EventKind::BashSessionUpdated => "bash_session_updated",
             EventKind::BashSessionCompleted => "bash_session_completed",
             EventKind::Usage => "usage",
+            EventKind::ContextUsage => "context_usage",
             EventKind::Error => "error",
             EventKind::Heartbeat => "heartbeat",
             EventKind::LlmSpanStart => "llm_span_start",
@@ -556,6 +559,16 @@ pub enum RuntimeEvent {
         turn_id: ark_common::TurnId,
         timestamp: DateTime<Utc>,
         usage: Usage,
+    },
+    /// Estimated composition of the request that produced the preceding usage
+    /// sample. It is diagnostic only and never participates in usage totals.
+    ContextUsage {
+        #[ts(as = "f64")]
+        seq: u64,
+        thread_id: ThreadId,
+        turn_id: ark_common::TurnId,
+        timestamp: DateTime<Utc>,
+        context: crate::ContextUsage,
     },
 
     /// A child run changed state. Published on the **parent** stream so the

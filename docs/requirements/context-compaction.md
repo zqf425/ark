@@ -9,6 +9,9 @@
 - **当前实现**：token 估算按回合内 provider `prompt_tokens` 直接取比值校准（不做平滑）；预算装不下请求的
   尾部时，才在 checkpoint 提取之后对过期成功工具结果做有界微压缩，最近 3 条工具结果与失败结果保持原文；
   `compaction_completed` 记录前后估算、最近实际 prompt token、校准系数和微压缩数量。
+- **当前实现**：每个产生正 prompt token 的成功请求追加 `context_usage`，由同一 `TokenEstimator` 输出
+  system/tools/messages/other 四个互斥估算桶；线程 usage 快照保存最新构成及其 seq，前端分离展示真实
+  token 占用与估算构成，不再用渲染字符数冒充上下文 token。
 - **当前实现**：provider 明确拒绝上下文超限时，每回合最多强制压缩重试一次，并把估算倍率抬到触发阈值；
   provider 保存时拒绝 `max_tokens >= context_window_tokens`，未声明窗口仍使用显式 256K 兜底并在运行时告警。
 - **待决**：跨回合/跨 provider 的校准倍率持久化、手动压缩的完整请求规划、模型生成的语义摘要、
@@ -94,6 +97,8 @@
   配对；尾部装得下时任何工具结果都不被截断，且每次压缩都落持久 checkpoint 边界。
 - provider 实际 prompt token 一次读数即校准后续估算；压缩事件包含前后估算、最近实际读数、校准系数和
   微压缩数量。
+- 成功请求的 `context_usage` 四桶之和等于该次门禁估算，且在正 usage 之后落盘；usage 快照可恢复最新构成，
+  旧响应不能覆盖更新 live 构成；前端不把 reasoning 或渲染字符数计入模型上下文。
 - 上下文超限错误只触发一次强制压缩重试并抬高估算倍率；provider 输出预留不小于已知上下文窗口时保存校验失败。
 - 成功结果内含诊断行时工具证据仍保留；JSON 数组结果保留条数与首元素摘要。
 - 最新结构化事实、失败和工具证据优先于旧证据；失败后同签名成功调用将失败标记为已解决。

@@ -39,6 +39,7 @@ export type {
   ChildRunListResponse,
   ChildRunSummary,
   ConfigPatch,
+  ContextUsage,
   CreateMemoryRequest,
   CreateScheduleRequest,
   CreateThreadRequest,

@@ -72,6 +72,7 @@ impl RuntimeEvent {
             | RuntimeEvent::TodosUpdated { seq, .. }
             | RuntimeEvent::TodosCleared { seq, .. }
             | RuntimeEvent::Usage { seq, .. }
+            | RuntimeEvent::ContextUsage { seq, .. }
             | RuntimeEvent::Error { seq, .. }
             | RuntimeEvent::Heartbeat { seq, .. }
             | RuntimeEvent::SseIdleTimeout { seq, .. }
@@ -112,6 +113,7 @@ impl RuntimeEvent {
             | RuntimeEvent::TodosUpdated { thread_id, .. }
             | RuntimeEvent::TodosCleared { thread_id, .. }
             | RuntimeEvent::Usage { thread_id, .. }
+            | RuntimeEvent::ContextUsage { thread_id, .. }
             | RuntimeEvent::Error { thread_id, .. }
             | RuntimeEvent::Heartbeat { thread_id, .. }
             | RuntimeEvent::SseIdleTimeout { thread_id, .. }
@@ -152,6 +154,7 @@ impl RuntimeEvent {
             RuntimeEvent::TodosUpdated { .. } => EventKind::TodosUpdated,
             RuntimeEvent::TodosCleared { .. } => EventKind::TodosCleared,
             RuntimeEvent::Usage { .. } => EventKind::Usage,
+            RuntimeEvent::ContextUsage { .. } => EventKind::ContextUsage,
             RuntimeEvent::Error { .. } => EventKind::Error,
             RuntimeEvent::Heartbeat { .. } => EventKind::Heartbeat,
             RuntimeEvent::SseIdleTimeout { .. } => EventKind::SseIdleTimeout,
@@ -194,6 +197,7 @@ impl RuntimeEvent {
             | RuntimeEvent::TodosUpdated { timestamp, .. }
             | RuntimeEvent::TodosCleared { timestamp, .. }
             | RuntimeEvent::Usage { timestamp, .. }
+            | RuntimeEvent::ContextUsage { timestamp, .. }
             | RuntimeEvent::Error { timestamp, .. }
             | RuntimeEvent::Heartbeat { timestamp, .. }
             | RuntimeEvent::SseIdleTimeout { timestamp, .. }

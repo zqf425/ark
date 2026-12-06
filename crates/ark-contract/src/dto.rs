@@ -8,7 +8,7 @@ use ark_common::{ThreadId, TurnId, Usage};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::{event::RuntimeEvent, item::ThreadItem, ChildCompletionNotice};
+use crate::{event::RuntimeEvent, item::ThreadItem, ChildCompletionNotice, ContextUsage};
 
 /// Maximum UTF-8 byte length accepted for one turn request.
 pub const MAX_TURN_TEXT_BYTES: usize = 1024 * 1024;
@@ -606,6 +606,15 @@ pub struct ThreadUsageResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(as = "Option<f64>")]
     pub last_valid_prompt_tokens: Option<u64>,
+    /// Newest request-composition estimate paired with a positive prompt-token
+    /// reading. This is diagnostic metadata, not part of [`Self::usage`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_context_usage: Option<ContextUsage>,
+    /// Durable sequence of [`Self::last_context_usage`], so a stale HTTP seed
+    /// cannot overwrite a newer live context event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub last_context_usage_seq: Option<u64>,
     /// See the struct doc: wall-clock turn activity minus user-gate waits,
     /// plus harness recovery/continuation gaps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
