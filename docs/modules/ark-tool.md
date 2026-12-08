@@ -182,12 +182,14 @@
   `to_lowercase`，不受此取舍约束（长 needle 能命中 U+212A），因此"同一个 `k` 能否命中
   Kelvin 符号"取决于 needle 长度是否超过 32 字节——这是有意的边界，不是漂移。
 
-## 待审计划：工具输出重取
+## 工具输出重取
 
-见 [token 消耗优化需求](../requirements/token-optimization.md)。计划新增只读 `read_tool_output`，按唯一
-`ToolCall.item_id` 与 UTF-8 字节范围读取已有持久化 output；schema、参数校验、范围上限与实际
-`next_offset`/`truncated` 渲染由本模块负责，线程归属查询经 `ark-ports::ToolOutputReader` 注入。越界、
-非字符边界、跨线程、非终态与 legacy 歧义显式拒绝。该计划尚未实现。
+见 [token 消耗优化需求](../requirements/token-optimization.md)。`read_tool_output` 按持久化
+`ToolCall.item_id` 与 UTF-8 字节范围读取已有 output：`offset_bytes` 默认 0，`max_bytes` 默认 8,192、
+硬上限 32,768，结束位置回退到字符边界；返回 `next_offset` 与 `truncated` 以支持分页。线程归属来自
+`ToolContext`，不接受模型传入 thread id；跨线程、未知 id、非终态、非字符边界与放不下首个字符的
+`range_too_small` 都显式拒绝。schema 与参数校验在本模块，读取经 `ark-ports::ToolOutputReader` 注入，
+父与子工具集都注册；`ToolMeta` 基线为 `ReadOnly`。
 
 ## 验证
 

@@ -228,9 +228,11 @@ Unicode 字符）与 checkbox 渲染（`[ ]`/`[~]`/`[x]`）以 `ark_server` 根�
 
 回合种子中的 `conversation_history` 委托给 `ark_agent::model_history`，由 agent 模块统一完成 durable
 item 到模型历史的角色保持投影。store 已把 `ToolCallStarted` + `ToolCallFinished` 折叠为内嵌 output 的
-`ToolCall`；投影保留 assistant 的 `tool_calls`，后接与活回合同一份有界投影（`project_tool_output`，
-16 KiB 预算、头尾保留并标注省略字节）的 `ModelRole::Tool` 结果，并按 `ToolPayload.round` 把同一模型
-轮次的调用重建为一条 assistant 行，使下一回合的请求字节与上一回合最后一次请求一致。
+`ToolCall`；投影保留 assistant 的 `tool_calls`，后接与活回合同一份有界投影（`project_tool_output_with_ref`，
+16 KiB 预算、头尾保留并标注省略字节与 `read_tool_output` receipt）的 `ModelRole::Tool` 结果，并按
+`(ToolPayload.turn_id, round)` 分组、`ToolPayload.round_index` 排序把同一模型轮次的调用重建为一条
+assistant 行，使下一回合的请求字节与上一回合最后一次请求一致。被拦截的 `request_user_input` 在
+`UserInput` item 上携带 call 身份，因此既保持单张卡片又能参与同一 assistant 行重建。
 只有带 `ItemMarker::ContextCheckpoint` 的 `Notice` 才回放为 system checkpoint，普通 Notice 和用户/工具
 文本中的同前缀内容不参与识别。非终态 `ToolCall` 不回放，时间顺序不变。
 

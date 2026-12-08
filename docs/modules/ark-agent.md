@@ -73,16 +73,19 @@ HTTP 侧批准一条策略表明确拒绝的调用。
   `dynamic_tail` 不参与折叠，但计入压缩的固定预算（`fixed_request`）。
 - **工具结果只有一个模型可见投影**：`context::project_tool_output` 是纯函数，当前回合
   （`append_tool_history`）与跨回合重放（`context::replay::model_history`）都调用它，二者读同一份
-  已持久化输出，因此字节一致。预算 16 KiB（与重放原有预算相同），超限时按 UTF-8 边界保留头部 75%、
-  尾部 25% 并标注省略字节数——尾部通常是退出码、stderr 汇总与 JSON 收尾，比只留头部更有诊断价值。
-  投影只删字节，从不添加内容；完整 output 仍由 store 原样持久化。
+  已持久化输出，因此字节一致。预算 16 KiB，超限时按 UTF-8 边界保留头部 75%、尾部 25%，并写入
+  `tool_output item_id=<id> bytes=<full> omitted=<n>` receipt 与 `read_tool_output` 重取提示
+  （`project_tool_output_with_ref`）；尾部通常是退出码、stderr 汇总与 JSON 收尾，比只留头部更有
+  诊断价值。完整 output 仍由 store 原样持久化，模型按 receipt 的 item id 分页取回省略区间。
 - **重放必须重建活回合发出的 assistant 行**：同一模型轮次发出的多个工具调用在活回合是一条 assistant
-  行加多条结果，`ToolPayload.round` 记录该轮次，重放按轮次分组重建同一条 assistant 行；旧日志没有
-  该字段时保持历史的一调用一行形态。缺少这一步时，下一回合的请求会在第一条并行调用处与上一回合
-  分叉，缓存前缀同样被截断。
+  行加多条结果，`ToolPayload.round` 记录该轮次，`ToolPayload.round_index` 记录模型响应数组中的原始
+  位置，重放按 `(turn_id, round)` 分组并按 `round_index` 排序重建同一条 assistant 行；旧日志没有
+  这些字段时保持历史的一调用一行形态。`request_user_input` 被拦截后把调用身份写在自己的 user-input
+  item 上（同一条卡片），重放同样从该 item 取回调用，因此一个 live round 不会重放成两条 assistant 行。
+  缺少这一步时，下一回合的请求会在并行调用或派发重排处与上一回合分叉，缓存前缀同样被截断。
 - 压缩先分离动态保护 system 消息、可折叠对话和最近尾部：最新 generated checkpoint 之前的全部
-  非 generated system 行、其后的全部普通 system 行均保持原样，旧 checkpoint 与计划 seed 进入摘要来源，
-  旧计划 restate 不重复保留。项目指令、skill、memory、委派策略、完成收件箱和计划 seed 因而不会被折叠，
+  非 generated system 行、其后的全部普通 system 行均保持原样，旧 checkpoint 进入摘要来源，
+  旧计划 restate 不重复保留。项目指令、skill、memory、委派策略和完成收件箱因而不会被折叠，
   也不进入 prompt-cache 静态前缀。最新 checkpoint 是重摘要边界，链式吸收只处理其后新增的原始消息，
   同一失败证据不会因连续压缩重复计数。
 - checkpoint 由用户请求、结构化事实、失败证据、typed 工具证据和标识符组成。工具证据保留工具名、
@@ -117,12 +120,13 @@ HTTP 侧批准一条策略表明确拒绝的调用。
   预算不足时 checkpoint 明示已裁剪，且只在 UTF-8 字符边界裁剪；`compaction_completed` 复用
   `removed_items` 报告折叠消息数，并报告 checkpoint 字符数、压缩前后估算、最近实际 prompt token、
   token 校准系数和微压缩工具结果数量。
-- 回合种子的持久计划行（`[thread plan - current objective and progress]` 的 `Goal:` 与
-  `- [ ]`/`- [~]`/`- [x]` checkbox 行）同时作为保护上下文与 checkpoint 来源：seed 原样保留，checkpoint
-  也提取它，折叠区含计划行时 `compact_history` 还会把 `checkpoint.plan_restate()` 作为尾部 system 消息。
+- 计划行不再进入被折叠的历史：`apps/arkd` 的 `plan_seed_message` 把它放进 `ModelSeed.dynamic_tail`，
+  每回合从事件流重建并追加在请求末尾，因此当前实现不会把计划行当作 checkpoint 来源；旧回合日志里
+  残留的 `[thread plan - current objective and progress]` 行仍按下述规则参与提取。折叠区若含旧计划行，
+  `compact_history` 会把 `checkpoint.plan_restate()` 作为尾部 system 消息。
   计划重述从**整个** entries 过滤后按 `MAX_PLAN_LINES` 截独立配额，最新目标行最先输出，状态变体与前后
   目标按标题**后出现者胜**，标题剥离使用精确 marker 前缀；先剔除 `PLAN_RESTATE_PREFIX` 标记的旧
-  restate，该标记不匹配 seed 标题。这是纯内存行为，不落 journal，下一回合由 `plan_seed_message` 重建。
+  restate，该标记不匹配 seed 标题。这是纯内存行为，不落 journal。
   “尾部近因”是适配器相对的：OpenAI chat/responses 族保留为最后一条消息，Anthropic 族会把 system
   行提升进顶层 `system` 字段。已知限制：来自项目指令或工具输出的任意 markdown checkbox 行也会被识别
   为计划行；按来源过滤需行级来源标记，留待独立需求评估。
@@ -204,9 +208,10 @@ HTTP 侧批准一条策略表明确拒绝的调用。
 见 [token 消耗优化需求](../requirements/token-optimization.md)。计划把 `ModelSeed` 改为带 origin 的
 typed sections，由 agent 在逻辑模型调用前持久化 request id、实际 round、分段估算与调用时 provider/model；
 retry、`Usage`、模型失败/取消按 request id 关联，失败请求不补零用量。当前回合与跨回合重放共用工具输出
-投影已经实现（见上文两条实现约束），但每次调用的唯一 `ItemId`、完整 output 经端口按范围重取
-（`read_tool_output`）尚未实现。动态 system 选择与现有确定性压缩共用一份预算账本，强制超限走
-`ContextExhausted`；不引入总结模型，也不删除权威历史。上述其余能力尚未实现。
+投影、按 item id 的范围重取（`read_tool_output`）以及轮内调用身份（`round` / `round_index`）已经实现；
+每次调用的唯一 `ItemId`、完整 output 的 2,000 token 工具感知投影与预算账本尚未实现。动态 system 选择与
+现有确定性压缩共用一份预算账本，强制超限走 `ContextExhausted`；不引入总结模型，也不删除权威历史。
+上述其余能力尚未实现。
 
 ## 验证
 

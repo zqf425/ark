@@ -245,9 +245,12 @@ usage 始终由事件投影路径维护，避免并发 append/rewind 后被旧�
 
 ## 待审计划：工具输出范围读取
 
-见 [token 消耗优化需求](../requirements/token-optimization.md)。计划基于现有 `ToolCall` item projection
-实现 `ToolOutputReader`，按线程与唯一 item id 返回完整 output 的有界 UTF-8 字节范围，不新建 artifact
-真源；rewind/delete 后旧引用自然失效。旧 call-id fallback 出现歧义时拒绝读取。该计划尚未实现。
+见 [token 消耗优化需求](../requirements/token-optimization.md)。`service/tool_output.rs` 的
+`SessionStoreToolOutputReader` 基于现有 `ToolCall` item projection 实现 `ToolOutputReader`，按线程与
+item id 返回完整 output 的有界 UTF-8 字节范围（默认上限 32 KiB/次），不新建 artifact 真源；
+rewind/delete 后旧引用自然失效。item id 不存在、非 `ToolCall`、非终态、跨线程与非法字符边界都返回
+validation/not-found 错误。旧 call-id fallback 出现歧义时拒绝读取仍属待实现：当前 fallback 是
+`tool_call:<call_id>` 的单值派生，无法区分同 call id 的多个 item。
 
 ## 迁移与删除
 

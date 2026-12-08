@@ -123,6 +123,7 @@ fn prepare_compacted_writer_checkpoint(
             tool: "read".into(),
             arguments: serde_json::json!({"path": "prefix.txt"}),
             round: Some(1),
+            round_index: Some(0),
         })
         .unwrap();
     writer

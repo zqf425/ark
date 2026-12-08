@@ -3,7 +3,7 @@
 //! Sandboxing is decided *once* before dispatch and handed to the tool, instead
 //! of every tool re-deriving its own policy.
 
-use ark_common::Result;
+use ark_common::{ItemId, Result, ThreadId};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -56,6 +56,29 @@ impl ToolOutput {
             detail: None,
         }
     }
+}
+
+/// One bounded byte range from a durable tool result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolOutputRange {
+    pub item_id: ItemId,
+    pub full_bytes: u64,
+    pub offset_bytes: u64,
+    pub next_offset: u64,
+    pub truncated: bool,
+    pub content: String,
+}
+
+/// Thread-scoped read access to full tool output retained by the store.
+#[async_trait]
+pub trait ToolOutputReader: Send + Sync {
+    async fn read_tool_output(
+        &self,
+        thread_id: ThreadId,
+        item_id: ItemId,
+        offset_bytes: u64,
+        max_bytes: u64,
+    ) -> Result<ToolOutputRange>;
 }
 
 /// How a tool may share a round with other calls.

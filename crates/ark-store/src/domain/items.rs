@@ -28,6 +28,7 @@ struct ToolStarted<'a> {
     tool: &'a str,
     arguments: &'a serde_json::Value,
     round: Option<u32>,
+    round_index: Option<u32>,
 }
 
 /// The `ToolCallFinished` fields the projection reads, grouped as one value.
@@ -259,6 +260,7 @@ impl ItemProjector {
                 tool,
                 arguments,
                 round,
+                round_index,
                 timestamp,
                 ..
             } => {
@@ -272,6 +274,7 @@ impl ItemProjector {
                         tool,
                         arguments,
                         round: *round,
+                        round_index: *round_index,
                     },
                     *timestamp,
                 )
@@ -473,8 +476,9 @@ impl ItemProjector {
         payload.tool = started.tool.to_string();
         payload.arguments = (!started.arguments.is_null()).then(|| started.arguments.clone());
         // Carried through so the next turn can rebuild the assistant row the
-        // live turn sent; `apply_tool_finished` must not clear it.
+        // live turn sent; `apply_tool_finished` must not clear either field.
         payload.round = started.round;
+        payload.round_index = started.round_index;
         item.status = ItemStatus::Streaming;
         id
     }
@@ -649,6 +653,7 @@ fn tool_payload<'a>(item: &'a mut ThreadItem, call_id: &str, tool: &str) -> &'a 
         ok: None,
         duration_ms: None,
         round: None,
+        round_index: None,
     })
 }
 
@@ -745,6 +750,7 @@ mod tests {
                 tool: "read".into(),
                 arguments: serde_json::json!({ "path": "src/main.rs" }),
                 round: Some(1),
+                round_index: Some(0),
             },
             RuntimeEvent::ToolCallFinished {
                 seq: 2,
@@ -808,6 +814,70 @@ mod tests {
     }
 
     #[test]
+    fn an_answered_user_input_keeps_one_row_with_its_call_identity() {
+        let turn = turn();
+        let thread = ark_common::ThreadId::new();
+        let now = Utc::now();
+        let item_id = ark_common::keyed_item_id("user_input:ui_1");
+        let events = vec![
+            RuntimeEvent::UserInputRequested {
+                seq: 1,
+                thread_id: thread,
+                turn_id: turn,
+                item_id: Some(item_id),
+                timestamp: now,
+                request_id: "ui_1".into(),
+                prompt: "which file?".into(),
+            },
+            RuntimeEvent::UserInputResolved {
+                seq: 2,
+                thread_id: thread,
+                turn_id: turn,
+                item_id: Some(item_id),
+                timestamp: now,
+                request_id: "ui_1".into(),
+                answer: "b.rs".into(),
+            },
+            RuntimeEvent::ToolCallStarted {
+                seq: 3,
+                thread_id: thread,
+                turn_id: turn,
+                item_id: Some(item_id),
+                timestamp: now,
+                call_id: "call_ask".into(),
+                tool: "request_user_input".into(),
+                arguments: serde_json::json!({ "prompt": "which file?" }),
+                round: Some(2),
+                round_index: Some(0),
+            },
+            RuntimeEvent::ToolCallFinished {
+                seq: 4,
+                thread_id: thread,
+                turn_id: turn,
+                item_id: Some(item_id),
+                timestamp: now,
+                call_id: "call_ask".into(),
+                tool: "request_user_input".into(),
+                ok: true,
+                duration_ms: 0,
+                output: "b.rs".into(),
+                detail: None,
+            },
+        ];
+
+        let items = project_items(&events);
+        assert_eq!(items.len(), 1, "one gate must stay one transcript card");
+        assert_eq!(items[0].kind, ItemKind::UserInput);
+        assert_eq!(items[0].text.as_deref(), Some("b.rs"));
+        assert_eq!(items[0].status, ItemStatus::Completed);
+        let tool = items[0].tool.as_ref().expect("call payload");
+        assert_eq!(tool.call_id, "call_ask");
+        assert_eq!(tool.tool, "request_user_input");
+        assert_eq!(tool.round, Some(2));
+        assert_eq!(tool.round_index, Some(0));
+    }
+
+    #[test]
     fn projected_events_use_the_supplied_item_id() {
         let turn = turn();
         let thread = ark_common::ThreadId::new();
@@ -824,6 +894,7 @@ mod tests {
                 tool: "read".into(),
                 arguments: serde_json::json!({ "path": "src/main.rs" }),
                 round: None,
+                round_index: None,
             },
             RuntimeEvent::UserInputRequested {
                 seq: 2,

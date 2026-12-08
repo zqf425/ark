@@ -23,6 +23,59 @@ impl Reactor {
             .collect()
     }
 
+    /// Persist the intercepted user-input call with its round identity, then
+    /// pair it with the answer. The call is written onto the user-input card so
+    /// the transcript keeps one row while replay still rebuilds the call.
+    /// Cancellation before the answer is handled by
+    /// `converge_pending_calls_on_cancel`, so this runs only after resolution.
+    async fn record_user_input_result(
+        &mut self,
+        request_id: &str,
+        call: &ToolCallRequest,
+        answer: &str,
+    ) -> Result<()> {
+        let round = self.machine.progress().rounds;
+        let item_id = TurnEvents::user_input_item_id(request_id);
+        let started = crate::exec::events::on_existing_item(
+            self.events.tool_call_started(
+                &call.call_id,
+                &call.tool,
+                call.arguments.clone(),
+                round,
+                call.round_index,
+            ),
+            item_id,
+        );
+        self.writer.append(started).await?;
+        let finished = self.writer.append(crate::exec::events::on_existing_item(
+            self.events.tool_call_finished(
+                &call.call_id,
+                &call.tool,
+                true,
+                0,
+                answer.to_string(),
+                None,
+            ),
+            item_id,
+        ));
+        if let Err(error) = finished.await {
+            let fallback = crate::exec::events::on_existing_item(
+                self.events.tool_call_finished(
+                    &call.call_id,
+                    &call.tool,
+                    false,
+                    0,
+                    String::new(),
+                    Some("tool event persistence failed before completion".to_string()),
+                ),
+                item_id,
+            );
+            let _ = self.writer.append(fallback).await;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Resolve one approval gate and return the next input.
     pub(super) async fn ask_approval(
         &mut self,
@@ -158,6 +211,8 @@ impl Reactor {
         self.writer
             .append(self.events.user_input_resolved(&request_id, &answer))
             .await?;
+        self.record_user_input_result(&request_id, &call, &answer)
+            .await?;
         let execution = ToolExecution::ok(&call, answer.clone(), 0);
         self.append_tool_history(&call, &execution);
         self.machine.note_tool_calls(1);
@@ -165,16 +220,6 @@ impl Reactor {
         // Same reason as `dispatch`: the answer is in the history now, and the
         // step checks the compaction threshold on the input returned below.
         self.refresh_prompt_estimate();
-        self.writer
-            .append(self.events.tool_call_finished(
-                &call.call_id,
-                &call.tool,
-                true,
-                0,
-                answer.clone(),
-                None,
-            ))
-            .await?;
         // Chain bookkeeping for the sibling gates of the same round: every ask
         // is answered in its own round, approvals follow once the asks are
         // done, and only then may anything dispatch (A2).

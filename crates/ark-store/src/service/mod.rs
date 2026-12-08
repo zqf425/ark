@@ -22,6 +22,7 @@ pub mod reconcile;
 pub mod schedule;
 pub mod store;
 pub mod thread_ops;
+pub mod tool_output;
 pub mod writer_registry;
 
 pub use attachments::{AttachmentStore, DEFAULT_MAX_ATTACHMENT_BYTES};
@@ -31,4 +32,5 @@ pub use im::ImFileStore;
 pub use reconcile::{reconcile_index, ReconcileReport};
 pub use schedule::ScheduleFileStore;
 pub use store::FileSessionStore;
+pub use tool_output::SessionStoreToolOutputReader;
 pub use writer_registry::WriterRegistry;

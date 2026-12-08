@@ -15,7 +15,10 @@ pub(super) fn build_tools(
     http: Arc<dyn ark_ports::HttpCapability>,
     store: Arc<dyn SessionStore>,
 ) -> Result<ToolRegistry> {
-    let registry = build_child_tools(skills, http)?;
+    let reader = Arc::new(ark_store::SessionStoreToolOutputReader::new(Arc::clone(
+        &store,
+    )));
+    let registry = build_child_tools(skills, http, reader)?;
     registry.register_all(ark_tool::delegation_tools(runner, Some(policy)))?;
     // The durable plan tool is parent-only: a child writes into its own child
     // thread's event log, which the parent plan projection never reads, so a
@@ -34,6 +37,7 @@ pub(super) fn build_tools(
 pub(super) fn build_child_tools(
     skills: Arc<ark_skills::SkillRuntime>,
     http: Arc<dyn ark_ports::HttpCapability>,
+    tool_output_reader: Arc<dyn ark_ports::ToolOutputReader>,
 ) -> Result<ToolRegistry> {
     let registry = ToolRegistry::new();
     // The persistent shell session tools ride both sets (requirements/
@@ -41,6 +45,9 @@ pub(super) fn build_child_tools(
     // them too. Each registry gets its own manager instance, so parent and
     // child tasks never share state.
     registry.register_all(ark_tool::builtins_with_shell_session())?;
+    registry.register(Arc::new(ark_tool::ReadToolOutputTool::new(
+        tool_output_reader,
+    )))?;
     registry.register_all(ark_tool::web_tools(http))?;
     registry.register(Arc::new(LoadSkillTool::new(skills)))?;
     Ok(registry)

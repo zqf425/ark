@@ -10,7 +10,8 @@ pub mod paths;
 pub mod schema;
 
 pub use args::{
-    parse, BashArgs, EditArgs, FindArgs, GrepArgs, LsArgs, ReadArgs, ShellTaskId, WriteArgs,
+    parse, BashArgs, EditArgs, FindArgs, GrepArgs, LsArgs, ReadArgs, ReadToolOutputArgs,
+    ShellTaskId, WriteArgs,
 };
 pub use meta::{meta_of, names, ToolMeta, TOOL_METAS};
 pub use paths::{require_simple_segment, resolve};

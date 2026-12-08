@@ -329,6 +329,7 @@ fn tool_item(
         ok: Some(status == ark_contract::item::ItemStatus::Completed),
         duration_ms: None,
         round: None,
+        round_index: None,
     });
     item
 }
@@ -399,18 +400,23 @@ fn failed_tool_results_are_replayed_with_empty_output_fallback() {
 #[test]
 fn oversized_tool_output_replays_the_bounded_projection() {
     let big = "x".repeat(20 * 1024);
-    let items = vec![tool_item(
+    let item = tool_item(
         "c1",
         "read",
         Some(&big),
         ark_contract::item::ItemStatus::Completed,
-    )];
-    let history = conversation_history(&items);
+    );
+    let item_id = item.item_id;
+    let history = conversation_history(&[item]);
     // Same projection the live turn appended, so the next turn's prefix keeps
     // matching the previous request.
-    assert_eq!(history[1].content, ark_agent::project_tool_output(&big));
+    assert_eq!(
+        history[1].content,
+        ark_agent::project_tool_output_with_ref(&big, Some(item_id))
+    );
     assert!(history[1].content.len() <= ark_agent::TOOL_OUTPUT_BUDGET_BYTES);
     assert!(history[1].content.contains("tool output truncated"));
+    assert!(history[1].content.contains("read_tool_output"));
 }
 
 #[test]

@@ -125,7 +125,8 @@ impl RuntimeEvent {
                 call_id,
                 tool,
                 arguments,
-                round
+                round,
+                round_index,
             },
             ToolCallFinished {
                 thread_id,

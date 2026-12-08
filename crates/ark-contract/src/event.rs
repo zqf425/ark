@@ -449,6 +449,11 @@ pub enum RuntimeEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(as = "Option<f64>")]
         round: Option<u32>,
+        /// Zero-based position in the model response's tool-call array. Dispatch
+        /// may reorder calls, so replay uses this to restore the assistant row.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(as = "Option<f64>")]
+        round_index: Option<u32>,
     },
     ToolCallFinished {
         #[ts(as = "f64")]

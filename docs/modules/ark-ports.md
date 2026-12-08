@@ -88,10 +88,11 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
 
 ## 待审计划：缓存与工具输出边界
 
-见 [token 消耗优化需求](../requirements/token-optimization.md)。计划在模型请求中增加语义化 cache hint，
-在 tool-role message 上携带不进入 provider wire 的 output item reference，并定义线程作用域的
-`ToolOutputReader`。reader 只接受唯一 item id 与 UTF-8 字节范围，返回实际 `next_offset`/`truncated`，
-不暴露文件路径。具体 provider 映射在 `ark-llm`，持久化读取在 `ark-store`。该计划尚未实现。
+见 [token 消耗优化需求](../requirements/token-optimization.md)。语义化 cache hint 与 tool-role message
+上的 output item reference 尚未实现。线程作用域的 `ToolOutputReader` 已实现（`tool.rs`）：
+`read_tool_output(thread_id, item_id, offset_bytes, max_bytes)` 返回 `ToolOutputRange`（item id、完整
+字节数、实际范围、`next_offset`、`truncated`），只接受 UTF-8 字节范围，不暴露文件路径；线程归属由
+`ToolContext` 提供。具体 provider 映射在 `ark-llm`，持久化读取在 `ark-store`，组合根只注入 reader。
 
 ## 变更规则
 

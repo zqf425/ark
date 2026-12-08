@@ -11,4 +11,9 @@ export type ToolPayload = { call_id: string, tool: string, arguments?: JsonValue
  * by it so the next turn re-sends the bytes the live turn sent. `None`
  * means the row predates the field and each call keeps its own row.
  */
-round?: number, };
+round?: number, 
+/**
+ * Zero-based position in the model response's tool-call array. Replay uses
+ * it to restore model order after gate/storm dispatch reordering.
+ */
+round_index?: number, };

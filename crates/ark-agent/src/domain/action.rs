@@ -77,6 +77,9 @@ pub struct SyntheticResult {
     /// how many times the signature was seen. `None` for gate denials.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storm_count: Option<u32>,
+    /// Original position in the model response, preserved for replay ordering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round_index: Option<u32>,
 }
 
 impl SyntheticResult {
@@ -88,6 +91,7 @@ impl SyntheticResult {
             ok,
             content: content.into(),
             storm_count: None,
+            round_index: call.round_index,
         }
     }
 

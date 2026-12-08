@@ -67,7 +67,12 @@ arguments: JsonValue,
  * rebuild them into a single assistant row to keep the wire bytes the
  * live turn sent. `None` on rows written before the field existed.
  */
-round?: number, } | { "kind": "tool_call_finished", seq: number, thread_id: ThreadId, turn_id: TurnId, item_id?: ItemId, timestamp: string, call_id: string, tool: string, ok: boolean, duration_ms: number, 
+round?: number, 
+/**
+ * Zero-based position in the model response's tool-call array. Dispatch
+ * may reorder calls, so replay uses this to restore the assistant row.
+ */
+round_index?: number, } | { "kind": "tool_call_finished", seq: number, thread_id: ThreadId, turn_id: TurnId, item_id?: ItemId, timestamp: string, call_id: string, tool: string, ok: boolean, duration_ms: number, 
 /**
  * Capped tool output. It is already part of the model's durable turn
  * history, so retaining it here avoids a second file/terminal parser.

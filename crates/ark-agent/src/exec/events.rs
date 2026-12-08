@@ -42,6 +42,21 @@ pub struct TurnEvents {
     attachment_outcomes: Vec<TurnAttachmentOutcome>,
 }
 
+/// Point a tool-call event at an existing transcript row.
+///
+/// The user-input gate records its intercepted call on the same card that
+/// shows the question and answer, so the transcript keeps one row instead of a
+/// tool card plus a question card. Replay still gets the call identity from
+/// the row.
+pub(crate) fn on_existing_item(mut event: RuntimeEvent, item_id: ItemId) -> RuntimeEvent {
+    if let RuntimeEvent::ToolCallStarted { item_id: slot, .. }
+    | RuntimeEvent::ToolCallFinished { item_id: slot, .. } = &mut event
+    {
+        *slot = Some(item_id);
+    }
+    event
+}
+
 impl TurnEvents {
     pub fn new(thread_id: ThreadId, turn_id: TurnId) -> Self {
         Self {
@@ -228,6 +243,7 @@ impl TurnEvents {
         tool: &str,
         arguments: serde_json::Value,
         round: u32,
+        round_index: Option<u32>,
     ) -> RuntimeEvent {
         RuntimeEvent::ToolCallStarted {
             seq: Self::UNASSIGNED,
@@ -239,6 +255,7 @@ impl TurnEvents {
             tool: tool.to_string(),
             arguments,
             round: Some(round),
+            round_index,
         }
     }
 
@@ -306,14 +323,18 @@ impl TurnEvents {
         }
     }
 
+    /// Durable row id for one user-input gate. The intercepted tool call is
+    /// recorded on this row too, so one gate stays one transcript card.
+    pub fn user_input_item_id(request_id: &str) -> ark_common::ItemId {
+        ark_common::keyed_item_id(&format!("user_input:{request_id}"))
+    }
+
     pub fn user_input_requested(&self, request_id: &str, prompt: &str) -> RuntimeEvent {
         RuntimeEvent::UserInputRequested {
             seq: Self::UNASSIGNED,
             thread_id: self.thread_id,
             turn_id: self.turn_id,
-            item_id: Some(ark_common::keyed_item_id(&format!(
-                "user_input:{request_id}"
-            ))),
+            item_id: Some(Self::user_input_item_id(request_id)),
             timestamp: Utc::now(),
             request_id: request_id.to_string(),
             prompt: prompt.to_string(),
@@ -325,9 +346,7 @@ impl TurnEvents {
             seq: Self::UNASSIGNED,
             thread_id: self.thread_id,
             turn_id: self.turn_id,
-            item_id: Some(ark_common::keyed_item_id(&format!(
-                "user_input:{request_id}"
-            ))),
+            item_id: Some(Self::user_input_item_id(request_id)),
             timestamp: Utc::now(),
             request_id: request_id.to_string(),
             answer: answer.to_string(),
@@ -413,7 +432,13 @@ mod tests {
             events.turn_aborted("y"),
             events.text_delta(ItemId::new(), "d"),
             events.reasoning_delta(ItemId::new(), "r"),
-            events.tool_call_started("c", "read", serde_json::json!({ "path": "a.rs" }), 1),
+            events.tool_call_started(
+                "c",
+                "read",
+                serde_json::json!({ "path": "a.rs" }),
+                1,
+                Some(0),
+            ),
             events.tool_call_finished("c", "read", true, 5, "contents".to_string(), None),
             events.usage(Usage::new(1, 1)),
         ];

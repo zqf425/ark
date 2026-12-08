@@ -39,9 +39,10 @@ pub mod service;
 pub use ark_ports::{CancelToken, SteerQueue};
 pub use context::{
     auto_delivery_attempts, consecutive_auto_model_request_failures,
-    consecutive_model_request_failures, model_history, project_tool_output, CompletionInbox,
-    ContextCheckpoint, HistoryHygiene, HygieneReport, TokenEstimator, MAX_AUTO_DELIVERY_ATTEMPTS,
-    RECOVERY_MODEL_FAILURE_STREAK_LIMIT, TOOL_OUTPUT_BUDGET_BYTES,
+    consecutive_model_request_failures, model_history, project_tool_output,
+    project_tool_output_with_ref, CompletionInbox, ContextCheckpoint, HistoryHygiene,
+    HygieneReport, TokenEstimator, MAX_AUTO_DELIVERY_ATTEMPTS, RECOVERY_MODEL_FAILURE_STREAK_LIMIT,
+    TOOL_OUTPUT_BUDGET_BYTES,
 };
 pub use domain::{
     Action, ApprovalAsk, DispatchPlan, InputKind, Progress, StormNote, SyntheticResult,

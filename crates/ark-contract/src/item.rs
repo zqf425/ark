@@ -73,6 +73,11 @@ pub struct ToolPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(as = "Option<f64>")]
     pub round: Option<u32>,
+    /// Zero-based position in the model response's tool-call array. Replay uses
+    /// it to restore model order after gate/storm dispatch reordering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<f64>")]
+    pub round_index: Option<u32>,
 }
 
 /// One render-ready row of the conversation.

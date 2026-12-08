@@ -3,8 +3,9 @@
 ## 状态
 
 - **当前实现**：`ark-agent` 每个模型轮次都发送完整 history 与完整 tool schema；当前回合与跨回合重放
-  共用同一个有界工具输出投影（`context::project_tool_output`，16 KiB 预算、头尾保留并标注省略字节），
-  重放按 `ToolPayload.round` 重建活回合发出的 assistant 行。
+  共用同一个有界工具输出投影（`context::project_tool_output_with_ref`，16 KiB 预算、头尾保留，并带
+  `tool_output item_id=<id> bytes=<full> omitted=<n>` receipt），超限区间可用 `read_tool_output` 按 item id
+  分页重取；重放按 `(turn_id, round)` 分组、`round_index` 排序重建活回合发出的 assistant 行。
 - **当前实现**：父回合 seed 分成稳定段（静态前缀 → 项目指令 → 重放历史）与 `ModelSeed.dynamic_tail`
   （skills、委派策略、memory、completion inbox、线程计划），后者由 reactor 追加在每个请求的最后，
   使上一回合的请求整体成为新请求的前缀。
@@ -284,13 +285,17 @@ tool-role `ModelMessage` 增加仅限内部使用的 `tool_output` reference（`
 从 execution 填充。旧日志继续使用现有 call-id fallback；若 fallback id 对应多个 item，则拒绝重取并返回
 `ambiguous_legacy_item`，不猜测读取哪一个。
 
+**已实现部分**：每次工具调用仍以 `tool_call:<call_id>` 派生 item id（`ToolCallStarted/Finished` 与
+`ToolPayload` 使用同一派生值），活回合投影与重放因此得到相同引用；`ToolCallRequest` 尚未携带
+独立 `ItemId`，唯一 id 与 `ambiguous_legacy_item` 检测仍属待实现。
+
 #### 5.1.2 统一模型可见投影
 
 **已实现部分**：`ark-agent::context::project_tool_output` 是唯一投影宿主，当前回合
 （`append_tool_history`）与跨回合重放（`model_history`）都调用它，预算为 16 KiB 字节（与重放原有
-预算一致，因此重放 token 不增加，活回合 token 下降），超限时在 UTF-8 边界保留头部 75%、尾部 25%
-并标注省略字节数；完整 output 仍原样持久化。下文 2,000 token 预算、工具感知保留与 receipt
-仍属待实现目标。
+预算一致，因此重放 token 不增加，活回合 token 下降），超限时在 UTF-8 边界保留头部 75%、尾部 25%，
+写入 `tool_output item_id=<id> bytes=<full> omitted=<n>` receipt 与 `read_tool_output` 提示；完整 output
+仍原样持久化。下文 2,000 token 预算、工具感知保留与 detail/ok/duration receipt 仍属待实现目标。
 
 `ark-agent::context` 提供一个纯投影函数，当前回合与跨回合重放都调用它。输入包含工具名、完整
 tool-returned output、`ok`、duration、detail、item id 与完整字节数；输出才是进入 history 的 tool result。
@@ -318,6 +323,11 @@ checkpoint 继续使用现有有界 typed 工具证据，不把完整 output 复
 64/256 KiB 执行输出上限，也不删除权威 output。
 
 #### 5.1.3 `read_tool_output` 契约
+
+**当前实现**：`ark-ports` 定义 `ToolOutputReader` / `ToolOutputRange`；`ark-store` 的
+`SessionStoreToolOutputReader` 基于 `ToolCall` item projection 读取；`ark-tool` 提供 schema、参数校验与
+范围渲染（`ReadToolOutputTool`）；`apps/arkd` 在父子工具集注入同一 reader。范围语义按下文 1–6 执行，
+其中第 6 条的 legacy 歧义检测仍待实现（call-id fallback 目前是单值派生）。
 
 新增只读 `read_tool_output(item_id, offset_bytes, max_bytes)`：
 

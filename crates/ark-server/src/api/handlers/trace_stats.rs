@@ -504,6 +504,7 @@ mod tests {
             tool: tool.to_string(),
             arguments,
             round: Some(1),
+            round_index: Some(0),
         }
     }
 

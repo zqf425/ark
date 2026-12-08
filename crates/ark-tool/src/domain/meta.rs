@@ -26,7 +26,7 @@ pub struct ToolMeta {
 /// [`crate::exec::tools::builtins`], because the sandbox policy and
 /// `GET /v1/runtime/tools` read this table: an unlisted tool would silently be
 /// treated as "unknown, so needs approval" and delegation would always ask.
-pub const TOOL_METAS: [ToolMeta; 13] = [
+pub const TOOL_METAS: [ToolMeta; 14] = [
     ToolMeta {
         name: "bash",
         description: "Run one POSIX shell command inside the workspace with a hard timeout (Git Bash on Windows)",
@@ -77,6 +77,11 @@ pub const TOOL_METAS: [ToolMeta; 13] = [
     ToolMeta {
         name: "read",
         description: "Read a slice of one file",
+        baseline: SandboxDecision::ReadOnly,
+    },
+    ToolMeta {
+        name: "read_tool_output",
+        description: "Read a bounded byte range from a previous tool result in this thread",
         baseline: SandboxDecision::ReadOnly,
     },
     ToolMeta {

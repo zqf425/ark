@@ -58,7 +58,8 @@ pub use domain::{
 };
 pub use service::{
     reconcile_index, AttachmentStore, ChildStore, DelegationPolicy, FileSessionStore, ImFileStore,
-    MemoryFileStore, ReconcileReport, ScheduleFileStore, DEFAULT_MAX_ATTACHMENT_BYTES,
+    MemoryFileStore, ReconcileReport, ScheduleFileStore, SessionStoreToolOutputReader,
+    DEFAULT_MAX_ATTACHMENT_BYTES,
 };
 pub use store::{
     load_snapshot, plan_reconcile, DiskFacts, IndexEntry, IndexProjector, IndexSnapshot, LogParse,

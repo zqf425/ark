@@ -74,6 +74,23 @@ fn read_schema() -> serde_json::Value {
     schema
 }
 
+fn read_tool_output_schema() -> serde_json::Value {
+    let mut schema = object(
+        serde_json::json!({
+            "item_id": { "type": "string", "description": "ToolCall item id from the truncation receipt" },
+            "offset_bytes": { "type": "integer", "minimum": 0, "description": "UTF-8 byte offset; defaults to 0" },
+            "max_bytes": { "type": "integer", "minimum": 1, "description": "Maximum bytes to return; defaults to 8192 and capped at 32768" },
+        }),
+        &["item_id"],
+    );
+    schema["description"] = serde_json::json!(
+        "Read a bounded byte range from a previous tool result in this thread. \
+         Use the item_id and offsets in the truncation receipt; paginate with \
+         next_offset when truncated is true."
+    );
+    schema
+}
+
 fn write_schema() -> serde_json::Value {
     let mut schema = object(
         serde_json::json!({
@@ -265,6 +282,7 @@ macro_rules! static_schema {
 }
 
 static_schema!(read, read_schema);
+static_schema!(read_tool_output, read_tool_output_schema);
 static_schema!(write, write_schema);
 static_schema!(edit, edit_schema);
 static_schema!(ls, ls_schema);
@@ -288,6 +306,7 @@ pub fn schema_of(name: &str) -> Option<&'static serde_json::Value> {
         "grep" => Some(grep()),
         "ls" => Some(ls()),
         "read" => Some(read()),
+        "read_tool_output" => Some(read_tool_output()),
         "request_user_input" => Some(request_user_input()),
         "web_fetch" => Some(web_fetch()),
         "write" => Some(write()),

@@ -18,6 +18,11 @@ pub struct ToolCallRequest {
     /// refused after the human had already said yes (P1-5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<SandboxDecision>,
+    /// Zero-based position in the model response's tool-call array. Dispatch
+    /// may reorder calls for gates or storm suppression, so durable replay needs
+    /// this to rebuild the assistant row in the original model order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round_index: Option<u32>,
 }
 
 impl ToolCallRequest {
@@ -31,7 +36,14 @@ impl ToolCallRequest {
             tool: tool.into(),
             arguments,
             sandbox: None,
+            round_index: None,
         }
+    }
+
+    /// Attach the call's original position in its model round.
+    pub fn with_round_index(mut self, index: u32) -> Self {
+        self.round_index = Some(index);
+        self
     }
 
     /// Attach the decision computed for this call.

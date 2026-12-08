@@ -313,6 +313,7 @@ mod tests {
                 arguments: serde_json::json!({ "path": "src/main.rs" }),
                 item_id: None,
                 round: Some(1),
+                round_index: Some(0),
             },
             RuntimeEvent::ToolCallFinished {
                 seq: 2,

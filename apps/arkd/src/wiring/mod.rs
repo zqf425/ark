@@ -535,9 +535,13 @@ async fn assemble_agent_surface(
     hooks: &Arc<dyn ark_ports::HookBroker>,
     plugins: &crate::plugin_host::PluginRuntime,
 ) -> Result<AgentSurface> {
+    let tool_output_reader = Arc::new(ark_store::SessionStoreToolOutputReader::new(Arc::clone(
+        &ctx.store_port,
+    )));
     let child_tools = Arc::new(build_child_tools(
         Arc::clone(&platform.skills),
         Arc::clone(plugins.http()) as Arc<dyn ark_ports::HttpCapability>,
+        tool_output_reader,
     )?);
     let subagent_policy = Arc::new(crate::child::ConfigSubagentPolicy::new(Arc::clone(
         &ctx.config,

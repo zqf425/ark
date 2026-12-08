@@ -4,7 +4,7 @@
 //! these structs, so a wrong argument is a typed error instead of a silent
 //! `null` reaching the filesystem layer.
 
-use ark_common::{ArkError, ChildId, Result};
+use ark_common::{ArkError, ChildId, ItemId, Result};
 use ark_ports::ToolArgs;
 use serde::Deserialize;
 use std::fmt;
@@ -26,6 +26,16 @@ pub struct ReadArgs {
     pub offset: Option<usize>,
     #[serde(default)]
     pub limit: Option<usize>,
+}
+
+/// `read_tool_output` — one byte range from a durable tool result.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ReadToolOutputArgs {
+    pub item_id: ItemId,
+    #[serde(default)]
+    pub offset_bytes: Option<u64>,
+    #[serde(default)]
+    pub max_bytes: Option<u64>,
 }
 
 /// `write` — replace a whole file.

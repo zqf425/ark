@@ -276,6 +276,7 @@ impl TimelineFold {
                 ok: Some(*ok),
                 duration_ms: Some(*duration_ms),
                 round: None,
+                round_index: None,
             },
             (*item_id).or(started_item),
         );

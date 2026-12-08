@@ -8,11 +8,13 @@
 //! request at the first oversized result and the provider's prompt cache lost
 //! everything after it.
 //!
-//! The projection only ever removes bytes: an output inside the budget is
-//! returned unchanged, a larger one keeps its head and tail and says what was
-//! dropped. Keeping the tail matters because the most diagnostic part of a
-//! tool result (exit code, stderr summary, closing JSON) usually sits at the
-//! end.
+//! An output inside the budget is returned unchanged. A larger one keeps its
+//! head and tail, says what was dropped, and carries the durable item id so the
+//! model can fetch the omitted range with `read_tool_output`. Keeping the tail
+//! matters because exit codes, stderr summaries and JSON closings usually sit
+//! at the end.
+
+use ark_common::ItemId;
 
 /// Bytes of one tool result the model may see.
 ///
@@ -23,7 +25,7 @@ pub const TOOL_OUTPUT_BUDGET_BYTES: usize = 16 * 1024;
 
 /// Bytes reserved for the omission marker so the projection never exceeds the
 /// budget regardless of how long the reported numbers are.
-const MARKER_RESERVE_BYTES: usize = 160;
+const MARKER_RESERVE_BYTES: usize = 256;
 
 /// Share of the kept bytes taken from the head of the output. The tail keeps
 /// the rest: head 75% / tail 25%.
@@ -35,6 +37,11 @@ const HEAD_DENOMINATOR: usize = 4;
 /// Pure and idempotent per input: the same output always yields the same
 /// string, which is what lets the live turn and the replay agree.
 pub fn project_tool_output(output: &str) -> String {
+    project_tool_output_with_ref(output, None)
+}
+
+/// Project one tool result and include its durable reference when available.
+pub fn project_tool_output_with_ref(output: &str, item_id: Option<ItemId>) -> String {
     if output.len() <= TOOL_OUTPUT_BUDGET_BYTES {
         return output.to_string();
     }
@@ -43,11 +50,22 @@ pub fn project_tool_output(output: &str) -> String {
     let tail_budget = keep - head_budget;
     let head_end = floor_boundary(output, head_budget);
     let tail_start = ceil_boundary(output, output.len() - tail_budget);
+    let tail_len = output.len() - tail_start;
+    let omitted = output.len() - head_end - tail_len;
+    // The receipt keeps the durable identity and the exact byte counts the
+    // model needs to page the omitted range back in.
+    let receipt = item_id.map_or_else(
+        || format!("kept the first {head_end} and last {tail_len} of {} bytes", output.len()),
+        |id| {
+            format!(
+                "tool_output item_id={id} bytes={} omitted={omitted}; read omitted bytes with read_tool_output(item_id, offset_bytes, max_bytes)",
+                output.len()
+            )
+        },
+    );
     format!(
-        "{}\n[tool output truncated: kept the first {head_end} and last {} of {} bytes]\n{}",
+        "{}\n[tool output truncated: {receipt}]\n{}",
         &output[..head_end],
-        output.len() - tail_start,
-        output.len(),
         &output[tail_start..],
     )
 }
@@ -98,6 +116,16 @@ mod tests {
         assert!(projected.ends_with("aaaa"));
         assert!(projected.contains("tool output truncated"));
         assert!(projected.contains(&format!("of {} bytes", output.len())));
+    }
+
+    #[test]
+    fn a_truncated_result_carries_a_readable_durable_reference() {
+        let output = "a".repeat(TOOL_OUTPUT_BUDGET_BYTES * 2);
+        let item_id = ItemId::new();
+        let projected = project_tool_output_with_ref(&output, Some(item_id));
+        assert!(projected.contains(&format!("tool_output item_id={item_id}")));
+        assert!(projected.contains("read_tool_output"));
+        assert!(projected.len() <= TOOL_OUTPUT_BUDGET_BYTES);
     }
 
     #[test]

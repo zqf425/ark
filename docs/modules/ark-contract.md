@@ -65,7 +65,11 @@ gated 在 `Notice` kind 上）。取消原因词表与自治权词表不在本 c
 被熔断抑制的调用必须留下"重复的是什么"的原始参数记录，且不要求审计方把抑制事件与配对的
 `ToolCallStarted` 做跨事件 join。`ToolCallStarted` 另带可选 `round`（serde default，省略空值）：
 记录发出该调用的 1-based 模型轮次，条目投影把它写进 `ToolPayload.round`，供下一回合按轮次重建
-活回合发出的 assistant 行；旧日志缺字段时回放保持一调用一行。`with_seq` 的逐变体重写集中在
+活回合发出的 assistant 行；旧日志缺字段时回放保持一调用一行。可选的 `round_index`（同样 serde
+default）记录该调用在模型响应 `tool_calls` 数组中的 0-based 位置，投影写入
+`ToolPayload.round_index`：派发会因审批、风暴抑制或取消重排调用，重放按该位置恢复模型原始顺序。
+被拦截的 `request_user_input` 把调用身份（call id、参数、`round`/`round_index`）写在同一条
+`UserInput` item 上，因此不新增渲染行。`with_seq` 的逐变体重写集中在
 `event/with_seq.rs`；每行拼写一个变体的完整字段表，新增变体或载荷字段必须在此同步一行，
 编译器的穷尽检查保证不漏。
 

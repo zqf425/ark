@@ -975,13 +975,17 @@ impl Reactor {
         self.calibrate_token_estimate(usage.prompt_tokens);
         let mut calls = Vec::new();
         let mut user_inputs = Vec::new();
-        for (call_id, tool, arguments) in response.tool_calls.clone() {
+        for (round_index, (call_id, tool, arguments)) in
+            response.tool_calls.clone().into_iter().enumerate()
+        {
             // The policy is consulted **once**, here, and the decision travels
             // with the call. The executor consumes it instead of asking again,
             // which is what makes an approved `bash` actually runnable
             // (design §7.3, P1-5).
             let decision = self.sandbox.decide(&tool, &ToolArgs(arguments.clone()));
-            let call = ToolCallRequest::new(call_id, tool, arguments).with_sandbox(decision);
+            let call = ToolCallRequest::new(call_id, tool, arguments)
+                .with_sandbox(decision)
+                .with_round_index(round_index as u32);
             // The user-input tool is intercepted before the dispatch plan is
             // built: it answers by asking a human, never by executing.
             if call.tool == USER_INPUT_TOOL {

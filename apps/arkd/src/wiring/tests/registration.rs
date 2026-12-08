@@ -8,8 +8,14 @@ fn merge_child_mcp_tools_exposes_mcp_tools_to_the_child_registry() {
         workspace.path().to_path_buf(),
     ));
     let http: Arc<dyn ark_ports::HttpCapability> = Arc::new(InertHttp);
-    let child_tools =
-        build_child_tools(Arc::clone(&skills), Arc::clone(&http)).expect("child tools build");
+    let data_dir = tempfile::tempdir().expect("temp dir");
+    let store: Arc<dyn SessionStore> = Arc::new(
+        ark_store::FileSessionStore::open(ark_store::StoreConfig::new(data_dir.path()))
+            .expect("session store"),
+    );
+    let reader = Arc::new(ark_store::SessionStoreToolOutputReader::new(store));
+    let child_tools = build_child_tools(Arc::clone(&skills), Arc::clone(&http), reader)
+        .expect("child tools build");
     assert!(
         !child_tools.names().iter().any(|name| name.contains('.')),
         "a fresh child registry has no qualified mcp tools"
@@ -68,8 +74,16 @@ fn request_user_input_is_registered_for_both_agent_tool_sets() {
     ));
     // An inert capability is enough: registration only reads the catalogue.
     let http: Arc<dyn ark_ports::HttpCapability> = Arc::new(InertHttp);
-    let child_tools =
-        build_child_tools(Arc::clone(&skills), Arc::clone(&http)).expect("child tools build");
+    let data_dir = tempfile::tempdir().expect("temp dir");
+    let store: Arc<dyn SessionStore> = Arc::new(
+        ark_store::FileSessionStore::open(ark_store::StoreConfig::new(data_dir.path()))
+            .expect("session store"),
+    );
+    let reader = Arc::new(ark_store::SessionStoreToolOutputReader::new(Arc::clone(
+        &store,
+    )));
+    let child_tools = build_child_tools(Arc::clone(&skills), Arc::clone(&http), reader)
+        .expect("child tools build");
     assert!(child_tools
         .names()
         .contains(&"request_user_input".to_string()));
@@ -77,11 +91,6 @@ fn request_user_input_is_registered_for_both_agent_tool_sets() {
 
     // The parent set adds `delegate_task` and the durable plan tool on top of
     // the child set.
-    let data_dir = tempfile::tempdir().expect("temp dir");
-    let store: Arc<dyn SessionStore> = Arc::new(
-        ark_store::FileSessionStore::open(ark_store::StoreConfig::new(data_dir.path()))
-            .expect("session store"),
-    );
     let parent_tools = build_tools(
         Arc::new(TestSubagentRunner),
         Arc::new(TestPolicy) as Arc<dyn ark_ports::SubagentPolicySource>,
