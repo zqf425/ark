@@ -1,7 +1,7 @@
 {
   "name": "ark",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "scripts": {
     "dev": "npm --prefix apps/ark-desktop run dev",
     "build": "npm --prefix apps/ark-desktop run build"
