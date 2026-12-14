@@ -85,3 +85,34 @@ async fn metadata_refresh_preserves_event_owned_index_fields() {
     assert_eq!(entry.indexed_seq, 9);
     assert_eq!(entry.last_event_at, Some(event_at));
 }
+
+#[tokio::test]
+async fn appends_are_monotonic_and_durable_across_reopen() {
+    let dir = TempDir::new("thread-ops-seq");
+    let meta = {
+        let store = test_store(&dir);
+        let meta = store.create_thread("t").await.unwrap();
+        for _ in 0..4 {
+            store
+                .append_event(meta.thread_id, event_at(meta.thread_id, 999))
+                .await
+                .unwrap();
+        }
+        assert_eq!(store.highest_seq(meta.thread_id).await.unwrap(), 4);
+        meta
+    };
+
+    // A restart releases the data-directory lock first; only then may a new
+    // process (here: the reopened store) take it over. Holding both at once
+    // is exactly the corruption case the lock refuses.
+    let reopened = test_store(&dir);
+    assert_eq!(reopened.highest_seq(meta.thread_id).await.unwrap(), 4);
+    assert_eq!(
+        reopened
+            .replay_events(meta.thread_id, 2)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+}

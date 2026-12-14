@@ -231,6 +231,25 @@ async fn default_policy_never_starts_a_model_turn() {
 }
 
 #[tokio::test]
+async fn manual_compaction_delays_but_does_not_consume_the_wakeup() {
+    let h = Harness::new(true);
+    let thread = h.thread_with_completion().await;
+    let reservation = h.state.turns.reserve_compaction(thread).unwrap();
+    schedule_with_delay(h.state.clone(), thread, Duration::from_millis(1)).await;
+    h.settle().await;
+    assert_eq!(h.runner.0.load(Ordering::SeqCst), 0);
+    drop(reservation);
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while h.runner.0.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(h.runner.0.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn completion_burst_starts_one_continuation() {
     let harness = Harness::new(true);
     let thread = harness.thread_with_completion().await;

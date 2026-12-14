@@ -209,6 +209,20 @@ pub trait SessionStore: Send + Sync {
     /// `child_completed` and its acknowledgement records.
     async fn replay_child_completion_events(&self, thread: ThreadId) -> Result<Vec<RuntimeEvent>>;
 
+    /// Read completions, acknowledgements and turn starts for a parent ThreadId.
+    /// Returns matching RuntimeEvents in durable order for automatic delivery.
+    async fn replay_auto_delivery_events(&self, thread: ThreadId) -> Result<Vec<RuntimeEvent>> {
+        let mut events = self.replay_child_completion_events(thread).await?;
+        events.extend(
+            self.replay_interaction_events(thread)
+                .await?
+                .into_iter()
+                .filter(|event| matches!(event, RuntimeEvent::TurnStarted { .. })),
+        );
+        events.sort_by_key(RuntimeEvent::seq);
+        Ok(events)
+    }
+
     /// Replay only the turn and interactive-gate lifecycle records for a thread.
     ///
     /// Thread detail uses this bounded vocabulary to rebuild controls after a

@@ -56,6 +56,9 @@ pub enum WriterCmd {
     ChildCompletionEvents {
         reply: oneshot::Sender<Result<Vec<RuntimeEvent>>>,
     },
+    AutoDeliveryEvents {
+        reply: oneshot::Sender<Result<Vec<RuntimeEvent>>>,
+    },
     InteractionEvents {
         reply: oneshot::Sender<Result<Vec<RuntimeEvent>>>,
     },
@@ -157,6 +160,14 @@ impl WriterHandle {
     pub async fn child_completion_events(&self) -> Result<Vec<RuntimeEvent>> {
         let (reply, rx) = oneshot::channel();
         self.send(WriterCmd::ChildCompletionEvents { reply })?;
+        rx.await.map_err(|_| self.closed())?
+    }
+
+    /// Read the ordered automatic inbox and turn starts in one writer snapshot.
+    /// No arguments. Returns a Result containing the selected RuntimeEvents.
+    pub async fn auto_delivery_events(&self) -> Result<Vec<RuntimeEvent>> {
+        let (reply, rx) = oneshot::channel();
+        self.send(WriterCmd::AutoDeliveryEvents { reply })?;
         rx.await.map_err(|_| self.closed())?
     }
 
@@ -283,6 +294,20 @@ async fn run(
             }
             WriterCmd::ChildCompletionEvents { reply } => {
                 let result = read_after_recovery(&mut state, WriterState::child_completion_events);
+                let _ = reply.send(result);
+            }
+            WriterCmd::AutoDeliveryEvents { reply } => {
+                let result = read_after_recovery(&mut state, |state| {
+                    state
+                        .events()
+                        .iter()
+                        .filter(|event| {
+                            event.is_child_completion_lifecycle()
+                                || matches!(event, RuntimeEvent::TurnStarted { .. })
+                        })
+                        .cloned()
+                        .collect()
+                });
                 let _ = reply.send(result);
             }
             WriterCmd::InteractionEvents { reply } => {

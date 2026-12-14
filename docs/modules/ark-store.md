@@ -202,8 +202,9 @@ autonomy/reasoning_effort，即 `ThreadRuntimeSettings` 的逐字段平铺；全
 `child_completion_acknowledged` 事件投影。后者只有父回合成功结束后追加，因此确认写入失败会自然保留
 下一回合的重投递机会。
 
-完成收件箱使用 writer actor 的窄事件查询，只复制两类 completion 生命周期事件，不为普通父回合克隆完整
-事件历史。压缩的截断点不能晚于最早未确认 `child_completed`，并须保留仍在 retained suffix 中的重复完成
+普通父回合只查询两类 completion 生命周期事件。自动续跑由 writer actor 在同一快照内额外选取
+`turn_started`，按持久顺序返回，避免两次查询之间的新事件影响计数。
+压缩的截断点不能晚于最早未确认 `child_completed`，并须保留仍在 retained suffix 中的重复完成
 事件所依赖的确认记录，防止折叠掉仍须至少一次投递的权威记录或让已确认通知重新投递。
 
 线程 detail 的交互恢复也经 writer actor 的窄查询，只读取 turn 与 approval/user-input 生命周期事件；它是

@@ -94,7 +94,8 @@ Usage/ToolCallStarted，resume 不重复计入前序回合。
 source 注入 reactor。父回合成功后再追加 completion acknowledgement；写入失败记录告警并保留下一回合
 的至少一次投递，不能把已经完成的模型回合改写为失败。
 
-读取使用 completion 生命周期窄查询而非完整历史回放。组合根的完成处理必须保持“注入 → 正常完成才确认 →
+普通父回合读取 completion 生命周期事件。自动续跑与调度器统一调用 `replay_auto_delivery_events`，
+结合回合启动事件排除已耗尽的通知。组合根的完成处理必须保持“注入 → 正常完成才确认 →
 下一回合不再注入；失败或中断不确认”的顺序。
 
 组合根在 delegation hydrate 前订阅 completion wakeup，随后把父 thread id 转发给 `ark-server` 的

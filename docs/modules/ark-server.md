@@ -68,6 +68,8 @@
   `subagents.auto_continue` 默认开启；仅当它与 `subagents.enabled` 同时开启时，同一父线程 250 ms 内的
   通知共享一个可取消 debounce，关闭任一开关会立即取消待调度 continuation。默认开启会使后台完成产生
   额外父模型调用用于汇总，显式关闭才回到仅通知模式。
+  自动续跑按 `replay_auto_delivery_events` 判断待投递项。活动回合与手动压缩共用注册忙碌判断，
+  压缩期间保留待处理的唤醒，在门内复查遇到占用时延迟重试。
   `turn.pre_start` 钩子在取 `workspace_gate` 之前调用（回调可能回打受保护路由，持 gate await 会自死锁）；
   钩子拒绝则该自动续跑不排程。取 gate 后复核 active turn、归档/删除、shutdown、配置和未确认 inbox。中断、删除、
   归档会取消并抑制迟到 wakeup；下一次显式用户回合或取消归档解除抑制，中断抑制还会从父线程持久终态

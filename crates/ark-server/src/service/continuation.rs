@@ -488,7 +488,7 @@ async fn wait_until_idle(
     generation: u64,
     cancel: &CancelToken,
 ) {
-    while state.turns.active_for(thread_id).is_some()
+    while state.turns.registration_busy(thread_id)
         && !cancel.is_cancelled()
         && state.continuations.is_current(thread_id, generation)
         && !state.is_shutting_down()
@@ -563,9 +563,12 @@ async fn start_if_eligible(
         || !state.continuations.is_current(thread_id, generation)
         || state.is_shutting_down()
         || !policy_allows_auto_continue(state)
-        || state.turns.active_for(thread_id).is_some()
     {
         return false;
+    }
+    // The reservation may have been acquired while the pre-start hook ran.
+    if state.turns.registration_busy(thread_id) {
+        return true;
     }
 
     let Some(registration) = state.turns.try_register(thread_id, turn_id, cancel.clone()) else {
@@ -600,16 +603,8 @@ async fn pending_completion_state(state: &AppState, thread_id: ThreadId) -> Pend
         return PendingCompletionState::Retry;
     }
 
-    let completion = state.store.replay_child_completion_events(thread_id).await;
-    let interaction = state.store.replay_interaction_events(thread_id).await;
-    match (completion, interaction) {
-        // The delivery-attempt accounting needs the `turn_started` markers from
-        // the interaction stream, so both narrow queries merge by `seq` before
-        // projecting with the per-notification bound. The notification stays
-        // unacknowledged, so user turns still consume it.
-        (Ok(mut events), Ok(lifecycle)) => {
-            events.extend(lifecycle);
-            events.sort_by_key(|event| event.seq());
+    match state.store.replay_auto_delivery_events(thread_id).await {
+        Ok(events) => {
             let pending = CompletionInbox::from_events_for_auto_continuation(&events)
                 .notification_ids()
                 .len();
@@ -619,7 +614,7 @@ async fn pending_completion_state(state: &AppState, thread_id: ThreadId) -> Pend
                 PendingCompletionState::Pending(pending)
             }
         }
-        (Err(error), _) | (_, Err(error)) => {
+        Err(error) => {
             tracing::warn!(thread = %thread_id, %error, "could not inspect child completion inbox; retaining scheduled retry");
             PendingCompletionState::Retry
         }

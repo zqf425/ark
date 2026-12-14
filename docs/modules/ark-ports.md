@@ -46,6 +46,7 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
   语义必须保持一致，任何水位/backlog 语义变更必须同时评估两者。
 - `SessionStore::replay_child_completion_events` 只返回 `child_completed` 与
   `child_completion_acknowledged`，供收件箱和线程详情投影使用；不得为此克隆完整转录事件历史。
+- `SessionStore::replay_auto_delivery_events` 为自动续跑返回按 seq 排序的完成、确认与回合启动事件。
 - `ChildRunRecord.notify_parent` 是端口持久化字段，不是 wire 类型：后台派发与 HTTP resume 为 `true`，
   同步前台派发为 `false`，旧记录缺失时默认 `true`。它决定终态能否进入父 completion inbox，不能只放在
   进程内 `PreparedChild` 上，否则 hydrate 会把已同步返回的结果再次补投给父会话。

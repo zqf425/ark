@@ -94,7 +94,8 @@ reason，供熔断与审计共用。
 
 1. **同通知尝试上限**：同一 `notification_id` 的自动续跑投递达到 2 次后，自动路径不再投递该通知，
    也不再为它调度 continuation；通知保持未确认，真实用户回合仍可消费。尝试计数从父线程事件日志
-   推导（自动 `turn_started` 事件上的 `auto_continuation` 加法字段），不新增存储文件，跨重启恢复；
+   推导。每次自动 `turn_started` 按日志顺序只给当时未确认且未耗尽的前 8 条计次，排队项不计次。
+   调度与模型输入使用相同的有序事件投影，跨重启恢复。
    重复 `child_completed` 保留已有计数，不清零也不累加；只有新用户生命周期
    （`auto_continuation=false && auto_recovery=0`）开启时计数归零，自动恢复不复位。
 2. **模型失败熔断**：连续 2 次自动续跑因模型请求失败（`turn_failed` 上的 `model_request_failed`

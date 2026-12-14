@@ -86,7 +86,7 @@ async fn auto_continuation_inbox(
     store: &dyn SessionStore,
     thread_id: ThreadId,
 ) -> Result<CompletionInbox> {
-    let events = store.replay_child_completion_events(thread_id).await?;
+    let events = store.replay_auto_delivery_events(thread_id).await?;
     Ok(CompletionInbox::from_events_for_auto_continuation(&events))
 }
 

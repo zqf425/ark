@@ -44,6 +44,14 @@ struct TurnRegistryState {
 }
 
 impl TurnRegistryState {
+    fn registration_busy(&self, thread_id: ThreadId) -> bool {
+        self.compactions.contains(&thread_id)
+            || self
+                .slots
+                .values()
+                .any(|slot| slot.summary.thread_id == thread_id && slot.summary.ended_at.is_none())
+    }
+
     fn new() -> Self {
         Self {
             slots: HashMap::new(),
@@ -116,12 +124,7 @@ impl TurnRegistry {
         if guard.shutting_down {
             return None;
         }
-        let busy = guard.compactions.contains(&thread_id)
-            || guard
-                .slots
-                .values()
-                .any(|slot| slot.summary.thread_id == thread_id && slot.summary.ended_at.is_none());
-        if busy {
+        if guard.registration_busy(thread_id) {
             return None;
         }
         let summary = TurnSummary {
@@ -156,6 +159,12 @@ impl TurnRegistry {
         self.lock().shutting_down = true;
     }
 
+    /// Whether a ThreadId is currently reserved for a turn or manual compaction.
+    /// Returns true while registration must wait.
+    pub(crate) fn registration_busy(&self, thread_id: ThreadId) -> bool {
+        self.lock().registration_busy(thread_id)
+    }
+
     /// The in-flight turn of a thread, if any.
     pub fn active_for(&self, thread_id: ThreadId) -> Option<TurnSummary> {
         self.lock()
@@ -173,12 +182,7 @@ impl TurnRegistry {
         thread_id: ThreadId,
     ) -> Option<CompactionReservation> {
         let mut guard = self.lock();
-        let busy = guard.compactions.contains(&thread_id)
-            || guard
-                .slots
-                .values()
-                .any(|slot| slot.summary.thread_id == thread_id && slot.summary.ended_at.is_none());
-        if busy {
+        if guard.registration_busy(thread_id) {
             return None;
         }
         guard.compactions.insert(thread_id);
