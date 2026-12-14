@@ -191,6 +191,8 @@ export type ItemsSnapshot = {
    * anchor; terminal turns never read it.
    */
   turnLastEventAt: Record<TurnId, number>
+  /** Map the latest event was applied to. React may skip intermediate snapshots. */
+  changedItemsBase?: Record<ItemId, ThreadItem>
   /** Item ids written by the newest delta; empty for control-only events. */
   changedItemIds: ItemId[]
   /** Whether the newest delta inserted rows and invalidated grouping order. */

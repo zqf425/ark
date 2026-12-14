@@ -19,7 +19,7 @@ export type ItemView = Pick<ItemsSnapshot, 'itemOrder' | 'itemsById'>
 /** Channels needed to group rows into their turns. */
 export type TurnView = ItemView &
   Pick<ItemsSnapshot, 'turnState'> &
-  Partial<Pick<ItemsSnapshot, 'changedItemIds' | 'itemOrderChanged'>>
+  Partial<Pick<ItemsSnapshot, 'changedItemIds' | 'itemOrderChanged' | 'changedItemsBase'>>
 
 export type TurnGroup = {
   turnId: TurnId
@@ -91,13 +91,10 @@ export function groupByTurn(
 ): TurnGroup[] {
   if (previous?.length && view.changedItemIds && view.itemOrderChanged !== true) {
     const sameOrder = previousView?.itemOrder === view.itemOrder
-    // The normal streaming path carries the prior view and the same ordered
-    // channel; its length already proves the group count without walking every
-    // historical turn. Callers without that cache retain the defensive check.
-    const previousCount = sameOrder
-      ? view.itemOrder.length
-      : previous.reduce((count, group) => count + group.items.length, 0)
-    if (sameOrder && previousCount === view.itemOrder.length) {
+    // The changed ids only describe one event. A skipped render may have
+    // changed a different row, even when the last frame only closed a turn.
+    const consecutive = !view.changedItemsBase || view.changedItemsBase === previousView?.itemsById
+    if (sameOrder && consecutive) {
       return updateTurnGroups(view, previous)
     }
   }

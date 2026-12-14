@@ -60,6 +60,7 @@ export function emptyItemsState(): ItemsSnapshot {
     roundIndex: {},
     pendingGateCounts: {},
     turnLastEventAt: {},
+    changedItemsBase: undefined,
     changedItemIds: [],
     itemOrderChanged: false,
     liveItemCount: 0,

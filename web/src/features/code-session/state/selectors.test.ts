@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { answeredGateCards, approvalCards, groupByTurn, hasLiveItems, splitInheritedPrefix, userInputCards } from './selectors'
-import { emptyItemsState } from './items-reducer'
+import { applyEvent, emptyItemsState } from './items-reducer'
 
 describe('gate card selectors', () => {
   it('keeps a locally resolved approval visible as conversation history', () => {
@@ -104,6 +104,23 @@ describe('groupByTurn reference reuse', () => {
     state.liveItemCount = 1
     return state
   }
+
+  it('reconciles an update followed by a terminal frame in one render', () => {
+    const first = baseView()
+    const meta = { thread_id: TURN_A, timestamp: '2026-10-28T00:00:02Z', turn_id: TURN_B }
+    const updated = applyEvent(first, { ...meta, seq: 1, kind: 'item_updated',
+      item: { ...first.itemsById[ITEM_B]!, text: 'ab', status: 'completed' } })
+    const last = applyEvent(updated, { ...meta, seq: 2, kind: 'turn_completed' })
+    expect(groupByTurn(last, groupByTurn(first), first)).toEqual(groupByTurn(last))
+  })
+
+  it('reconciles multiple rows updated between renders', () => {
+    const first = baseView()
+    const meta = { thread_id: TURN_A, timestamp: '2026-10-28T00:00:02Z', kind: 'assistant_text_delta' as const, delta: '+' }
+    const updated = applyEvent(first, { ...meta, seq: 1, turn_id: TURN_A, item_id: ITEM_A })
+    const last = applyEvent(updated, { ...meta, seq: 2, turn_id: TURN_B, item_id: ITEM_B })
+    expect(groupByTurn(last, groupByTurn(first), first)).toEqual(groupByTurn(last))
+  })
 
   it('未变化的回合保留上一个分组对象', () => {
     const first = baseView()

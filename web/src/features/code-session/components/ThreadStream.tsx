@@ -23,6 +23,16 @@ import { SessionStatsBar } from './SessionStatsBar'
 import { rewindAvailabilityByTurn, userTextOfTurn } from './rewind-flow'
 import { turnLabelPreview } from './jumprail-preview'
 
+const previews = new WeakMap<TurnGroup, string>()
+
+function previewOf(group: TurnGroup): string {
+  const cached = previews.get(group)
+  if (cached !== undefined) return cached
+  const text = turnLabelPreview(userTextOfTurn(group))
+  previews.set(group, text)
+  return text
+}
+
 /** Pixels of slack that still count as "at the bottom" (caret/last-pixel noise). */
 const BOTTOM_THRESHOLD = 32
 
@@ -110,6 +120,7 @@ export function ThreadStream({
   const itemOrder = useCodeSessionStore((s) => s.itemOrder)
   const itemsById = useCodeSessionStore((s) => s.itemsById)
   const turnState = useCodeSessionStore((s) => s.turnState)
+  const changedItemsBase = useCodeSessionStore((s) => s.changedItemsBase)
   const changedItemIds = useCodeSessionStore((s) => s.changedItemIds)
   const itemOrderChanged = useCodeSessionStore((s) => s.itemOrderChanged)
   const liveItemCount = useCodeSessionStore((s) => s.liveItemCount)
@@ -139,10 +150,11 @@ export function ThreadStream({
       itemOrder: visibleItemView.itemOrder,
       itemsById: visibleItemView.itemsById,
       turnState,
+      changedItemsBase,
       changedItemIds,
       itemOrderChanged
     }),
-    [visibleItemView, turnState, changedItemIds, itemOrderChanged]
+    [visibleItemView, turnState, changedItemsBase, changedItemIds, itemOrderChanged]
   )
 
   // Group identity is carried across recomputes so memoized turn blocks bail
@@ -163,17 +175,12 @@ export function ThreadStream({
     return next
   }, [turnView, threadId])
 
+  // All turns are busy while streaming. Do not scan the transcript per delta.
   const rewindByTurn = useMemo(
-    () => rewindAvailabilityByTurn({ activeTurnId, turnState, itemsById, itemOrder }),
-    [activeTurnId, turnState, itemsById, itemOrder]
-  )
-
-  // One label preview per turn, keyed by group identity: `groups` entries are
-  // reused by `groupByTurn` while a turn's rows do not change, so this map is
-  // not rebuilt per streamed token either.
-  const previewByTurn = useMemo(
-    () => new Map(groups.map((group) => [group.turnId, turnLabelPreview(userTextOfTurn(group))])),
-    [groups]
+    () => activeTurnId || liveItemCount > 0
+      ? null
+      : rewindAvailabilityByTurn({ activeTurnId, turnState, itemsById, itemOrder }),
+    [activeTurnId, liveItemCount, turnState, itemsById, itemOrder]
   )
   const approvals = useMemo(() => approvalCards({ approvals: approvalsById }), [approvalsById])
   // The live gate channel renders only *pending* prompts at the stream bottom.
@@ -207,12 +214,12 @@ export function ThreadStream({
   const turnLabel = useCallback(
     (index: number): string => {
       const group = groups[index]
-      const preview = group ? previewByTurn.get(group.turnId) : undefined
+      const preview = group ? previewOf(group) : undefined
       return preview
         ? t('canvas.jumpRail.turnWithPreview', { index: index + 1, preview })
         : t('canvas.jumpRail.turn', { index: index + 1 })
     },
-    [groups, previewByTurn, t]
+    [groups, t]
   )
 
   if (!threadId) {
@@ -318,7 +325,7 @@ export function ThreadStream({
               key={group.turnId}
               threadId={threadId}
               group={group}
-              availability={rewindByTurn.get(group.turnId) ?? 'hidden'}
+              availability={rewindByTurn ? rewindByTurn.get(group.turnId) ?? 'hidden' : 'busy'}
             />
           ))}
 
@@ -335,10 +342,10 @@ export function ThreadStream({
         </div>
       </div>
 
-      {groups.filter((group) => previewByTurn.get(group.turnId)).length > 0 ? (
+      {groups.some(previewOf) ? (
         <nav className="ark-jumprail" aria-label={t('canvas.jumpRail.aria')}>
           {groups.map((group, index) => {
-            const preview = previewByTurn.get(group.turnId)
+            const preview = previewOf(group)
             if (!preview) return null
             return (
               <button

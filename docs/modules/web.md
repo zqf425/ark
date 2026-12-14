@@ -25,7 +25,8 @@
   transcript 共用 `state/item-projection.ts` 的字段投影,不得在前端复制稳定 ID 算法。
 - reducer 的 token 热路径用有界原型层写时复制记录（`items-draft.ts`，64 层后物化），
   `itemsById` 与 `turnLastEventAt` 不随每个 delta 复制全历史；`groupByTurn` 在 `itemOrder`
-  引用未变时直接复用有序通道，不为行数再次扫描旧分组。usage 在途尾部同样只在结算时物化。
+  引用未变且缓存对应本次事件的起始消息表时才增量更新。React 合并多次更新时按最新消息表重建分组。
+  流式输出期间统一禁用回退，避免逐帧扫描消息。跳转预览按回合分组对象缓存。usage 在途尾部同样只在结算时物化。
 - Plan、Changes、File、Terminal 面板订阅 `workbenchRevision` 而非 `lastSeq`。`lastSeq` 每个事件
   （含每个 text delta token）都递增，作为 effect 依赖会让每个 token 触发约 6 次 HTTP 全量重取；
   只有 `goal/todos` 与 `tool_call_started/finished` 这些会改变服务端投影的事件才递增 revision，

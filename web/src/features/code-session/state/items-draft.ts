@@ -165,6 +165,7 @@ export function draftPendingGateCounts(draft: ItemsDraft): Record<TurnId, number
 export function commitDraft(draft: ItemsDraft): ItemsSnapshot {
   const base = draft.base
   return {
+    changedItemsBase: base.itemsById,
     itemsById: draft.itemsById ?? base.itemsById,
     itemOrder: draft.itemOrder ?? base.itemOrder,
     turnState: draft.turnState ?? base.turnState,
