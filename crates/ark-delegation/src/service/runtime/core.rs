@@ -447,6 +447,10 @@ impl RuntimeCore {
                 return;
             }
         }
+        self.emit_completion(record, notification_id).await;
+    }
+
+    async fn emit_completion(&self, record: &ChildRunRecord, notification_id: String) {
         let event = completion_event(record, notification_id);
         match self.sink.publish(record.parent_thread_id, event).await {
             Ok(_) => {
@@ -517,6 +521,33 @@ impl RuntimeCore {
         }))
     }
 
+    // Startup runs before workers are admitted. The folded run log is already
+    // authoritative, so read the parent's delivery log just once per hydrate.
+    async fn hydrate_notifications(&self, parent: ThreadId, records: &[ChildRunRecord]) {
+        let events = match self.store.replay_child_completion_events(parent).await {
+            Ok(events) => events,
+            Err(err) => {
+                tracing::warn!(%parent, error = %err.message, "could not inspect child notifications");
+                return;
+            }
+        };
+        let mut published: HashSet<_> = events
+            .into_iter()
+            .filter_map(|event| match event {
+                RuntimeEvent::ChildCompleted {
+                    notification_id, ..
+                } => Some(notification_id),
+                _ => None,
+            })
+            .collect();
+        for record in records {
+            let id = completion_notification_id(record);
+            if published.insert(id.clone()) {
+                self.emit_completion(record, id).await;
+            }
+        }
+    }
+
     pub(super) async fn hydrate(&self) -> Result<u32> {
         let mut latest: HashMap<ChildId, ChildRunRecord> = HashMap::new();
         for meta in self.store.list_threads().await? {
@@ -536,12 +567,18 @@ impl RuntimeCore {
             }
         }
 
+        let mut pending: HashMap<ThreadId, Vec<ChildRunRecord>> = HashMap::new();
         let mut loaded = 0u32;
         for (child, record) in latest {
             loaded += 1;
             self.lock_known().insert(child, record.clone());
             if !record.is_active() {
-                self.publish_completion(&record).await;
+                if record.notify_parent {
+                    pending
+                        .entry(record.parent_thread_id)
+                        .or_default()
+                        .push(record);
+                }
                 continue;
             }
             let terminal = finished_record(
@@ -562,8 +599,16 @@ impl RuntimeCore {
                 );
             } else {
                 self.publish_activity(&terminal).await;
-                self.publish_completion(&terminal).await;
+                if terminal.notify_parent {
+                    pending
+                        .entry(terminal.parent_thread_id)
+                        .or_default()
+                        .push(terminal);
+                }
             }
+        }
+        for (parent, records) in pending {
+            self.hydrate_notifications(parent, &records).await;
         }
         Ok(loaded)
     }

@@ -38,7 +38,9 @@ map 项，不得误删同一 child 后续 resume 安装的新句柄。resume 持
 `ChildRunRecord.notify_parent` 持久化结果回传模式：后台派发和 HTTP resume 为 `true`，同步前台派发为
 `false`；旧记录缺省按 `true` 恢复。只有 `notify_parent=true` 的后台终态记录写入后，运行时才向父线程
 发布带稳定通知 ID 的 `child_completed` 事件，供 SSE/UI 和后续主线程收件箱消费。前台最终答案已经由
-工具结果返回当前父模型，不再进入 completion inbox，避免重复汇总。hydrate 会补发缺失通知，但去重探针只经
+工具结果返回当前父模型，不再进入 completion inbox，避免重复汇总。启动 hydrate 在接收新任务前按父线程复用最新运行记录，
+每个有待检查终态的父线程一次读取已发布 ID 并补发缺失通知。正常运行期间仍逐次复核最新权威记录。
+去重探针只经
 `replay_child_completion_events` 的窄投影扫描父线程的完成词汇（`child_completed`/
 `child_completion_acknowledged`），既避免重复投递，也避免为匹配一个事件克隆整条转录。事件持久化成功后
 还会向进程内 broadcast 通道发送父 thread id；该通道只负责唤醒 server supervisor，丢失或 lag 时由持久
