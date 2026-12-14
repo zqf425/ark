@@ -445,12 +445,11 @@ impl Reactor {
             // The one projection the next turn's replay applies to the same
             // persisted output: identical bytes keep the provider's prompt
             // cache matching across the turn boundary.
-            content: crate::context::project_tool_output_with_ref(
+            content: crate::context::tool_output::project_execution(
                 &execution.content,
-                Some(ark_common::keyed_item_id(&format!(
-                    "tool_call:{}",
-                    call.call_id
-                ))),
+                ark_common::keyed_item_id(&format!("tool_call:{}", call.call_id)),
+                execution.ok,
+                execution.detail.as_deref(),
             ),
             images: Vec::new(),
             tool_call_id: Some(call.call_id.clone()),

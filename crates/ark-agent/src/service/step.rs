@@ -27,8 +27,8 @@ pub fn step(state: TurnState, input: &TurnInput) -> Action {
         (TurnState::AwaitingModel, InputKind::ModelFailed { message }) => {
             finish(TurnOutcome::model_failed(message.clone()))
         }
-        (TurnState::AwaitingModel, InputKind::ContextOverflow { message }) => {
-            if TurnBudget::new(input.limits).compaction_available(&input.progress) {
+        (TurnState::AwaitingModel, InputKind::ContextOverflow { message, retried }) => {
+            if !retried && TurnBudget::new(input.limits).compaction_available(&input.progress) {
                 Action::Compact {
                     keep_recent: input.limits.keep_recent_messages,
                 }
@@ -676,6 +676,7 @@ mod tests {
             limits,
             Progress::default(),
             InputKind::ContextOverflow {
+                retried: false,
                 message: "maximum context length exceeded".into(),
             },
         );
@@ -691,6 +692,7 @@ mod tests {
                 ..Progress::default()
             },
             InputKind::ContextOverflow {
+                retried: false,
                 message: "maximum context length exceeded".into(),
             },
         );

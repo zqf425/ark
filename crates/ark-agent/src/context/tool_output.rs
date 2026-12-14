@@ -32,6 +32,22 @@ const MARKER_RESERVE_BYTES: usize = 256;
 const HEAD_NUMERATOR: usize = 3;
 const HEAD_DENOMINATOR: usize = 4;
 
+/// Preserve the tool outcome in both live and replayed model history.
+/// The dedicated first line survives even when detail looks like source code.
+pub(crate) fn project_execution(
+    output: &str,
+    item_id: ItemId,
+    ok: bool,
+    detail: Option<&str>,
+) -> String {
+    if ok {
+        return project_tool_output_with_ref(output, Some(item_id));
+    }
+    let detail = ark_common::text::truncate_utf8(detail.unwrap_or_default(), 512);
+    let failure = format!("Error: tool execution failed\n{detail}\n{output}");
+    project_tool_output_with_ref(&failure, Some(item_id))
+}
+
 /// Project one tool result into the model-visible form.
 ///
 /// Pure and idempotent per input: the same output always yields the same

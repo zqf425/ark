@@ -1,3 +1,4 @@
+use super::compaction::is_context_overflow_error;
 use super::*;
 
 #[test]
@@ -426,7 +427,7 @@ fn a_rejection_the_clamp_cannot_reach_still_reaches_the_gate() {
 }
 
 #[tokio::test]
-async fn a_fold_that_removed_context_allows_another_overflow_retry() {
+async fn a_fold_cannot_rearm_consecutive_overflow_retries() {
     let mut reactor = reactor(Arc::new(MemoryWriter::new()));
     reactor.machine = TurnMachine::new(crate::domain::TurnLimits {
         context_limit_tokens: 3_000,
@@ -439,12 +440,37 @@ async fn a_fold_that_removed_context_allows_another_overflow_retry() {
         ModelMessage::user("recent request"),
         ModelMessage::assistant("recent answer"),
     ];
-    reactor.context_overflow_retried = true;
+    let rejection = "maximum context length exceeded";
+    let first = reactor.failure_input(rejection.into());
+    assert!(matches!(
+        step(crate::domain::TurnState::AwaitingModel, &first),
+        Action::Compact { .. }
+    ));
 
     reactor.compact(2).await.expect("compaction");
 
-    assert!(
-        !reactor.context_overflow_retried,
-        "the retry this flag guards was spent by the fold that just removed context"
+    let second = reactor.failure_input(rejection.into());
+    assert_eq!(
+        step(crate::domain::TurnState::AwaitingModel, &second),
+        Action::Finish {
+            outcome: TurnOutcome::failed(rejection)
+        }
     );
+}
+
+#[test]
+fn checkpoint_yields_space_to_the_minimum_legal_tail() {
+    let mut reactor = reactor(Arc::new(MemoryWriter::new()));
+    reactor.machine = TurnMachine::new(crate::domain::TurnLimits {
+        context_limit_tokens: 2000,
+        ..crate::domain::TurnLimits::tiny()
+    });
+    let requests: Vec<_> = (0..40)
+        .map(|i| format!("request {i} {}", "a".repeat(180)))
+        .collect();
+    let last = ModelMessage::assistant("z".repeat(900));
+    reactor.history = vec![ModelMessage::user(requests.join("\n")), last.clone()];
+    assert_eq!(reactor.compact_history(1).0, 1);
+    assert_eq!(reactor.history.last().unwrap().content, last.content);
+    assert!(reactor.estimate_request(&reactor.request()) <= 2000 - 1024);
 }

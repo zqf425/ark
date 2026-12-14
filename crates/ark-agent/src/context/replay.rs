@@ -12,6 +12,8 @@ use ark_contract::item::{ItemKind, ItemStatus};
 use ark_contract::ThreadItem;
 use ark_ports::{ModelMessage, ModelRole, ToolCallRef};
 
+use super::tool_output::project_execution;
+#[cfg(test)]
 use super::tool_output::project_tool_output_with_ref;
 
 /// Project the newest checkpoint boundary and its suffix into provider-legal
@@ -50,9 +52,11 @@ pub fn model_history(items: &[ThreadItem]) -> Vec<ModelMessage> {
                     let result = ModelMessage {
                         role: ModelRole::Tool,
                         images: Vec::new(),
-                        content: project_tool_output_with_ref(
+                        content: project_execution(
                             payload.output.as_deref().unwrap_or(""),
-                            Some(item.item_id),
+                            item.item_id,
+                            payload.ok.unwrap_or(item.status != ItemStatus::Failed),
+                            item.detail.as_deref(),
                         ),
                         tool_call_id: Some(payload.call_id.clone()),
                         name: Some(payload.tool.clone()),
@@ -231,6 +235,20 @@ mod tests {
             round_index,
         });
         row
+    }
+
+    #[test]
+    fn failed_tool_replay_keeps_exit_status_without_diagnostic_keywords() {
+        let mut row = tool_item("x", &"a".repeat(800), Some(1));
+        row.status = ItemStatus::Failed;
+        row.tool.as_mut().unwrap().ok = Some(false);
+        row.detail = Some("exit=1".into());
+        let history = model_history(&[row]);
+        let output = &history.last().unwrap().content;
+        assert!(output.contains("exit=1"));
+        assert!(output
+            .lines()
+            .any(crate::context::checkpoint::is_failure_line));
     }
 
     fn user_input_item(

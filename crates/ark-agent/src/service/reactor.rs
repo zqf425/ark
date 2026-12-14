@@ -216,64 +216,6 @@ struct StagedSteering {
     outcomes: Vec<TurnAttachmentOutcome>,
 }
 
-/// Does this provider error say the prompt did not fit the window?
-///
-/// The error reaches the reactor as a rendered string, so this stays a needle
-/// match — but only over phrasings that name the context window itself.
-/// `request too large` is deliberately absent: gateways also answer HTTP 413
-/// with it for body size (a base64 image, not history), and folding history for
-/// that is an irreversible loss that buys nothing. Bare size phrasings
-/// (`too many tokens`, `reduce the length`, `输入长度`) answer field-length and
-/// TPM questions just as well, so they only count next to a window word, and a
-/// quota answer never counts at all.
-fn is_context_overflow_error(message: &str) -> bool {
-    let lower = message.to_ascii_lowercase();
-    if [
-        // OpenAI / DeepSeek / vLLM family.
-        "context length",
-        "context_length",
-        "maximum context",
-        "context window",
-        // Anthropic: "input length and `max_tokens` exceed context limit: …".
-        "context limit",
-        // Chinese gateways.
-        "上下文长度",
-        "上下文窗口",
-        "上下文上限",
-    ]
-    .iter()
-    .any(|needle| lower.contains(needle))
-    {
-        return true;
-    }
-    // Only ever means the prompt itself did not fit.
-    if lower.contains("prompt is too long") || lower.contains("prompt too long") {
-        return true;
-    }
-    if [
-        "429",
-        "rate limit",
-        "rate_limit",
-        "tokens per minute",
-        "quota",
-    ]
-    .iter()
-    .any(|needle| lower.contains(needle))
-    {
-        return false;
-    }
-    let names_context = lower.contains("context") || lower.contains("上下文");
-    names_context
-        && [
-            "input length and",
-            "too many tokens",
-            "reduce the length",
-            "输入长度",
-        ]
-        .iter()
-        .any(|needle| lower.contains(needle))
-}
-
 /// `provider:model` of the client this turn will call. The label is a
 /// turn-time snapshot: a mid-session model switch applies to the next
 /// turn, so only the client itself knows what this turn used.
@@ -592,71 +534,6 @@ impl Reactor {
             .collect()
     }
 
-    fn estimator(&self) -> TokenEstimator {
-        TokenEstimator::new().with_scale(self.token_scale)
-    }
-
-    /// Estimate one request with the cached tool-schema costs, so neither a
-    /// round nor a compaction re-serialises the catalogue.
-    fn estimate_request(&self, request: &ModelRequest) -> u64 {
-        self.estimator()
-            .estimate_request_with_schema_costs(request, &self.tools_schema_cost)
-    }
-
-    fn refresh_prompt_estimate(&mut self) {
-        let estimate = self.estimate_request(&self.request());
-        self.machine.set_prompt_estimate(estimate);
-    }
-
-    /// Fold one provider prompt-token reading into the turn-local calibration.
-    ///
-    /// The heuristic error is systematic (characters per token), not random, so
-    /// one reading of a large prompt already pins the multiplier. Smoothing it
-    /// left a quarter of the error per round, which a two- or three-round turn
-    /// never converges — the gate kept deciding on an estimate the provider had
-    /// already contradicted. Tiny requests are still ignored so mock providers
-    /// and one-token probes cannot dominate the multiplier.
-    fn calibrate_token_estimate(&mut self, actual_prompt_tokens: u64) {
-        if actual_prompt_tokens == 0 {
-            return;
-        }
-        self.last_actual_prompt_tokens = Some(actual_prompt_tokens);
-        let estimated = self.last_prompt_estimate;
-        if estimated < 1_024 {
-            return;
-        }
-        // `estimated` already carries the current multiplier, so the measured
-        // ratio is applied to it instead of replacing it.
-        let calibrated = self.token_scale * actual_prompt_tokens as f64 / estimated as f64;
-        if !calibrated.is_finite() {
-            return;
-        }
-        self.token_scale = self.estimator().with_scale(calibrated).scale();
-    }
-
-    /// A context-length rejection is a lower bound on the real prompt size: the
-    /// request we estimated below the threshold did not fit. Raise the
-    /// multiplier until the estimate reaches the threshold, so the next gate
-    /// sees the overflow instead of sending the same oversized request again.
-    ///
-    /// The multiplier is clamped, so a heuristic that under-reports by more than
-    /// the clamp allows cannot reach the threshold on its own; the provider
-    /// already rejected this prefix, so the gate is told that directly.
-    fn note_context_overflow(&mut self) {
-        let estimated = self.last_prompt_estimate;
-        let limit = self.machine.limits().context_limit_tokens;
-        if estimated == 0 || estimated >= limit {
-            return;
-        }
-        let calibrated = self.token_scale * limit as f64 / estimated as f64;
-        if !calibrated.is_finite() {
-            return;
-        }
-        self.token_scale = self.estimator().with_scale(calibrated).scale();
-        let recalculated = self.estimate_request(&self.request());
-        self.machine.set_prompt_estimate(recalculated.max(limit));
-    }
-
     fn input_of(&self, kind: InputKind) -> TurnInput {
         let input = TurnInput::new(self.machine.limits(), self.machine.progress(), kind);
         match &self.concurrency {
@@ -685,17 +562,7 @@ impl Reactor {
             }
             Round::Failed(message) => {
                 self.commit_steering().await?;
-                if !self.context_overflow_retried
-                    && is_context_overflow_error(&message)
-                    && TurnBudget::new(self.machine.limits())
-                        .compaction_available(&self.machine.progress())
-                {
-                    self.context_overflow_retried = true;
-                    self.note_context_overflow();
-                    Ok(self.input_of(InputKind::ContextOverflow { message }))
-                } else {
-                    Ok(self.input_of(InputKind::ModelFailed { message }))
-                }
+                Ok(self.failure_input(message))
             }
             Round::Aborted => {
                 self.restore_steering();

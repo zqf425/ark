@@ -15,7 +15,142 @@ use crate::context::checkpoint::{is_failure_line, retained_tail_fingerprint};
 /// `[thread plan]\n<rows>`, so a header-less line cannot exist.
 pub(super) const PLAN_RESTATE_PREFIX: &str = "[thread plan]\n";
 
+/// Does this provider error say the prompt did not fit the window?
+///
+/// The error reaches the reactor as a rendered string, so this stays a needle
+/// match — but only over phrasings that name the context window itself.
+/// `request too large` is deliberately absent: gateways also answer HTTP 413
+/// with it for body size (a base64 image, not history), and folding history for
+/// that is an irreversible loss that buys nothing. Bare size phrasings
+/// (`too many tokens`, `reduce the length`, `输入长度`) answer field-length and
+/// TPM questions just as well, so they only count next to a window word, and a
+/// quota answer never counts at all.
+pub(super) fn is_context_overflow_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    if [
+        // OpenAI / DeepSeek / vLLM family.
+        "context length",
+        "context_length",
+        "maximum context",
+        "context window",
+        // Anthropic: "input length and `max_tokens` exceed context limit: …".
+        "context limit",
+        // Chinese gateways.
+        "上下文长度",
+        "上下文窗口",
+        "上下文上限",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+    {
+        return true;
+    }
+    // Only ever means the prompt itself did not fit.
+    if lower.contains("prompt is too long") || lower.contains("prompt too long") {
+        return true;
+    }
+    if [
+        "429",
+        "rate limit",
+        "rate_limit",
+        "tokens per minute",
+        "quota",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+    {
+        return false;
+    }
+    let names_context = lower.contains("context") || lower.contains("上下文");
+    names_context
+        && [
+            "input length and",
+            "too many tokens",
+            "reduce the length",
+            "输入长度",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
 impl Reactor {
+    pub(super) fn estimator(&self) -> TokenEstimator {
+        TokenEstimator::new().with_scale(self.token_scale)
+    }
+
+    /// Estimate one request with the cached tool-schema costs, so neither a
+    /// round nor a compaction re-serialises the catalogue.
+    pub(super) fn estimate_request(&self, request: &ModelRequest) -> u64 {
+        self.estimator()
+            .estimate_request_with_schema_costs(request, &self.tools_schema_cost)
+    }
+
+    pub(super) fn refresh_prompt_estimate(&mut self) {
+        let estimate = self.estimate_request(&self.request());
+        self.machine.set_prompt_estimate(estimate);
+    }
+
+    /// Fold one provider prompt-token reading into the turn-local calibration.
+    ///
+    /// The heuristic error is systematic (characters per token), not random, so
+    /// one reading of a large prompt already pins the multiplier. Smoothing it
+    /// left a quarter of the error per round, which a two- or three-round turn
+    /// never converges — the gate kept deciding on an estimate the provider had
+    /// already contradicted. Tiny requests are still ignored so mock providers
+    /// and one-token probes cannot dominate the multiplier.
+    pub(super) fn calibrate_token_estimate(&mut self, actual_prompt_tokens: u64) {
+        if actual_prompt_tokens == 0 {
+            return;
+        }
+        self.last_actual_prompt_tokens = Some(actual_prompt_tokens);
+        let estimated = self.last_prompt_estimate;
+        if estimated < 1_024 {
+            return;
+        }
+        // `estimated` already carries the current multiplier, so the measured
+        // ratio is applied to it instead of replacing it.
+        let calibrated = self.token_scale * actual_prompt_tokens as f64 / estimated as f64;
+        if !calibrated.is_finite() {
+            return;
+        }
+        self.token_scale = self.estimator().with_scale(calibrated).scale();
+    }
+
+    /// A context-length rejection is a lower bound on the real prompt size: the
+    /// request we estimated below the threshold did not fit. Raise the
+    /// multiplier until the estimate reaches the threshold, so the next gate
+    /// sees the overflow instead of sending the same oversized request again.
+    ///
+    /// The multiplier is clamped, so a heuristic that under-reports by more than
+    /// the clamp allows cannot reach the threshold on its own; the provider
+    /// already rejected this prefix, so the gate is told that directly.
+    pub(super) fn note_context_overflow(&mut self) {
+        let estimated = self.last_prompt_estimate;
+        let limit = self.machine.limits().context_limit_tokens;
+        if estimated == 0 || estimated >= limit {
+            return;
+        }
+        let calibrated = self.token_scale * limit as f64 / estimated as f64;
+        if !calibrated.is_finite() {
+            return;
+        }
+        self.token_scale = self.estimator().with_scale(calibrated).scale();
+        let recalculated = self.estimate_request(&self.request());
+        self.machine.set_prompt_estimate(recalculated.max(limit));
+    }
+
+    pub(super) fn failure_input(&mut self, message: String) -> TurnInput {
+        if !is_context_overflow_error(&message) {
+            return self.input_of(InputKind::ModelFailed { message });
+        }
+        let retried = self.context_overflow_retried;
+        if !retried {
+            self.context_overflow_retried = true;
+            self.note_context_overflow();
+        }
+        self.input_of(InputKind::ContextOverflow { message, retried })
+    }
+
     /// Compact the prefix. The in-memory history is replaced immediately; the
     /// journal records a checkpoint item that becomes the durable boundary for
     /// the next turn (`arkd::wiring::history::conversation_history`).
@@ -26,12 +161,8 @@ impl Reactor {
         let mut request = self.request();
         let prompt_tokens_before = self.estimate_request(&request);
         let (removed, checkpoint, microcompacted_tool_outputs) = self.compact_history(keep_recent);
-        if removed > 0 {
-            // The forced retry this flag guards is spent by the fold that just
-            // removed context: a later rejection in the same turn is a new
-            // overflow and must get its own retry.
-            self.context_overflow_retried = false;
-        }
+        // Only the provider can confirm the new prefix fits. A local fold
+        // cannot refund the turn's single forced overflow retry.
         // Measure the *shortened* history so the budget can decide whether one
         // more compaction is needed. Only a fold that left the prefix above the
         // threshold spends the retry budget: that is the case that can loop
@@ -97,12 +228,24 @@ impl Reactor {
             .limits()
             .context_limit_tokens
             .saturating_sub(COMPACTION_SAFETY_TOKENS);
-        let note_reserve = estimator.estimate_text(&checkpoint_bookkeeping(
-            parts.foldable.len(),
-            parts.foldable.len(),
-            0,
-        ));
-        let checkpoint_budget = target.saturating_sub(fixed_tokens + note_reserve + 4);
+        // A suffix starting with a tool result must also keep the assistant
+        // declaration. Reserve the whole last group before sizing the note.
+        let Some(start) = parts
+            .foldable
+            .iter()
+            .rposition(|row| row.role != ModelRole::Tool)
+        else {
+            return (0, None, 0);
+        };
+        let minimum_tail: u64 = parts.foldable[start..]
+            .iter()
+            .map(|row| estimator.estimate_message(row))
+            .sum();
+        let note_reserve = estimator.estimate_message(&ModelMessage::system(format!(
+            "\n{}",
+            checkpoint_bookkeeping(parts.foldable.len(), parts.foldable.len(), 0)
+        )));
+        let checkpoint_budget = target.saturating_sub(fixed_tokens + note_reserve + minimum_tail);
         let checkpoint_text =
             checkpoint.render_with_token_limit_and_estimator(checkpoint_budget, &estimator);
         let checkpoint_cost = estimator.estimate_message(&ModelMessage::system(format!(
