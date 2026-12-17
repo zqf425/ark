@@ -96,6 +96,8 @@ function useStickToBottom(threadId: string | null, detailReady: boolean): {
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(follow)
     observer.observe(content)
+    // A growing composer shortens the viewport without resizing the messages.
+    observer.observe(node)
     return () => observer.disconnect()
   }, [threadId, detailReady])
 
@@ -289,7 +291,7 @@ export function ThreadStream({
       {/* Active background children stay visible above the canvas even while
           the stream scrolls; the durable list lives in the subagents panel. */}
       <ChildActivityBanner threadId={threadId} />
-      <div className="ark-stream__scroll" ref={scrollRef}>
+      <div className={`ark-stream__scroll${atBottom ? ' is-at-bottom' : ''}`} ref={scrollRef}>
         {/* Inner wrapper exists so a single ResizeObserver can see content
             growth; the flex gaps are inherited so the layout is unchanged. */}
         <div className="ark-stream__content" ref={contentRef}>
@@ -363,12 +365,6 @@ export function ThreadStream({
         </nav>
       ) : null}
 
-      {!atBottom ? (
-        <button type="button" className="ark-stream__jump" onClick={scrollToBottom}>
-          {t('canvas.jumpToLatest')}
-        </button>
-      ) : null}
-
       {/*
         Runtime overrides live inside the composer: model/permission/reasoning,
         the workspace project menu and context/compaction are all toolbar pills,
@@ -378,6 +374,11 @@ export function ThreadStream({
         unsent draft (ready to be sent to the new one).
       */}
       <div className="ark-composer-stack">
+        {!atBottom ? (
+          <button type="button" className="ark-stream__jump" onClick={scrollToBottom}>
+            {t('canvas.jumpToLatest')}
+          </button>
+        ) : null}
         <ChildActivityHint threadId={threadId} />
         <Composer key={threadId ?? ''} threadId={threadId} />
       </div>

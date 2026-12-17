@@ -44,6 +44,12 @@
   padding: 20px max(24px, calc((100% - var(--ark-canvas-width)) / 2)) 14px;
 }
 
+/* Native anchoring during reflow can look like a scroll away from the bottom
+   before ResizeObserver runs. Restore it while the user reads older turns. */
+.ark-stream__scroll.is-at-bottom {
+  overflow-anchor: none;
+}
+
 /*
  * One content wrapper so a single ResizeObserver can observe stream growth
  * instead of reading `scrollHeight` per delta. The gap is inherited from the
@@ -136,8 +142,9 @@
 
 .ark-stream__jump {
   position: absolute;
-  right: 24px;
-  bottom: 128px;
+  /* Keep clear of the turn rail and follow the composer's top edge. */
+  right: 64px;
+  bottom: calc(100% + 12px);
   border: 1px solid var(--ark-border);
   border-radius: var(--ark-radius-sm);
   background: color-mix(in srgb, var(--ark-bg-raised) 88%, transparent);

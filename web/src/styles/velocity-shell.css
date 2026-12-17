@@ -811,8 +811,7 @@ body,
   padding-bottom: 20px;
 }
 
-/* Direct children are lifted to `position: relative` by backdrop.css; the rail
-   and the jump pill must win that cascade to stay pinned over the canvas. */
+/* Override backdrop.css's relative positioning to keep the rail pinned. */
 .ark-stream > nav.ark-jumprail {
   position: absolute;
   right: 12px;
@@ -828,10 +827,6 @@ body,
   opacity: 0.75;
   transition: opacity 0.18s ease;
   z-index: 4;
-}
-
-.ark-stream > .ark-stream__jump {
-  position: absolute;
 }
 
 .ark-jumprail:hover {

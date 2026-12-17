@@ -231,7 +231,9 @@
 - 组件状态按 feature 拆分，避免重建旧 `Workbench.tsx` 巨型组件；UI 变更应进行实际浏览器验证。
 - [会话首次定位](../requirements/thread-scroll.md)由 `ThreadStream` 的 `useStickToBottom` 负责。
   会话详情就绪后，`useLayoutEffect` 在绘制前用 `behavior: 'instant'` 定位到底部，跳过容器的平滑滚动。
-  后续由 `ResizeObserver` 监听消息内容高度，仅在用户仍处于底部时跟随，避免逐个 token 测量布局。
+  同一个 `ResizeObserver` 监听消息内容和滚动区的尺寸，避免逐个 token 测量布局。停在底部时由组件
+  跟随最新消息，关闭浏览器的滚动锚定，防止窗口变宽或变窄时的自动滚动被误判为上翻。上翻后恢复浏览器锚定。
+  「跳到最新」相对 `.ark-composer-stack` 上沿定位，避开右侧回合导航，随输入区高度变化移动。
 - 会话流按回合分组渲染：一回合内除最后一条有可见文本的助手消息外的全部行（reasoning、tool_call、
   tool_result 与中间叙述）收进一张可折叠"执行过程"卡，**卡内行保持真实
   事件顺序**——中间叙述与工具调用按发生顺序穿插，不再把所有工具抽到回复之前；运行中自动展开、结束

@@ -44,31 +44,54 @@ it('shows the latest message before paint when history arrives after thread sele
     }], 10, { pending_approvals: [], pending_user_inputs: [] })
   })
   expect(beforePaint).toHaveBeenCalledWith({ top: 4200, behavior: 'instant' })
+  expect(viewport.classList.contains('is-at-bottom')).toBe(true)
   expect(harness.host.querySelector('.ark-stream__jump')).toBeNull()
 })
 
-it('follows late layout changes instantly until the user scrolls up', async () => {
-  let resize: () => void
+it('follows content and viewport size changes until the user scrolls up', async () => {
+  const resize = new Map<Element, () => void>()
   vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: () => void) { resize = callback }
-    observe() {}
-    disconnect() {}
+    constructor(private readonly callback: () => void) {}
+    observe(target: Element) { resize.set(target, this.callback) }
+    disconnect() { resize.clear() }
   })
   const store = useCodeSessionStore.getState()
   store.setDetailStatus('loading')
   harness = await mountWithProviders(<ThreadStream threadId="a" />)
   const viewport = harness.host.querySelector<HTMLDivElement>('.ark-stream__scroll')!
+  const content = viewport.querySelector('.ark-stream__content')!
   const scrollTo = vi.fn()
   viewport.scrollTo = scrollTo
   await act(async () => store.setDetailStatus('ready'))
   scrollTo.mockClear()
   Object.defineProperty(viewport, 'scrollHeight', { value: 5000 })
-  resize!()
+  resize.get(content)?.()
+  expect(scrollTo).toHaveBeenCalledWith({ top: 5000, behavior: 'instant' })
+  scrollTo.mockClear()
+  resize.get(viewport)?.()
   expect(scrollTo).toHaveBeenCalledWith({ top: 5000, behavior: 'instant' })
 
   viewport.scrollTop = 200
   await act(async () => { viewport.dispatchEvent(new Event('scroll')) })
-  expect(harness.host.querySelector('.ark-stream__jump')).not.toBeNull()
-  resize!()
+  expect(viewport.classList.contains('is-at-bottom')).toBe(false)
+  resize.get(content)?.()
+  resize.get(viewport)?.()
   expect(scrollTo).toHaveBeenCalledTimes(1)
+})
+
+it('anchors jump to latest to the variable-height composer and hides it on return', async () => {
+  useCodeSessionStore.getState().setDetailStatus('loading')
+  harness = await mountWithProviders(<ThreadStream threadId="a" />)
+  const viewport = harness.host.querySelector<HTMLDivElement>('.ark-stream__scroll')!
+  viewport.scrollTo = vi.fn()
+  await act(async () => useCodeSessionStore.getState().setDetailStatus('ready'))
+  Object.defineProperty(viewport, 'scrollHeight', { value: 5000 })
+  viewport.scrollTop = 200
+  await act(async () => { viewport.dispatchEvent(new Event('scroll')) })
+
+  const jump = harness.host.querySelector<HTMLButtonElement>('.ark-composer-stack > .ark-stream__jump')
+  expect(jump).not.toBeNull()
+  await act(async () => jump!.click())
+  expect(viewport.scrollTop).toBe(viewport.scrollHeight)
+  expect(harness.host.querySelector('.ark-stream__jump')).toBeNull()
 })
