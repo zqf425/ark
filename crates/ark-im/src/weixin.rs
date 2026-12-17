@@ -53,7 +53,7 @@ fn transport_error(message: impl Into<String>) -> ArkError {
 fn base_info() -> serde_json::Value {
     serde_json::json!({
         "channel_version": "2.4.3",
-        "bot_agent": "ark/0.4.0",
+        "bot_agent": concat!("ark/", env!("CARGO_PKG_VERSION")),
     })
 }
 
@@ -487,6 +487,16 @@ impl WeixinLoginFlow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bot_agent_tracks_the_ark_version_without_changing_the_protocol() {
+        let info = base_info();
+        assert_eq!(
+            info["bot_agent"],
+            format!("ark/{}", env!("CARGO_PKG_VERSION"))
+        );
+        assert_eq!(info["channel_version"], "2.4.3");
+    }
 
     #[test]
     fn text_extraction_scopes_to_text_and_voice_items() {
