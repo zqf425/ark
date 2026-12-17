@@ -34,11 +34,20 @@
 4. **CORS 白名单而非通配符。** 仅允许 Tauri 自身的跨平台 origin，外部网页不能通过浏览器跨域读取本地 Agent
    API。应用仍仅绑定 loopback。
 
+## 发布版本与归档（当前实现）
+
+根目录 `package.json` 的 `version` 是发布版本入口。修改后在仓库根执行 `npm run build`，
+在启动 Tauri 前同步桌面、Web、Tauri 和 Cargo 工作区版本。运行时与状态栏继续报告实际后端版本。
+
+Windows 正式构建成功后，将本次生成且文件版本与根版本一致的 NSIS 安装包归档到仓库根
+`releases/`。保留其他版本，同版本重新构建成功后替换原包。归档目录由仓库统一忽略。
+
 ## 验收
 
 - 在具备 Windows GNU linker 和 WebView2 的环境，`npm run dev` 打开 ark 原生窗口，并由它启动或复用专属的
   18791 `arkd`。
-- 打包命令产出携带同 target triple `arkd` sidecar 的 NSIS 安装包。
+- 打包命令产出携带同 target triple `arkd` sidecar 的 NSIS 安装包。自定义 Cargo 目标目录时
+  仍归档到根 `releases/`。构建失败、只有旧包或版本不一致时不覆盖已有归档。
 - 生产 Web 请求指向 loopback，CORS 预检仅接受 Tauri origin、允许的 HTTP 方法和必要 headers。
 - `ark-agent`、`ark-plugin`、Provider、MCP 和现有 HTTP/SSE wire 契约无桌面实现分支。
 - 回合终态在窗口失焦时投递系统级通知（Windows toast / macOS 横幅）：外壳只提供文本进文本出的

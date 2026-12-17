@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:web": "node scripts/dev-web.mjs",
-    "build": "tauri build --config src-tauri/tauri.release.conf.json",
+    "build": "node scripts/release.mjs",
     "build:web": "node scripts/build-web.mjs",
     "prepare:sidecar": "node scripts/prepare-sidecar.mjs",
     "test": "node --test scripts/*.test.mjs",

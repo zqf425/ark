@@ -1,4 +1,5 @@
 /target
+/releases/
 /.tmp
 /.worktrees
 /web/node_modules

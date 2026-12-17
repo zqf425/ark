@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { resolveCargoTargetDir } from './prepare-sidecar.mjs'
+import { sidecarArtifact } from './prepare-sidecar.mjs'
 import { DEV_PORTS, isDevStackProcess } from './dev.mjs'
 
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -148,7 +148,8 @@ test('release configuration is the only place that embeds the arkd sidecar', () 
   assert.deepEqual(config.bundle.externalBin, ['binaries/arkd'])
 
   const desktopPackage = readJson(resolve(desktopRoot, 'package.json'))
-  assert.equal(desktopPackage.scripts.build, 'tauri build --config src-tauri/tauri.release.conf.json')
+  assert.equal(desktopPackage.scripts.build, 'node scripts/release.mjs')
+  assert.equal(readJson(resolve(repositoryRoot, 'package.json')).scripts.build, 'npm --prefix apps/ark-desktop run build --')
 })
 
 test('managed runtime keeps process-group teardown explicit', () => {
@@ -200,14 +201,12 @@ test('desktop verification checks the Rust host in the existing CI job', () => {
   assert.match(workflow, /run: \.\/scripts\/verify\.ps1 -Scope desktop/)
 })
 
-test('sidecar preparation resolves default and isolated Cargo target directories', () => {
-  assert.equal(resolveCargoTargetDir(repositoryRoot, undefined), resolve(repositoryRoot, 'target'))
-  assert.equal(resolveCargoTargetDir(repositoryRoot, '   '), resolve(repositoryRoot, 'target'))
-  assert.equal(
-    resolveCargoTargetDir(repositoryRoot, 'artifacts/cargo-target'),
-    resolve(repositoryRoot, 'artifacts/cargo-target')
-  )
-
-  const absoluteTargetDir = resolve(repositoryRoot, '..', 'isolated-cargo-target')
-  assert.equal(resolveCargoTargetDir(repositoryRoot, absoluteTargetDir), absoluteTargetDir)
+test('sidecar uses the executable reported by Cargo even under a configured target triple', () => {
+  for (const dir of ['target', 'isolated build', 'custom/x86_64-pc-windows-msvc']) {
+    const executable = resolve(repositoryRoot, dir, 'release/arkd.exe')
+    const artifact = { reason: 'compiler-artifact', target: { name: 'arkd' }, executable }
+    const messages = [{ reason: 'build-script-executed' }, artifact, { reason: 'build-finished' }]
+    assert.equal(sidecarArtifact(messages.map((entry) => JSON.stringify(entry)).join('\n')), executable)
+  }
+  assert.throws(() => sidecarArtifact('{"reason":"build-finished"}\n'), /arkd/)
 })

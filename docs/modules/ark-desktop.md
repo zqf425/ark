@@ -23,9 +23,18 @@ Tauri 2.12 及其 shell plugin 的最低 Rust 版本为 1.90，因此 `ark-deskt
   Windows 下 supervisor 用当前 Node 直接执行 `@tauri-apps/cli/tauri.js`；npm 生成的无扩展名 `#!/bin/sh`
   shim 无法由 `CreateProcess` 启动，直接用 `spawn` 会报 `ENOENT`。Unix 继续走 `.bin/tauri`，两种路径
   启动的都是同一个 `tauri dev` 进程树，退出回收语义不变。
-- 发布：打包前先编译 `arkd`，按当前 Rust target triple 复制为 Tauri `externalBin`；sidecar 准备脚本从 Cargo 实际使用的 `CARGO_TARGET_DIR` 读取产物，未设置时回退仓库 `target`。仅 `tauri.release.conf.json`
+- 发布：根目录 `npm run build` 转入桌面的 `scripts/release.mjs`。脚本以根 `package.json` 版本为准，
+  在 Tauri 读取配置前同步桌面和 Web 的 npm 清单与锁文件、`tauri.conf.json` 以及 Cargo
+  `workspace.package.version`。Cargo 构建时更新工作区锁文件。通过 `cargo metadata` 确认
+  `target_directory` 后为 Tauri 和 sidecar 传入同一绝对 `CARGO_TARGET_DIR`。
+  打包前先编译 `arkd`，从 Cargo 的 `compiler-artifact.executable` 读取实际文件路径，
+  按当前 Rust target triple 复制为 Tauri `externalBin`。仅 `tauri.release.conf.json`
   声明这个发布产物，开发和普通 `cargo check` 不依赖它。外壳从 sidecar 启动它。
   发布构建将 `VITE_ARK_BASE_URL` 固定为受限的 loopback 地址，不能把生产 API 请求误发给 WebView 自身。
+- Windows 归档：对比构建前后的 `release/bundle/nsis`，兼容带目标三元组的子目录。
+  CLI 成功后把唯一匹配版本号的新包复制到根 `releases/` 下的临时文件，
+  核对 Windows `ProductVersion` 后再重命名到正式文件名。
+  旧归档不会因构建失败而丢失。详见[桌面交付需求](../requirements/desktop-shell.md)。
 - 复用：如果 `127.0.0.1:18791` 已有监听，外壳只在 `/health` 响应确认它是 arkd 时复用；未知服务会显示
   端口冲突，绝不终止或连接它。由外壳启动的 sidecar 由其显式持有，并在退出时先请求优雅停机、等待进程退出，
   超时才通过进程组/Job Object 强制回收。
@@ -134,7 +143,7 @@ target 会按 `bundle.icon` 找第一个 `.png` 条目（找不到就回退硬�
 
 ## 验证
 
-- `node --test apps/ark-desktop/scripts/desktop-layout.test.mjs` 验证根 `npm run dev`、Tauri 与 Vite 编排配置
+- `npm --prefix apps/ark-desktop test` 验证版本同步、归档校验和旧包保护、根 `npm run dev`、Tauri 与 Vite 编排配置
   （含系统通知命令的桥接断言）、外部链接使用 opener plugin、NSIS sidecar 精确路径终止及本地/CI 门禁命令。
 - `cargo test -p ark-desktop` 覆盖 health 响应判定、就绪等待、托管运行时停机（已退出不发送/不等待、超时前不
   终止、提前退出不等满预算、退出后清理自有进程组）与导航守卫的 origin 判定。

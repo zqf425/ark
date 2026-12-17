@@ -66,7 +66,7 @@ function Invoke-ContractChecks {
 function Invoke-DesktopChecks {
     Enable-GnuToolchain
     Invoke-CheckedNative cargo @('check', '-p', 'ark-desktop')
-    Invoke-CheckedNative node @('--test', 'apps/ark-desktop/scripts/desktop-layout.test.mjs')
+    Invoke-CheckedNative node @('--test', 'apps/ark-desktop/scripts/desktop-layout.test.mjs', 'apps/ark-desktop/scripts/release.test.mjs')
     Invoke-CheckedNative npm @('--prefix', 'apps/ark-desktop', 'run', 'build:web')
 }
 
