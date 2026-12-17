@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, EmptyState, Icon } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import { useCodeSessionStore } from '../state/store'
@@ -45,7 +45,7 @@ const BOTTOM_THRESHOLD = 32
  * observed directly: a ResizeObserver coalesces a burst of tokens into at most
  * one scroll write per frame, and no render depends on the row count at all.
  */
-function useStickToBottom(threadId: string | null): {
+function useStickToBottom(threadId: string | null, detailReady: boolean): {
   scrollRef: React.RefObject<HTMLDivElement>
   contentRef: React.RefObject<HTMLDivElement>
   atBottom: boolean
@@ -80,27 +80,24 @@ function useStickToBottom(threadId: string | null): {
     return () => node.removeEventListener('scroll', measure)
   }, [measure, threadId])
 
-  useEffect(() => {
-    const content = contentRef.current
-    if (!content || typeof ResizeObserver === 'undefined') return undefined
-    const observer = new ResizeObserver(() => {
-      const node = scrollRef.current
-      if (!node || !atBottomRef.current) return
-      node.scrollTop = node.scrollHeight
-    })
-    observer.observe(content)
-    return () => observer.disconnect()
-  }, [threadId])
-
-  // Switching threads lands on the newest row, exactly like the old
-  // per-render effect did for a fresh, changed item list.
-  useEffect(() => {
+  // History arrives after selection. Align it before paint and bypass the
+  // viewport's smooth scrolling, which is reserved for manual navigation.
+  useLayoutEffect(() => {
     const node = scrollRef.current
-    if (!node) return
-    node.scrollTop = node.scrollHeight
+    const content = contentRef.current
+    if (!detailReady || !node || !content) return
+    const follow = () => {
+      if (atBottomRef.current) node.scrollTo({ top: node.scrollHeight, behavior: 'instant' })
+    }
     atBottomRef.current = true
     setAtBottom(true)
-  }, [threadId])
+    follow()
+
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(follow)
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [threadId, detailReady])
 
   return { scrollRef, contentRef, atBottom, scrollToBottom }
 }
@@ -197,7 +194,7 @@ export function ThreadStream({
     [visibleItemView, liveItemCount]
   )
 
-  const { scrollRef, contentRef, atBottom, scrollToBottom } = useStickToBottom(threadId)
+  const { scrollRef, contentRef, atBottom, scrollToBottom } = useStickToBottom(threadId, detailStatus === 'ready')
 
   const resolveApprovalLocally = useCodeSessionStore((s) => s.noteApprovalResolved)
   const answerInputLocally = useCodeSessionStore((s) => s.noteUserInputAnswered)
