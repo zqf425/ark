@@ -37,10 +37,10 @@ test('desktop package routes dev through the lifetime-bound supervisor', () => {
   assert.match(supervisor, /spawn\(tauriLaunch\.command, \[\.\.\.tauriLaunch\.args, 'dev'\]/)
 })
 
-test('dev supervisor sweeps exactly the ports the dev stack owns', () => {
+test('dev cleanup must leave an independently started runtime alone', () => {
   const config = readJson(resolve(desktopRoot, 'src-tauri', 'tauri.conf.json'))
   const devPort = new URL(config.build.devUrl).port
-  assert.deepEqual([...DEV_PORTS].sort(), ['18791', devPort].sort())
+  assert.deepEqual(DEV_PORTS, [devPort])
 })
 
 test('dev supervisor only kills processes that belong to the ark dev stack', () => {

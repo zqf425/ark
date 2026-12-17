@@ -620,6 +620,10 @@
 
 ## 桌面宿主边界
 
+宿主在启动前判定 18791 上的运行时能否复用。若宿主报告版本或端口冲突，`App` 通过
+`shared/desktop.ts` 读取冲突信息，仅显示中英文提示，不挂载工作台、发起业务请求或干预已有服务。
+正常进入工作台后，状态栏仍显示实际运行时返回的版本。
+
 `apps/ark-desktop` 是已实现的 Tauri 窗口和本地 `arkd` 生命周期宿主。它不会成为 web 的业务 API：生产构建
 仅通过 `VITE_ARK_BASE_URL` 将既有 typed HTTP/SSE client 指向受限 loopback 运行时；开发仍使用 Vite proxy。
 不得在 React 组件中引入 Tauri command、shell/plugin API 或 provider/Agent 分支。桌面壳的原生能力只经

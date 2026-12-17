@@ -5,11 +5,8 @@
 //   npm run dev → 本脚本 → tauri dev → vite (:5273) + ark 桌面 app → arkd (:18791)
 //
 // Two guarantees:
-// 1. Ctrl+C / killing the npm command tears down tauri's whole process group,
-//    then sweeps any leftover dev-stack listener on the dev ports. Nothing
-//    keeps listening after the command dies — npm layers and IDE terminals
-//    swallow or misroute signals, so relying on tauri's own cleanup is not
-//    enough (see the `wait: false` beforeDevCommand in tauri.conf.json).
+// 1. Ctrl+C tears down tauri's process group and sweeps the Vite listener
+//    from the asynchronous beforeDevCommand. The host owns arkd cleanup.
 // 2. Quitting the desktop app ends the npm command: tauri dev exits with the
 //    app, this supervisor sweeps leftovers (e.g. an arkd that outlived a
 //    killed app) and exits, which ends the npm chain the same way.
@@ -24,9 +21,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-// Keep in sync with: vite dev server (tauri.conf.json `build.devUrl`) and the
-// local arkd runtime (src-tauri/src/runtime.rs `RUNTIME_ADDRESS`).
-export const DEV_PORTS = ['5273', '18791']
+// Only the Rust host knows whether it started arkd. Never sweep a runtime
+// by port: it may belong to a separate session, even after a version conflict.
+export const DEV_PORTS = ['5273']
 
 const TEARDOWN_GRACE_MS = 1500
 const SWEEP_GRACE_MS = 400

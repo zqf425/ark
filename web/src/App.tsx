@@ -7,7 +7,8 @@
  * styling decisions beyond choosing a scene.
  */
 import { useEffect, useRef } from 'react'
-import { ErrorBoundary } from './shared/ui'
+import { EmptyState, ErrorBoundary } from './shared/ui'
+import { desktopRuntimeConflict } from './shared/desktop'
 import { useI18n } from './shared/i18n'
 import { useCodeSessionStore } from './features/code-session/state/store'
 import { useThreadList } from './features/code-session/hooks/use-thread-list'
@@ -48,6 +49,23 @@ function useSubagentAutoReveal(): void {
 }
 
 export function App(): JSX.Element {
+  const conflict = desktopRuntimeConflict()
+  const { t } = useI18n()
+  if (!conflict) return <Workspace />
+  const [expected, actual] = conflict
+  return (
+    <main className="ark-stream ark-stream--empty">
+      <div className="ark-stream__emptycall" role="alert">
+        <EmptyState
+          title={t(actual ? 'console.runtime.versionConflict' : 'console.runtime.portConflict')}
+          hint={actual ? t('console.runtime.versionHint', { expected, actual }) : t('console.runtime.portHint')}
+        />
+      </div>
+    </main>
+  )
+}
+
+function Workspace(): JSX.Element {
   const { t } = useI18n()
   const view = useViewStore((state) => state.view)
   const activeThreadId = useCodeSessionStore((s) => s.activeThreadId)

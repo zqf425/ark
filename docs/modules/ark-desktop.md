@@ -35,9 +35,11 @@ Tauri 2.12 及其 shell plugin 的最低 Rust 版本为 1.90，因此 `ark-deskt
   CLI 成功后把唯一匹配版本号的新包复制到根 `releases/` 下的临时文件，
   核对 Windows `ProductVersion` 后再重命名到正式文件名。
   旧归档不会因构建失败而丢失。详见[桌面交付需求](../requirements/desktop-shell.md)。
-- 复用：如果 `127.0.0.1:18791` 已有监听，外壳只在 `/health` 响应确认它是 arkd 时复用；未知服务会显示
-  端口冲突，绝不终止或连接它。由外壳启动的 sidecar 由其显式持有，并在退出时先请求优雅停机、等待进程退出，
-  超时才通过进程组/Job Object 强制回收。
+- 复用：如果 `127.0.0.1:18791` 已有监听，外壳解析完整且有大小上限的 `/health` 响应。
+  只有状态正常、含运行时长且与桌面版本一致的 arkd 才复用。初次探测和启动等待共用判定。
+  遇到异版或未知服务时，外壳在页面初始化前提供冲突信息，页面只显示本地化提示，不启动工作台请求。
+  开发脚本退出时只按端口清理 Vite，不按端口清理 arkd。外壳以子进程输出的监听成功消息确认端口归属。
+  仅在确认自有子进程已监听且仍存活时请求优雅停机，超时后通过进程组或 Job Object 回收。
 
 Windows 发布构建必须使用 GUI 子系统（`main.rs` 的 `windows_subsystem = "windows"`）：控制台子系统会额外显示
 一个黑色控制台窗口，用户关闭该窗口会向挂在其上的进程发送关闭信号，导致桌面壳和 sidecar 一起退出。Debug
@@ -70,7 +72,7 @@ Windows 发布构建必须使用 GUI 子系统（`main.rs` 的 `windows_subsyste
 
 ### 托管运行时停机
 
-`ManagedRuntime` 同时持有 `CommandChild` 与事件监听任务共享的 `exited` 标志。退出时若 leader 已退出，
+`ManagedRuntime` 持有 `CommandChild` 及与监听任务共享的 `bound`、`exited` 标志。退出时若 leader 未确认监听或已退出，
 不发送请求、不等待；否则用标准库 `TcpStream` 向 `127.0.0.1:18791` 同步发送
 `POST /v1/shutdown`（`Content-Length: 0`），每 100 ms 检查退出标志，最多等待 12 秒，为服务端 10 秒 drain
 留出进程收尾余量。leader 已退出、等待中退出或超时后，都显式调用一次 `CommandChild::kill()` 回收该 child

@@ -52,24 +52,14 @@ pub struct ManagedRuntime(Mutex<Option<ManagedProcess>>);
 struct ManagedProcess {
     child: tauri_plugin_shell::process::CommandChild,
     exited: Arc<AtomicBool>,
+    bound: Arc<AtomicBool>,
 }
 
-/// Start the local runtime unless a verified `arkd` listener already owns its port.
-///
-/// A listener with a different health response is rejected rather than reused
-/// or killed. That prevents a desktop window from talking to an unrelated local
-/// service and preserves the single-writer invariant for its data directory.
+/// Start arkd for this AppHandle or show the existing listener's status.
+/// Returns a Tauri result for window creation or process startup.
 pub fn launch(app: &AppHandle) -> tauri::Result<()> {
-    match probe_existing_listener() {
-        // A verified arkd already owns the port: the page can load right away.
-        Some(true) => return create_main_window(app),
-        Some(false) => {
-            return Err(tauri::Error::Anyhow(anyhow::anyhow!(
-                "desktop runtime port {RUNTIME_ADDRESS} is occupied by a non-arkd service"
-            )))
-        }
-        // Port is free: spawn the runtime and gate the window on readiness.
-        None => {}
+    if let Some(listener) = probe_existing_listener() {
+        return create_main_window(app, Some(listener));
     }
 
     let command = runtime_command(app)?;
@@ -80,9 +70,11 @@ pub fn launch(app: &AppHandle) -> tauri::Result<()> {
     // watcher aborts as soon as the child dies instead of burning its whole
     // timeout against a process that will never bind.
     let exited = Arc::new(AtomicBool::new(false));
+    let bound = Arc::new(AtomicBool::new(false));
     app.state::<ManagedRuntime>().set(ManagedProcess {
         child,
         exited: exited.clone(),
+        bound: bound.clone(),
     });
 
     tauri::async_runtime::spawn({
@@ -91,7 +83,13 @@ pub fn launch(app: &AppHandle) -> tauri::Result<()> {
             while let Some(event) = events.recv().await {
                 match event {
                     CommandEvent::Stdout(line) => {
-                        console(&format!("arkd: {}", String::from_utf8_lossy(&line)))
+                        let line = String::from_utf8_lossy(&line);
+                        // A same-version service can win the race while cargo is
+                        // building. Only our child's bind announcement proves ownership.
+                        if line.trim() == format!("arkd listening on {RUNTIME_ADDRESS}") {
+                            bound.store(true, Ordering::Release);
+                        }
+                        console(&format!("arkd: {line}"))
                     }
                     CommandEvent::Stderr(line) => {
                         console(&format!("arkd: {}", String::from_utf8_lossy(&line)))
@@ -118,8 +116,8 @@ pub fn launch(app: &AppHandle) -> tauri::Result<()> {
 /// show its own error state instead of the app appearing not to start.
 async fn readiness_watch(app: AppHandle, exited: Arc<AtomicBool>) {
     let timeout = ready_timeout();
-    let ready = wait_until_ready(probe_existing_listener, exited.clone(), timeout).await;
-    if !ready {
+    let listener = wait_until_ready(probe_existing_listener, exited.clone(), timeout).await;
+    if listener.is_none() {
         // This console is the only diagnosis surface for a failed dev start:
         // the shell installs no logger, so a `log` record would be dropped and
         // the child output forwarded above is all the user can act on.
@@ -134,7 +132,7 @@ async fn readiness_watch(app: AppHandle, exited: Arc<AtomicBool>) {
             ));
         }
     }
-    if let Err(error) = create_main_window(&app) {
+    if let Err(error) = create_main_window(&app, listener) {
         console(&format!("failed to create the main window: {error}"));
     }
 }
@@ -148,22 +146,24 @@ fn console(line: &str) {
     let _ = writeln!(std::io::stderr(), "{line}");
 }
 
-/// Poll the health probe until it reports a verified arkd, the process exits,
-/// or the timeout elapses. Returns whether the runtime became ready.
-async fn wait_until_ready<F>(mut probe: F, exited: Arc<AtomicBool>, timeout: Duration) -> bool
+/// A newly bound sidecar may not serve HTTP yet. Retry incomplete probes
+/// within the startup budget, but surface a confirmed version conflict at once.
+async fn wait_until_ready<F>(
+    mut probe: F,
+    exited: Arc<AtomicBool>,
+    timeout: Duration,
+) -> Option<Listener>
 where
-    F: FnMut() -> Option<bool>,
+    F: FnMut() -> Option<Listener>,
 {
     let deadline = Instant::now() + timeout;
     loop {
-        if probe() == Some(true) {
-            return true;
-        }
-        if exited.load(Ordering::Relaxed) {
-            return false;
-        }
-        if Instant::now() >= deadline {
-            return false;
+        let result = probe();
+        if matches!(result, Some(Listener::Compatible | Listener::Mismatch(_)))
+            || exited.load(Ordering::Relaxed)
+            || Instant::now() >= deadline
+        {
+            return result;
         }
         tokio::time::sleep(READY_POLL_INTERVAL).await;
     }
@@ -181,7 +181,7 @@ fn ready_timeout() -> Duration {
 /// Create the app window with the settings that used to live in
 /// `tauri.conf.json` (`windows[0]`); the label must stay `"main"` so the
 /// `default` capability keeps applying.
-fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
+fn create_main_window(app: &AppHandle, listener: Option<Listener>) -> tauri::Result<()> {
     // Only a dev build trusts `build.devUrl`: a release binary must not
     // whitelist a local Vite origin just because the key survived in the
     // generated config (`is_dev` is false once `custom-protocol` is on).
@@ -192,7 +192,11 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
     };
     let navigator = app.clone();
     let popup = app.clone();
-    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default());
+    if let Some(script) = conflict_script(listener) {
+        builder = builder.initialization_script(script);
+    }
+    let window = builder
         .title("ark")
         .inner_size(1440.0, 920.0)
         .min_inner_size(960.0, 640.0)
@@ -266,41 +270,92 @@ fn open_in_browser(app: &AppHandle, url: &tauri::Url) {
     }
 }
 
-/// `None` means the port is currently free; `Some(false)` is an unknown service.
-fn probe_existing_listener() -> Option<bool> {
-    let address = match RUNTIME_ADDRESS.to_socket_addrs() {
-        Ok(mut addrs) => addrs.next()?,
-        Err(_) => return None,
-    };
-    let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(100)).ok()?;
-    stream
-        .set_read_timeout(Some(Duration::from_millis(250)))
-        .ok()?;
-    stream
-        .set_write_timeout(Some(Duration::from_millis(250)))
-        .ok()?;
-    stream
-        .write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
-        .ok()?;
-
-    let mut response = [0_u8; 2_048];
-    let count = stream.read(&mut response).ok()?;
-    Some(is_arkd_health_response(
-        std::str::from_utf8(&response[..count]).unwrap_or_default(),
-    ))
+#[derive(Debug, PartialEq)]
+enum Listener {
+    Compatible,
+    Mismatch(String),
+    Unknown,
 }
 
-fn is_arkd_health_response(response: &str) -> bool {
-    response.starts_with("HTTP/1.1 200")
-        && response.contains("\"status\":\"ok\"")
-        && response.contains("\"version\":")
+fn probe_existing_listener() -> Option<Listener> {
+    probe_listener(([127, 0, 0, 1], RUNTIME_PORT).into())
+}
+
+fn probe_listener(address: std::net::SocketAddr) -> Option<Listener> {
+    // Windows can time out on a free loopback port before it reports refusal.
+    // Once connected, a read timeout is an unknown owner, never a free port.
+    use std::io::ErrorKind::{ConnectionRefused, TimedOut};
+    match TcpStream::connect_timeout(&address, Duration::from_millis(100)) {
+        Ok(stream) => Some(read_health(stream).unwrap_or(Listener::Unknown)),
+        Err(error) if matches!(error.kind(), ConnectionRefused | TimedOut) => None,
+        Err(_) => Some(Listener::Unknown),
+    }
+}
+
+fn read_health(mut stream: TcpStream) -> std::io::Result<Listener> {
+    let timeout = Duration::from_millis(500);
+    stream.set_write_timeout(Some(timeout))?;
+    stream.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")?;
+    let deadline = Instant::now() + timeout;
+    let mut response = [0_u8; 4096];
+    let mut used = 0;
+    while used < response.len() && Instant::now() < deadline {
+        stream.set_read_timeout(Some(deadline.saturating_duration_since(Instant::now())))?;
+        let count = stream.read(&mut response[used..])?;
+        if count == 0 {
+            return Ok(classify_health(&response[..used]));
+        }
+        used += count;
+    }
+    Ok(Listener::Unknown)
+}
+
+fn classify_health(response: &[u8]) -> Listener {
+    let Some((headers, body)) = std::str::from_utf8(response)
+        .ok()
+        .and_then(|text| text.split_once("\r\n\r\n"))
+    else {
+        return Listener::Unknown;
+    };
+    let Ok(health) = serde_json::from_str::<serde_json::Value>(body) else {
+        return Listener::Unknown;
+    };
+    if !headers.starts_with("HTTP/1.1 200 ")
+        || health["status"] != "ok"
+        || !health["uptime_ms"].is_u64()
+    {
+        return Listener::Unknown;
+    }
+    match health["version"].as_str() {
+        Some(env!("CARGO_PKG_VERSION")) => Listener::Compatible,
+        Some(version) if !version.is_empty() && version.len() <= 128 => {
+            Listener::Mismatch(version.to_owned())
+        }
+        _ => Listener::Unknown,
+    }
+}
+
+fn conflict_script(listener: Option<Listener>) -> Option<String> {
+    let actual = match listener {
+        Some(Listener::Compatible) => return None,
+        Some(Listener::Mismatch(version)) => Some(version),
+        Some(Listener::Unknown) | None => None,
+    };
+    // The health body is untrusted. Serialize it as data before the page starts.
+    let versions = serde_json::json!([env!("CARGO_PKG_VERSION"), actual]);
+    Some(format!("window.__ARK_RUNTIME_CONFLICT__ = {versions};"))
 }
 
 /// Drain the managed runtime, then reclaim its owned process group.
 pub fn shutdown(app: &AppHandle) {
-    if let Some(ManagedProcess { child, exited }) = app.state::<ManagedRuntime>().take() {
+    if let Some(ManagedProcess {
+        child,
+        exited,
+        bound,
+    }) = app.state::<ManagedRuntime>().take()
+    {
         let result = wait_for_runtime_shutdown(
-            || exited.load(Ordering::Acquire),
+            || exited.load(Ordering::Acquire) || !bound.load(Ordering::Acquire),
             || request_runtime_shutdown(RUNTIME_ADDRESS),
             || child.kill().map_err(|error| error.to_string()),
             SHUTDOWN_TIMEOUT,
@@ -473,13 +528,80 @@ mod tests {
     }
 
     #[test]
+    fn unused_loopback_port_allows_sidecar_startup() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        assert_eq!(probe_listener(address), None);
+    }
+
+    #[test]
+    fn does_not_reuse_an_older_runtime() {
+        let old = classify_health(
+            b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"version\":\"0.2.0\",\"uptime_ms\":1}",
+        );
+        assert_eq!(old, Listener::Mismatch("0.2.0".into()));
+        assert!(conflict_script(Some(old)).unwrap().contains("0.2.0"));
+        assert!(conflict_script(Some(Listener::Compatible)).is_none());
+    }
+
+    #[test]
+    fn health_can_arrive_across_reads() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = std::io::BufReader::new(&stream);
+            while reader.read_line(&mut String::new()).unwrap() > 2 {}
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+            let body = serde_json::json!({"status":"ok","version":env!("CARGO_PKG_VERSION"),"uptime_ms":1});
+            write!(stream, "{body}").unwrap();
+        });
+        assert_eq!(
+            read_health(TcpStream::connect(address).unwrap()).unwrap(),
+            Listener::Compatible
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
     fn runtime_health_probe_rejects_the_legacy_live_shape() {
-        assert!(is_arkd_health_response(
-            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"status\":\"ok\",\"version\":\"0.1.0\",\"uptime_ms\":1}"
+        assert_eq!(
+            classify_health(b"HTTP/1.1 200 OK\r\n\r\n{\"ok\":true,\"status\":\"live\"}"),
+            Listener::Unknown
+        );
+        assert_eq!(
+            classify_health(b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"version\":"),
+            Listener::Unknown
+        );
+        assert!(conflict_script(Some(Listener::Unknown)).is_some());
+    }
+
+    #[test]
+    fn unavailable_runtime_cannot_enable_the_workspace() {
+        assert!(conflict_script(None).is_some());
+    }
+
+    #[test]
+    fn readiness_retries_an_incomplete_startup_probe() {
+        let mut responses = [Listener::Unknown, Listener::Compatible].into_iter();
+        let status = tauri::async_runtime::block_on(wait_until_ready(
+            || responses.next(),
+            Arc::new(AtomicBool::new(false)),
+            Duration::from_secs(2),
         ));
-        assert!(!is_arkd_health_response(
-            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"ok\":true,\"status\":\"live\"}"
+        assert_eq!(status, Some(Listener::Compatible));
+    }
+
+    #[test]
+    fn bind_race_preserves_version_conflict_even_when_the_child_exits() {
+        let ready = tauri::async_runtime::block_on(wait_until_ready(
+            || Some(Listener::Mismatch("0.2.0".into())),
+            Arc::new(AtomicBool::new(true)),
+            Duration::ZERO,
         ));
+        assert_eq!(ready, Some(Listener::Mismatch("0.2.0".into())));
     }
 
     #[test]
@@ -489,12 +611,12 @@ mod tests {
         let ready = tauri::async_runtime::block_on(wait_until_ready(
             move || {
                 counter.bump();
-                Some(true)
+                Some(Listener::Compatible)
             },
             Arc::new(AtomicBool::new(false)),
             Duration::from_secs(5),
         ));
-        assert!(ready);
+        assert_eq!(ready, Some(Listener::Compatible));
         assert_eq!(probes.count(), 1);
     }
 
@@ -510,7 +632,7 @@ mod tests {
             Arc::new(AtomicBool::new(true)),
             Duration::from_secs(600),
         ));
-        assert!(!ready);
+        assert!(ready.is_none());
         // Must not have burned the (long) timeout against a dead process.
         assert_eq!(probes.count(), 1);
     }
@@ -527,7 +649,7 @@ mod tests {
             Arc::new(AtomicBool::new(false)),
             Duration::from_millis(600),
         ));
-        assert!(!ready);
+        assert!(ready.is_none());
         assert!(
             probes.count() >= 2,
             "the probe must be retried, not fired once"

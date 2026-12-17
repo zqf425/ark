@@ -19,6 +19,11 @@ export function isDesktopShell(): boolean {
   return internals() !== null
 }
 
+/** The shell blocks startup before any API request if the listener cannot be reused. */
+export function desktopRuntimeConflict(): [string, string | null] | null {
+  return (window as { __ARK_RUNTIME_CONFLICT__?: [string, string | null] }).__ARK_RUNTIME_CONFLICT__ ?? null
+}
+
 /**
  * Native folder picker exposed by the desktop shell (`pick_folder` command).
  * Resolves null when the user cancels or when not running in the shell.

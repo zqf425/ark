@@ -29,7 +29,8 @@
 2. **`arkd` 保持进程隔离。** 外壳不链接或调用 ark crate，只使用固定参数启动本地进程；这样崩溃隔离、CLI
    可用性和组合根唯一性都不变。
 3. **桌面专属 loopback、共享默认根。** CLI/直接 Web 开发继续用 18790；桌面使用 18791。debug/release 都显式传入 `~/.arkd/data` 和 `~/.arkd/workspace`，不再使用 Tauri 应用数据目录、Documents 或仓库根。
-   已有监听只有 `/health` 确认是 arkd 才复用；未知服务只报冲突、不杀进程、不猜测身份。这既避免
+   已有监听只有 `/health` 确认是相同版本的 arkd 才复用。异版或无法确认身份的服务只提示冲突，
+   不进入工作台，不关闭外部进程，也不切到其他端口共用数据目录。这既避免
    端口碰撞，也避免两个 arkd 并发写同一会话目录。
 4. **CORS 白名单而非通配符。** 仅允许 Tauri 自身的跨平台 origin，外部网页不能通过浏览器跨域读取本地 Agent
    API。应用仍仅绑定 loopback。
@@ -48,6 +49,7 @@ Windows 正式构建成功后，将本次生成且文件版本与根版本一致
   18791 `arkd`。
 - 打包命令产出携带同 target triple `arkd` sidecar 的 NSIS 安装包。自定义 Cargo 目标目录时
   仍归档到根 `releases/`。构建失败、只有旧包或版本不一致时不覆盖已有归档。
+- 启动时或等待就绪期间发现异版运行时，显示所需版本、实际版本和处置方式，保留已有任务。
 - 生产 Web 请求指向 loopback，CORS 预检仅接受 Tauri origin、允许的 HTTP 方法和必要 headers。
 - `ark-agent`、`ark-plugin`、Provider、MCP 和现有 HTTP/SSE wire 契约无桌面实现分支。
 - 回合终态在窗口失焦时投递系统级通知（Windows toast / macOS 横幅）：外壳只提供文本进文本出的
