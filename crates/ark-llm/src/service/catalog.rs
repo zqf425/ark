@@ -3,7 +3,7 @@
 use ark_common::{ArkError, Result};
 use ark_contract::{ProviderModelCatalogResponse, ProviderModelSummary};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use crate::provider::route::Family;
@@ -21,6 +21,17 @@ pub const MAX_CATALOG_BODY_BYTES: usize = 1024 * 1024;
 
 /// Wall-clock budget for an operator-triggered model discovery request.
 pub const CATALOG_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Hard cap on requests spent on one discovery action.
+///
+/// Paging is only entered when the upstream itself declares `has_more`, so a
+/// misbehaving gateway cannot turn one settings-page click into an unbounded
+/// crawl.
+const MAX_CATALOG_PAGES: usize = 5;
+
+/// Page size sent with cursor continuations; providers that paginate cap it at
+/// 100, and asking for the cap minimizes the number of round trips.
+const CATALOG_PAGE_LIMIT: usize = 100;
 
 /// Reusable, bounded HTTP client for provider model discovery.
 ///
@@ -65,10 +76,81 @@ impl ModelCatalogClient {
     /// Parameter: `config` supplies the selected API family, credential and
     /// custom headers. Returns a bounded, sorted catalog or a scrubbed error.
     pub async fn list(&self, config: &ProviderConfig) -> Result<ProviderModelCatalogResponse> {
+        let mut collected: BTreeMap<String, ProviderModelSummary> = BTreeMap::new();
+        let mut spent_bytes = 0_usize;
+        let mut cursor: Option<String> = None;
+        let mut used_cursors: BTreeSet<String> = BTreeSet::new();
+        for page_index in 0..MAX_CATALOG_PAGES {
+            let budget = MAX_CATALOG_BODY_BYTES.saturating_sub(spent_bytes);
+            if budget == 0 {
+                break;
+            }
+            let fetched = self
+                .fetch_catalog_body(config, cursor.as_deref(), budget)
+                .await;
+            // The initial request owns the error contract: a failed first page
+            // must keep surfacing the upstream status. Continuations are best
+            // effort, so a broken follow-up page yields the models already
+            // collected instead of failing the whole settings-page action.
+            let body = match fetched {
+                Ok(body) => body,
+                Err(error) if page_index == 0 => return Err(error),
+                Err(_) => break,
+            };
+            spent_bytes += body.len();
+            let page = match parse_model_catalog_page(&body) {
+                Ok(page) => page,
+                Err(error) if page_index == 0 => return Err(error),
+                Err(_) => break,
+            };
+            let entries = page.by_id.len();
+            for (id, summary) in page.by_id {
+                collected.entry(id).or_insert(summary);
+            }
+            // `has_more: true` is the only licence to continue: providers that
+            // answer a single page must never see a second request.
+            let Some(next) = page.next_cursor else {
+                break;
+            };
+            if entries == 0 || collected.len() >= MAX_CATALOG_MODELS {
+                break;
+            }
+            // A cursor that repeats would re-fetch a page forever.
+            if !used_cursors.insert(next.clone()) {
+                break;
+            }
+            cursor = Some(next);
+        }
+
+        Ok(ProviderModelCatalogResponse {
+            models: collected.into_values().take(MAX_CATALOG_MODELS).collect(),
+        })
+    }
+
+    /// Fetch one catalog page body under the remaining byte budget.
+    ///
+    /// Parameter: `cursor` is `None` for the first request, which carries no
+    /// query parameter at all — strict gateways reject unknown parameters, and
+    /// single-page providers must see a byte-identical request. Continuations
+    /// send the provider's `after_id` cursor plus its maximum page size.
+    /// `budget` is how many body bytes the whole catalog walk still has left.
+    async fn fetch_catalog_body(
+        &self,
+        config: &ProviderConfig,
+        cursor: Option<&str>,
+        budget: usize,
+    ) -> Result<String> {
         let mut request = self
             .client
             .get(model_catalog_url(config))
             .timeout(self.timeout);
+        if let Some(cursor) = cursor {
+            // `query` appends inside the existing query segment, so a base URL
+            // that already carries `?tenant=...` keeps its parameters first
+            // instead of getting a second `?` or a suffix after a fragment.
+            let limit = CATALOG_PAGE_LIMIT.to_string();
+            request = request.query(&[("after_id", cursor), ("limit", limit.as_str())]);
+        }
         for (name, value) in Family::of(config).headers(config) {
             request = request.header(name, value);
         }
@@ -88,13 +170,11 @@ impl ModelCatalogClient {
             ))
             .with_upstream_status(status.as_u16()));
         }
-        if response.content_length().is_some_and(|size| {
-            usize::try_from(size).map_or(true, |size| size > MAX_CATALOG_BODY_BYTES)
-        }) {
-            return Err(ArkError::model(format!(
-                "model catalog response for provider `{}` exceeds the {} byte limit",
-                config.provider_id, MAX_CATALOG_BODY_BYTES
-            )));
+        if response
+            .content_length()
+            .is_some_and(|size| usize::try_from(size).map_or(true, |size| size > budget))
+        {
+            return Err(catalog_body_too_large(&config.provider_id));
         }
         let mut bytes = Vec::new();
         let mut response = response;
@@ -104,19 +184,22 @@ impl ModelCatalogClient {
                 config.provider_id
             ))
         })? {
-            let remaining = MAX_CATALOG_BODY_BYTES.saturating_sub(bytes.len());
+            let remaining = budget.saturating_sub(bytes.len());
             if chunk.len() > remaining {
-                return Err(ArkError::model(format!(
-                    "model catalog response for provider `{}` exceeds the {} byte limit",
-                    config.provider_id, MAX_CATALOG_BODY_BYTES
-                )));
+                return Err(catalog_body_too_large(&config.provider_id));
             }
             bytes.extend_from_slice(&chunk);
         }
-        let body = std::str::from_utf8(&bytes)
-            .map_err(|_| ArkError::model("model catalog response is not UTF-8 JSON"))?;
-        parse_model_catalog_response(body)
+        std::str::from_utf8(&bytes)
+            .map(str::to_string)
+            .map_err(|_| ArkError::model("model catalog response is not UTF-8 JSON"))
     }
+}
+
+fn catalog_body_too_large(provider_id: &str) -> ArkError {
+    ArkError::model(format!(
+        "model catalog response for provider `{provider_id}` exceeds the {MAX_CATALOG_BODY_BYTES} byte limit"
+    ))
 }
 
 /// Keep transport errors free of `reqwest`'s URL text, because a custom base
@@ -143,7 +226,32 @@ fn model_catalog_url(config: &ProviderConfig) -> String {
 /// The parser deliberately records only explicit metadata. A model identifier
 /// does not imply a context length or multimodal support, so missing fields stay
 /// `None` rather than being guessed from a name prefix.
+///
+/// Production discovery always walks pages through [`parse_model_catalog_page`];
+/// this single-page entry point exists so parser tests can assert the wire
+/// response shape without modelling pagination.
+#[cfg(test)]
 pub(crate) fn parse_model_catalog_response(body: &str) -> Result<ProviderModelCatalogResponse> {
+    let page = parse_model_catalog_page(body)?;
+    Ok(ProviderModelCatalogResponse {
+        models: page.by_id.into_values().take(MAX_CATALOG_MODELS).collect(),
+    })
+}
+
+/// One catalog page: parsed models plus the cursor for its successor.
+struct CatalogPage {
+    by_id: BTreeMap<String, ProviderModelSummary>,
+    /// Cursor to send as `after_id`, present only when the upstream both
+    /// declares `has_more: true` and names a cursor.
+    next_cursor: Option<String>,
+}
+
+/// Parse one page of a provider catalog response.
+///
+/// The parser deliberately records only explicit metadata. A model identifier
+/// does not imply a context length or multimodal support, so missing fields stay
+/// `None` rather than being guessed from a name prefix.
+fn parse_model_catalog_page(body: &str) -> Result<CatalogPage> {
     let root: Value = serde_json::from_str(body).map_err(|error| {
         ArkError::model(format!("model catalog returned invalid JSON: {error}"))
     })?;
@@ -166,7 +274,7 @@ pub(crate) fn parse_model_catalog_response(body: &str) -> Result<ProviderModelCa
             .entry(id.to_string())
             .or_insert_with(|| ProviderModelSummary {
                 id: id.to_string(),
-                label: string_at(value, &["name"]).map(str::to_string),
+                label: label_at(value),
                 context_window_tokens: number_at(
                     value,
                     &[
@@ -175,6 +283,8 @@ pub(crate) fn parse_model_catalog_response(body: &str) -> Result<ProviderModelCa
                         &["context_window_tokens"],
                         &["max_context_length"],
                         &["max_model_len"],
+                        &["max_input_tokens"],
+                        &["max_input_length"],
                         &["limits", "context_length"],
                         &["top_provider", "context_length"],
                         &["metadata", "context_length"],
@@ -187,6 +297,9 @@ pub(crate) fn parse_model_catalog_response(body: &str) -> Result<ProviderModelCa
                     &[
                         &["max_completion_tokens"],
                         &["max_output_tokens"],
+                        // Carried as the output cap, never as a context window:
+                        // several gateways publish both and `max_tokens` is the
+                        // smaller one.
                         &["max_tokens"],
                         &["top_provider", "max_completion_tokens"],
                     ],
@@ -195,9 +308,34 @@ pub(crate) fn parse_model_catalog_response(body: &str) -> Result<ProviderModelCa
             });
     }
 
-    Ok(ProviderModelCatalogResponse {
-        models: by_id.into_values().take(MAX_CATALOG_MODELS).collect(),
-    })
+    let next_cursor = if root.get("has_more").and_then(Value::as_bool) == Some(true) {
+        string_at(&root, &["last_id"])
+            .map(str::trim)
+            .filter(|cursor| !cursor.is_empty())
+            .map(str::to_string)
+            // A provider that omits `last_id` still tells us where the page
+            // ended: the last id it listed.
+            .or_else(|| by_id.keys().next_back().cloned())
+    } else {
+        None
+    };
+
+    Ok(CatalogPage { by_id, next_cursor })
+}
+
+/// Read a display label, preferring `name` and falling back to `display_name`.
+///
+/// A blank value counts as absent, otherwise a provider that sends `name: ""`
+/// would hide the usable label sitting next to it. The returned text is kept
+/// verbatim; only the emptiness test trims.
+fn label_at(value: &Value) -> Option<String> {
+    [&["name"][..], &["display_name"][..]]
+        .into_iter()
+        .find_map(|path| {
+            string_at(value, path)
+                .filter(|text| !text.trim().is_empty())
+                .map(str::to_string)
+        })
 }
 
 fn string_at<'a>(value: &'a Value, path: &[&str]) -> Option<&'a str> {
@@ -361,6 +499,81 @@ mod tests {
         assert_eq!(by_id("cn:text-only").supports_vision, Some(false));
     }
 
+    /// antdigital publishes the window as `max_input_tokens` and the reply cap
+    /// as `max_tokens` on the same row (measured 2026-12-15: 46 of 81 rows carry
+    /// a window, 40 carry an output cap, `capabilities` is null on every row).
+    /// Reading `max_tokens` as a window would truncate every model's window to
+    /// its output cap, so the two must stay separate.
+    #[test]
+    fn max_input_tokens_is_the_window_and_max_tokens_stays_the_output_cap() {
+        let catalog = parse_model_catalog_response(
+            r#"{
+                "data": [{
+                    "type": "model",
+                    "id": "deepseek-v4.1-flash-1214",
+                    "capabilities": null,
+                    "display_name": "DeepSeek-V4.1-Flash-1214",
+                    "created_at": "2026-12-15T03:47:13Z",
+                    "max_input_tokens": 1000000,
+                    "max_tokens": 384000
+                }, {
+                    "id": "output-cap-only",
+                    "max_tokens": 8192
+                }]
+            }"#,
+        )
+        .unwrap();
+
+        let by_id = |id: &str| catalog.models.iter().find(|m| m.id == id).unwrap();
+        assert_eq!(
+            by_id("deepseek-v4.1-flash-1214").context_window_tokens,
+            Some(1_000_000)
+        );
+        assert_eq!(
+            by_id("deepseek-v4.1-flash-1214").max_output_tokens,
+            Some(384_000)
+        );
+        // No window field on the row: the output cap must not stand in for one.
+        assert_eq!(by_id("output-cap-only").context_window_tokens, None);
+        assert_eq!(by_id("output-cap-only").max_output_tokens, Some(8_192));
+        // `capabilities: null` carries no modality, so vision stays unknown.
+        assert_eq!(by_id("deepseek-v4.1-flash-1214").supports_vision, None);
+    }
+
+    #[test]
+    fn max_input_length_is_also_probed_as_the_window() {
+        let catalog = parse_model_catalog_response(
+            r#"{"data": [{"id": "window", "max_input_length": 131072}]}"#,
+        )
+        .unwrap();
+        assert_eq!(catalog.models[0].context_window_tokens, Some(131_072));
+    }
+
+    #[test]
+    fn display_name_backfills_the_label_but_name_wins() {
+        let catalog = parse_model_catalog_response(
+            r#"{
+                "data": [
+                    {"id": "display-only", "display_name": "DeepSeek-V4.1-Flash-1214"},
+                    {"id": "both", "name": "Short Name", "display_name": "Long Display Name"},
+                    {"id": "blank-name", "name": "   ", "display_name": "Recovered"},
+                    {"id": "neither"}
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        let by_id = |id: &str| catalog.models.iter().find(|m| m.id == id).unwrap();
+        assert_eq!(
+            by_id("display-only").label.as_deref(),
+            Some("DeepSeek-V4.1-Flash-1214")
+        );
+        assert_eq!(by_id("both").label.as_deref(), Some("Short Name"));
+        // A blank `name` counts as absent instead of hiding the usable label.
+        assert_eq!(by_id("blank-name").label.as_deref(), Some("Recovered"));
+        assert_eq!(by_id("neither").label, None);
+    }
+
     #[test]
     fn catalog_url_reuses_an_existing_version_prefix() {
         let v1 = ProviderConfig::new("catalog", "unused")
@@ -427,5 +640,183 @@ mod tests {
             error.message
         );
         server.join().unwrap();
+    }
+
+    /// Serve `responses` in order, one connection per request, and return the
+    /// request heads the client actually sent. `Connection: close` keeps every
+    /// request on its own connection so the accept count matches the request
+    /// count; the accept loop is deadline-bounded so a client that sends fewer
+    /// requests makes the assertion fail instead of hanging the suite.
+    fn serve_http_sequence(
+        responses: Vec<(u16, &'static str)>,
+    ) -> (std::net::SocketAddr, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{ErrorKind, Read, Write};
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut heads = Vec::new();
+            for (status, body) in responses {
+                let socket = loop {
+                    match listener.accept() {
+                        Ok((socket, _)) => break Some(socket),
+                        Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                            if Instant::now() >= deadline {
+                                break None;
+                            }
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(_) => break None,
+                    }
+                };
+                let Some(mut socket) = socket else { break };
+                socket.set_nonblocking(false).ok();
+                let mut buffer = [0_u8; 8_192];
+                let read = socket.read(&mut buffer).unwrap_or(0);
+                heads.push(String::from_utf8_lossy(&buffer[..read]).into_owned());
+                let response = format!(
+                    "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).unwrap();
+            }
+            heads
+        });
+        (address, server)
+    }
+
+    /// antdigital caps `limit` at 100 and answers 20 rows by default with
+    /// `has_more: true` (measured 2026-12-15: 81 models over 5 default pages).
+    /// Discovery must follow the `after_id` cursor, keep the union sorted by id,
+    /// and leave the first request untouched so single-page gateways see the
+    /// same bytes as before.
+    #[tokio::test]
+    async fn a_paginated_catalog_is_walked_by_cursor() {
+        let first_page = r#"{"data":[{"id":"m-b","display_name":"B"},{"id":"m-d","display_name":"D"}],"first_id":"m-b","last_id":"m-d","has_more":true}"#;
+        let second_page = r#"{"data":[{"id":"m-a"},{"id":"m-c"},{"id":"m-b"}],"first_id":"m-a","last_id":"m-c","has_more":false}"#;
+        let (address, server) = serve_http_sequence(vec![(200, first_page), (200, second_page)]);
+
+        let config = ProviderConfig::new("catalog", "unused")
+            .with_base_url(format!("http://{address}/v1"))
+            .with_api_key("secret");
+        let catalog = super::ModelCatalogClient::default()
+            .list(&config)
+            .await
+            .unwrap();
+
+        let ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["m-a", "m-b", "m-c", "m-d"]);
+        // The first row wins a duplicate id, so the page-1 label survives.
+        assert_eq!(catalog.models[1].label.as_deref(), Some("B"));
+
+        let heads = server.join().unwrap();
+        assert_eq!(heads.len(), 2, "{heads:?}");
+        assert!(
+            heads[0].starts_with("GET /v1/models HTTP/1.1"),
+            "{}",
+            heads[0]
+        );
+        assert!(heads[1].contains("after_id=m-d"), "{}", heads[1]);
+        assert!(heads[1].contains("limit=100"), "{}", heads[1]);
+    }
+
+    /// A cursor appended to a base URL that already carries a query string must
+    /// land inside that query segment, not after it.
+    #[tokio::test]
+    async fn a_cursor_extends_an_existing_query_string() {
+        let first_page = r#"{"data":[{"id":"m-a"}],"last_id":"m-a","has_more":true}"#;
+        let second_page = r#"{"data":[{"id":"m-b"}],"has_more":false}"#;
+        let (address, server) = serve_http_sequence(vec![(200, first_page), (200, second_page)]);
+
+        let config = ProviderConfig::new("catalog", "unused")
+            .with_base_url(format!("http://{address}/v1?tenant=ark"))
+            .with_api_key("secret");
+        let catalog = super::ModelCatalogClient::default()
+            .list(&config)
+            .await
+            .unwrap();
+
+        assert_eq!(catalog.models.len(), 2);
+        let heads = server.join().unwrap();
+        assert!(
+            heads[0].starts_with("GET /v1/models?tenant=ark HTTP/1.1"),
+            "{}",
+            heads[0]
+        );
+        assert!(
+            heads[1].starts_with("GET /v1/models?tenant=ark&after_id=m-a"),
+            "{}",
+            heads[1]
+        );
+    }
+
+    /// A continuation that fails must not discard the page already collected:
+    /// a broken second page still leaves the operator with usable models.
+    #[tokio::test]
+    async fn a_failed_continuation_keeps_the_first_page() {
+        let first_page = r#"{"data":[{"id":"m-a"},{"id":"m-b"}],"last_id":"m-b","has_more":true}"#;
+        let (address, server) = serve_http_sequence(vec![(200, first_page), (500, "")]);
+
+        let config = ProviderConfig::new("catalog", "unused")
+            .with_base_url(format!("http://{address}/v1"))
+            .with_api_key("secret");
+        let catalog = super::ModelCatalogClient::default()
+            .list(&config)
+            .await
+            .unwrap();
+
+        let ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["m-a", "m-b"]);
+        server.join().unwrap();
+    }
+
+    /// A cursor that does not advance would re-fetch the same page forever, so
+    /// discovery stops as soon as it sees a repeated cursor.
+    #[tokio::test]
+    async fn a_repeating_cursor_stops_paging() {
+        let page = r#"{"data":[{"id":"m-a"}],"last_id":"m-a","has_more":true}"#;
+        let (address, server) = serve_http_sequence(vec![(200, page), (200, page)]);
+
+        let config = ProviderConfig::new("catalog", "unused")
+            .with_base_url(format!("http://{address}/v1"))
+            .with_api_key("secret");
+        let catalog = super::ModelCatalogClient::default()
+            .list(&config)
+            .await
+            .unwrap();
+
+        let ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["m-a"]);
+        // Exactly two requests: the repeat is detected before a third is sent.
+        assert_eq!(server.join().unwrap().len(), 2);
+    }
+
+    /// Without `has_more: true` there is no second request at all, which is what
+    /// keeps strict gateways on their existing single-request behaviour.
+    #[tokio::test]
+    async fn a_single_page_catalog_never_asks_for_more() {
+        let page = r#"{"data":[{"id":"m-a"}],"last_id":"m-a"}"#;
+        let (address, server) = serve_http_sequence(vec![(200, page)]);
+
+        let config = ProviderConfig::new("catalog", "unused")
+            .with_base_url(format!("http://{address}/v1"))
+            .with_api_key("secret");
+        let catalog = super::ModelCatalogClient::default()
+            .list(&config)
+            .await
+            .unwrap();
+
+        assert_eq!(catalog.models.len(), 1);
+        let heads = server.join().unwrap();
+        assert_eq!(heads.len(), 1);
+        assert!(
+            heads[0].starts_with("GET /v1/models HTTP/1.1"),
+            "{}",
+            heads[0]
+        );
     }
 }

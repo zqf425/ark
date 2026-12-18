@@ -32,13 +32,29 @@
 - model catalog 解析远端显式返回的 context/modalities 元数据，以及 `max_completion_tokens` /
   `max_output_tokens` / `max_tokens` / `top_provider.max_completion_tokens` 中的输出上限
   （`max_output_tokens`，缺失即 unknown）。上下文窗口按 `context_length` / `context_window` /
-  `context_window_tokens` / `max_context_length` / `max_model_len` / `limits.context_length` /
-  `top_provider.context_length` / `metadata.context_length`，以及 HuggingFace Router 的
-  `providers[].context_length` 逐项嗅探；识图按 `supports_vision` / `supports_images`（workbuddy
-  网关实测形状）/ `capabilities.vision` / `supports_image_in` 与 `input_modalities` /
-  `modalities.input` 中的 `image` 判定。通用 `/models` 只有 id
-  时能力字段仍是 unknown（导入对话框另做 256K 兜底，不在本层猜测）。GET 请求 10 秒超时、响应最大 1 MiB、
+  `context_window_tokens` / `max_context_length` / `max_model_len` / `max_input_tokens` /
+  `max_input_length` / `limits.context_length` / `top_provider.context_length` /
+  `metadata.context_length`，以及 HuggingFace Router 的 `providers[].context_length` 逐项嗅探；
+  `max_tokens` 只作输出上限，即使同一行同时给出也不得当作窗口（antdigital 2026-12-15 实测：81 条
+  模型中 46 条有 `max_input_tokens`、40 条有 `max_tokens`，后者是远小于窗口的输出上限）。识图按
+  `supports_vision` / `supports_images`（workbuddy 网关实测形状）/ `capabilities.vision` /
+  `supports_image_in` 与 `input_modalities` /
+  `modalities.input` 中的 `image` 判定。models 行的展示名读 `name`，缺失或空白时回退 `display_name`
+  （antdigital 81/81 行带 `display_name`）。通用 `/models` 只有 id
+  时能力字段仍是 unknown（导入对话框另做 256K 兜底，不在本层猜测）；上游不发布任何模态字段时识图同样
+  是 unknown，不得由模型名推断（antdigital 的 `capabilities` 恒为 null、`/v1/model/info` 404，故其
+  识图能力在 arkd 侧无法获知）。GET 请求 10 秒超时、响应最大 1 MiB、
   模型最多 500 个，错误不得回显可能携带 query secret 的 URL。
+- 目录分页为游标式，且只在远端主动声明时才进入：**首次请求不带任何 query 参数**，与单页供应商的
+  既有请求逐字节一致，避免严格网关因未知 query 参数报 400（`config::url::model_catalog_url` 的语义
+  也因此不变）。仅当响应顶层出现 `has_more: true` 且能取到游标（`last_id`，缺失时回退本页最后一个
+  模型 id）时才续页，续页带 `after_id=<cursor>` 与 `limit=100`（antdigital 实测默认页仅 20 条且
+  `has_more: true`，`limit` 上限 100，游标参数为 `after_id`），追加参数走 `RequestBuilder::query`
+  以保证落在既有 query 段内而不是 fragment 之后。整趟遍历受页数上限（5 页）、`MAX_CATALOG_MODELS`
+  与**累计**响应字节 `MAX_CATALOG_BODY_BYTES` 三重约束，各页条目并入同一个按 id 去重的 map，输出仍
+  按 id 排序。续页失败（非 2xx、字节超限、JSON 不合法）或游标不前进（与已用游标重复、本页 0 条）时
+  立即停止并返回已收集的模型，不得整体报错；只有首页失败才沿用既有语义返回带 `upstream_status`
+  的错误。
 - 目录 URL 与聊天 URL 共用同一版本段规则（`config::url::model_catalog_url`）：已带 `v1`/`v2`/`v4`/`V1` 等
   版本段（含 `/api/paas/v4` 这类网关前缀）的 base 直接追加 `models`，`/beta` 与聊天一样提升为 `/v1`。
   禁止在目录侧单独判 `ends_with("/v1")`，否则聊天可用而目录 404。非 2xx 响应必须带
