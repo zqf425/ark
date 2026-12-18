@@ -77,6 +77,10 @@ docs/
   ```
 
 - 前端改动优先真实浏览器验证；后端改动优先受影响模块的最小编译、测试或接口验证。
+- Windows 本机构建环境（`RUSTUP_HOME`、MSVC 链接器与 Windows SDK 的 `LIB`/`INCLUDE`、`PATHEXT`）
+  的自举已收进 `scripts/verify.ps1`，不必再手工 export；布局特殊时用 `ARK_RUSTUP_HOME` /
+  `ARK_MSVC_ROOT` / `ARK_WINDOWS_SDK_ROOT` 覆盖。手跑 `cargo` 前若报 `missing manifest` 或链接器错误，
+  优先走该脚本而不是逐项试环境。
 - 未运行的验证必须如实说明。不要用 `cargo test ... | Select-String` 判断退出码。
 
 ## 6. Git

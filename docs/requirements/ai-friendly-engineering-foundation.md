@@ -14,6 +14,16 @@
   `cargo clippy --workspace --all-targets -- -D warnings`；web scope 显式执行
   `npm --prefix web run typecheck`；desktop scope 在 Node/Vite 验证前执行 `cargo check -p ark-desktop`。
   Windows GNU 环境必须在 PATH 中提供 `dlltool.exe`，也可通过 `ARK_MINGW_BIN` 指定其目录；脚本逐项检查原生命令退出码，绝不把缺失工具链或失败的子命令伪装为代码通过。
+  执行 Rust 命令前脚本自举构建环境：`PATHEXT` 缺少 `.EXE` 时补齐（否则 PowerShell 无法解析
+  `cargo`/`link.exe`）；按 `ARK_RUSTUP_HOME` → 现用 `RUSTUP_HOME` → `%USERPROFILE%\.rustup` →
+  cargo home 的兄弟目录 `rustup` 顺序探测**可用**的 rustup home，判据是
+  `toolchains\*\lib\rustlib\multirust-channel-manifest.toml` 存在（中断安装留下的空壳目录会被跳过）；
+  `link.exe` 解析不到 MSVC 工具链内时，把 `MSVC\<ver>\bin\HostX64\x64` **前置**到 PATH（Git 的
+  `usr\bin` 自带 GNU `link`，追加会仍被遮蔽），并把 MSVC 与 Windows SDK 的 `lib`/`include` 并入
+  `LIB`/`INCLUDE`。MSVC 根按 `ARK_MSVC_ROOT` → `vswhere` → 常见安装目录探测，SDK 根按
+  `ARK_WINDOWS_SDK_ROOT` → 注册表 `KitsRoot10` → 默认路径探测。每一步都幂等，环境已可用时是 no-op
+  （CI 即此情形）；探测不到可用 rustup home 且 `cargo --version` 失败、或 MSVC 仍被遮蔽时抛出可操作
+  错误，不得静默通过。
 - `.github/workflows/verify.yml` 在 Windows MSVC 工具链上执行 core、契约与 web 检查，并用独立 Windows
   desktop job 通过同一脚本执行 Rust host `cargo check`、Node 宿主测试和 Vite 生产构建。
 - `scripts/change-impact.json` 是机器可读的影响矩阵。每条规则声明路径、应阅读的模块设计和最小验证命令；它是辅助导航，不替代修改前阅读实际受影响模块的义务。当前覆盖全部 workspace member（21 个 crate 与 2 个 app 组合）。
