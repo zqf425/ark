@@ -93,7 +93,11 @@
   而非新请求：失败回合已把用户消息落盘并在重放历史中出现，`arkd` 组合从尾部找最近 User，文本相同
   且其后没有 Assistant 完成回复时不再重复 `push_user_message`（Tool 行不阻止抑制，见 [arkd](arkd.md)），
   因此一个用户请求在会话流里只有一条用户气泡，恢复只追加 Notice 与 Error 行。连续模型失败达
-  `RECOVERY_MODEL_FAILURE_STREAK_LIMIT`（与 continuation 熔断同值）即暂停该线程恢复；恢复/自动续跑的
+  `MAX_CONSECUTIVE_MODEL_FAILURES = RECOVERY_DELAYS.len() + 1`（恢复侧自有阈值，**不**复用
+  continuation 的 `RECOVERY_MODEL_FAILURE_STREAK_LIMIT = 2`）即暂停该线程恢复；该阈值必须严格大于
+  尝试预算，因为 trailing streak 把开场的那次用户回合失败也算在内，阈值落在预算以内就会在第一次恢复
+  失败后切断文档承诺的 3 次退避（2026-12-18 实测：阈值为 2 时 streak=2「用户回合失败 + 尝试 1 失败」
+  即触发暂停，10s/20s 两次尝试永不可达）；恢复/自动续跑的
   Started/Failed 交替不清零，只有新用户生命周期或非模型终态重置计数；日志不可读时 fail-closed。
   工具/策略失败与预算耗尽的失败保持终态，仍由用户决定
   是否重发——恢复只覆盖"请求是好的、通道是坏的"这一种形态。

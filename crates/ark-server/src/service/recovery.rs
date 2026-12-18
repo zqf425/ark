@@ -19,9 +19,11 @@
 //!   durable `turn_started` via `auto_recovery`, so the log shows how much
 //!   automatic work one user request consumed;
 //! * a streak of consecutive model-failure terminations pauses recoveries for
-//!   the thread (same threshold as the auto-continuation breaker): a dead
-//!   gateway must neither be hammered nor chain-start its own recoveries. Any
-//!   user turn or non-model terminal event resets the streak.
+//!   the thread. The threshold is derived from the attempt budget so the
+//!   breaker can never preempt a documented retry (see
+//!   [`MAX_CONSECUTIVE_MODEL_FAILURES`]): a dead gateway must neither be
+//!   hammered nor chain-start its own recoveries. Any user turn or non-model
+//!   terminal event resets the streak.
 
 use std::time::Duration;
 
@@ -43,9 +45,17 @@ pub const RECOVERY_DELAYS: [Duration; 3] = [
 ];
 
 /// Consecutive model-failure terminations that pause automatic recoveries on
-/// a thread. Shared value with the auto-continuation breaker so both
-/// supervisors fail identically on a dead provider.
-pub const MAX_CONSECUTIVE_MODEL_FAILURES: usize = ark_agent::RECOVERY_MODEL_FAILURE_STREAK_LIMIT;
+/// a thread.
+///
+/// Must exceed the attempt budget in [`RECOVERY_DELAYS`]: the trailing streak
+/// counts the turn that opened the cycle plus every recovery attempt that
+/// failed, so attempt `n` is only reachable while `n <` this threshold. Any
+/// threshold at or below `RECOVERY_DELAYS.len()` therefore cuts the
+/// documented 3-attempt (5s/10s/20s) policy short; sitting one above the
+/// budget pauses only after the last attempt has been spent. Measured
+/// 2026-12-18: with the shared value 2 the pause fired at streak 2 (one user
+/// turn + attempt 1) and attempts 2 and 3 were unreachable.
+pub const MAX_CONSECUTIVE_MODEL_FAILURES: usize = RECOVERY_DELAYS.len() + 1;
 
 /// Schedule one recovery attempt after the attempt-specific backoff.
 ///
@@ -150,7 +160,7 @@ async fn recovery_paused_by_model_failures(state: &AppState, thread_id: ThreadId
         }
     };
     let streak = ark_agent::consecutive_model_request_failures(&events);
-    if streak >= MAX_CONSECUTIVE_MODEL_FAILURES {
+    if streak_pauses_recovery(streak) {
         tracing::warn!(
             thread = %thread_id,
             streak,
@@ -160,6 +170,11 @@ async fn recovery_paused_by_model_failures(state: &AppState, thread_id: ThreadId
     } else {
         false
     }
+}
+
+/// Whether a trailing model-failure streak is long enough to pause recoveries.
+fn streak_pauses_recovery(streak: usize) -> bool {
+    streak >= MAX_CONSECUTIVE_MODEL_FAILURES
 }
 
 #[cfg(test)]
@@ -243,6 +258,30 @@ mod tests {
             model_request_failed: true,
             item_id: None,
         }
+    }
+
+    #[test]
+    fn the_breaker_threshold_exceeds_the_attempt_budget() {
+        // The breaker threshold must stay strictly above the attempt budget,
+        // otherwise it cuts off the documented 3-attempt (5s/10s/20s) retry
+        // policy before the last attempt is ever scheduled.
+        assert!(MAX_CONSECUTIVE_MODEL_FAILURES > RECOVERY_DELAYS.len());
+    }
+
+    #[test]
+    fn the_streak_breaker_only_fires_after_the_attempt_budget_is_spent() {
+        // Streak 1 is the user turn that opened the cycle; nothing to pause
+        // yet, attempt 1 is still owed to the user.
+        assert!(!streak_pauses_recovery(1));
+        // Streak 2 is the opening user turn plus failed attempt 1 -- the exact
+        // point where the shared threshold of 2 used to cut attempts 2 and 3.
+        assert!(!streak_pauses_recovery(2));
+        // One failure per scheduled attempt still leaves the remaining
+        // attempts in the budget reachable.
+        assert!(!streak_pauses_recovery(RECOVERY_DELAYS.len()));
+        // The breaker fires once the budget is exhausted, and stays latched.
+        assert!(streak_pauses_recovery(MAX_CONSECUTIVE_MODEL_FAILURES));
+        assert!(streak_pauses_recovery(MAX_CONSECUTIVE_MODEL_FAILURES + 1));
     }
 
     #[tokio::test]

@@ -77,10 +77,14 @@ pub fn auto_delivery_attempts(events: &[RuntimeEvent]) -> HashMap<String, usize>
     attempts
 }
 
-/// How many consecutive model-request terminations one supervisor tolerates
-/// before pausing its automatic work on a thread. Shared by the
-/// auto-continuation supervisor and the recovery supervisor so both fail
-/// identically on a dead provider.
+/// How many consecutive model-request terminations the auto-continuation
+/// supervisor tolerates before pausing its automatic work on a thread.
+///
+/// The recovery supervisor no longer shares this value: its breaker threshold
+/// is derived by `arkd` from the recovery attempt table
+/// (`recovery::MAX_CONSECUTIVE_MODEL_FAILURES = RECOVERY_DELAYS.len() + 1`),
+/// because a threshold low enough for continuations would preempt the
+/// documented 3-attempt recovery budget.
 pub const RECOVERY_MODEL_FAILURE_STREAK_LIMIT: usize = 2;
 
 /// Counts trailing turns that failed on the model request itself, derived
