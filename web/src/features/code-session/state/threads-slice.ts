@@ -41,6 +41,13 @@ export type ThreadsSlice = {
   /** Merge a list poll's busy set; rows outside the set read as idle. */
   applyRunningFlags: (running: ThreadId[]) => void
   /**
+   * Merge a list poll's active-subagent set; rows outside the set have no live
+   * child. Separate from `applyRunningFlags` on purpose: a background child
+   * outlives its parent turn, and folding the two would let the turn spinner,
+   * the completion toast and the busy→idle edge inherit a child's lifetime.
+   */
+  applyChildrenActiveFlags: (parents: ThreadId[]) => void
+  /**
    * Fold a `thread_updated` rename into one rail row without touching its
    * other fields or the row order. The list endpoint remains authoritative on
    * refresh; this only keeps the title current between refreshes.
@@ -183,6 +190,25 @@ export const createThreadsSlice: StateCreator<ThreadsSlice, [], [], ThreadsSlice
       if (row.running === flag) return row
       changed = true
       return { ...row, running: flag }
+    })
+    return changed ? { threads: next } : {}
+  }),
+
+  /**
+   * Same pure membership rule as `applyRunningFlags`, applied to the separate
+   * sub-agent signal: membership means the row has a live child, absence means
+   * its children settled. No stale-frame exemption is needed here — nothing
+   * else in the client derives `children_active` from a live reducer, so the
+   * poll is its only writer and the server stays authoritative.
+   */
+  applyChildrenActiveFlags: (parents) => set((state) => {
+    const parentSet = new Set(parents)
+    let changed = false
+    const next = state.threads.map((row) => {
+      const flag = parentSet.has(row.thread_id)
+      if (row.children_active === flag) return row
+      changed = true
+      return { ...row, children_active: flag }
     })
     return changed ? { threads: next } : {}
   }),

@@ -77,7 +77,8 @@ function thread(): ThreadSummary {
     created_at: '2026-11-02T00:00:00Z',
     updated_at: '2026-11-02T01:00:00Z',
     archived: false,
-    running: false
+    running: false,
+    children_active: false
   }
 }
 

@@ -107,7 +107,17 @@
   最后一页；`archived` 与 `q`（标题大小写不敏感子串）可与分页组合。`limit` 缺省保持旧行为返回全部线程
   （响应仍为裸 `ThreadSummary` 数组），不得暗中套用默认页大小截断既有客户端。每行携带 `running`
   （`TurnRegistry.active_thread_ids` 一次读取，表示该线程有 in-flight 回合，重启后恒为 false）与
-  `last_event_at`（索引投影的最新事件时间，列表排序与行内活动时间显示的真源）。durable busy 判定
+  `last_event_at`（索引投影的最新事件时间，列表排序与行内活动时间显示的真源）。每行同时携带
+  `children_active`（该线程存在活跃 queued/running 子运行）：来自 `SubagentRegistry::list(None)`
+  的**整页一次**读取（`service::threads::active_child_thread_ids`，一次锁而不是每行一次），
+  未装配注册表（`subagents.registry` 为 `None`）时为空集 → false，不 panic；详情
+  `load_detail` 用 `thread_has_active_children` 按 `list(Some(thread_id))` 给出同一判定。
+  `children_active` 与 `running` 是两条独立事实（后台子代理可比父回合多活一小时，父线程
+  `turn_completed` 后仍应显示进行中），因此**不参与** `durable_running_ids` 与批量删除的
+  "已结束"判定：那个折叠的语义是"回合在途"，子运行阻塞删除由 store 的
+  `ensure_no_active_children` 单独负责。`service::threads::summary_of` 只拿得到 meta，
+  两个字段都从 false 起，由列表与详情各自覆盖（`create_thread` 返回的 summary 保持 false）。
+  durable busy 判定
   （`durable_running_ids`）**先分页再折叠**：每个候选一行 store 往返，全量折叠会让一次分页请求打开
   仓库里每个线程的 writer，探测次数以返回页为界（显式 `limit` 时至多 `THREAD_PAGE_MAX_LIMIT`）。
 - `POST /v1/threads` 接受可选 `workspace`：经 `WorkspaceService::validate` 校验（与 composer 的

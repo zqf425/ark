@@ -137,6 +137,14 @@ PATCH 端校验与回合侧解析分别见 [ark-server](ark-server.md) 与 [arkd
 `DELETE /v1/threads?workspace=…` 的按项目批量删除响应，`skipped[].code` 直接复用 `ArkErrorCode`
 枚举（`conflict` 即运行中跳过），二者均已进 TS 生成 barrel。
 
+`ThreadSummary` 的两个忙碌字段分工固定：`running` 只表示该线程有 in-flight 回合，
+`children_active` 只表示该线程存在活跃（queued/running）子运行。二者都是进程内实时状态
+（重启后恒为 false），且**不得**互相推导——后台子代理可能比父回合多活很久，把子运行折进
+`running` 会让侧栏的回合转圈、完成 toast 与 `applyRunningFlags` 都继承子运行的生命周期；
+反过来把回合折进 `children_active` 会让子运行视图误判父线程在跑回合。`children_active`
+同样不参与 `durable_running_ids` 的"已结束"判定（子运行阻塞删除由 store 的
+`ensure_no_active_children` 负责）。
+
 ## 待审计划：模型请求归因 wire
 
 见 [token 消耗优化需求](../requirements/token-optimization.md)。计划新增 `ModelRequestStarted`，并为

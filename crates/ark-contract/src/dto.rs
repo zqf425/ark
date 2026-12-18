@@ -77,6 +77,15 @@ pub struct ThreadSummary {
     /// request knows it, and a restart always reads `false`.
     #[serde(default)]
     pub running: bool,
+    /// Whether this thread has at least one active (queued/running) child run.
+    ///
+    /// Separate from `running`: an in-flight turn and an in-flight sub-agent
+    /// are different facts, and conflating them would let the rail's turn
+    /// spinner inherit a child's lifetime (and vice versa). Live registry
+    /// state, false after a restart because orphaned runs converge to a
+    /// terminal record.
+    #[serde(default)]
+    pub children_active: bool,
     /// Timestamp of the newest durable event: the "last activity" a list
     /// orders by. The index projects it so the order survives a restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]

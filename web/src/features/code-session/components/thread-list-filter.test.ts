@@ -9,6 +9,7 @@ const threads: ThreadSummary[] = [
     created_at: '2026-10-28T00:00:00Z',
     updated_at: '2026-10-28T00:00:00Z',
     running: false,
+    children_active: false,
     archived: false
   },
   {
@@ -17,6 +18,7 @@ const threads: ThreadSummary[] = [
     created_at: '2026-10-27T00:00:00Z',
     updated_at: '2026-10-27T00:00:00Z',
     running: false,
+    children_active: false,
     archived: true
   }
 ]

@@ -44,6 +44,7 @@ export const THREAD_LIST_MESSAGES = {
   'thread.row.untitled': ['未命名会话', 'Untitled thread'],
   'thread.row.menu': ['会话操作', 'Thread actions'],
   'thread.row.running': ['模型正在回复…', 'The model is replying…'],
+  'thread.row.childRunning': ['子 Agent 正在执行…', 'Subagent running…'],
   'thread.row.runningShort': ['运行中', 'Running'],
   'thread.notify.completed': ['会话「{title}」已完成回复', 'Thread "{title}" finished replying'],
   'thread.notify.failed': ['会话「{title}」回合失败', 'A turn in "{title}" failed'],

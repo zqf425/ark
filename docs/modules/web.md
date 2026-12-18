@@ -339,6 +339,14 @@
   `GET /v1/threads` 的 `running` 标记驱动；`applyRunningFlags` 保持纯语义（集合成员=忙碌、缺席=
   空闲），活跃回合在途时由 `use-thread-running.ts` 的 poll 把活跃 id 重新加入集合来防在途旧帧闪灭
   ——slice 内不得再放"缺席保留"分支，否则后台行永远无法靠服务端 idle 清除，转圈只能靠点开详情停。
+  行图标与 `is-running` class 取 `running || children_active` 的并（`ThreadListPanel.tsx` 里一个
+  局部 `threadBusy` 变量是唯一判定来源，行 class、bolt 图标与无障碍文案都由它推导）：后台子代理
+  比父回合多活时该行仍显示忙碌而不是空闲 chat 图标，忙碌文案区分两种原因——`thread.row.running`
+  （"模型正在回复…"）与 `thread.row.childRunning`（"子 Agent 正在执行…"），挂在 mark 的
+  `role="status"`/`aria-label`/`title` 上，使读屏与悬停都能分辨。`children_active` 由同一 5 秒
+  轮询驱动，但走独立入口 `applyChildrenActiveFlags(parents)`（成员=有活跃子运行、缺席=无；行对象
+  未变时不换引用），只影响这处展示：`applyRunningFlags`、`setThreadRunning` 与完成 toast 的
+  busy→idle 边沿仍只看 `running`，后台子运行不会让已结束的回合推迟弹出完成通知。
   回合终态（`turn_completed`/`turn_failed`/`turn_aborted`）弹出一次 toast 通知（`turn-end-toast.ts`，
   文案带会话标题）：被订阅线程由 SSE 终态事件即时触发，后台线程与其它窗口的回合由列表轮询的
   busy→idle 边沿触发；两侧用终态事件的 durable `timestamp`（即行上的 `last_event_at`）做同一键去重，

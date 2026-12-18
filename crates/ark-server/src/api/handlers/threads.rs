@@ -106,11 +106,16 @@ pub async fn list(
     let registry_running = state.turns.active_thread_ids();
     let ids: Vec<ThreadId> = page.iter().map(|meta| meta.thread_id).collect();
     let running = durable_running_ids(&state, &registry_running, ids).await;
+    // Same one-read-per-page rule for the sub-agent marker: the rail keeps a
+    // thread looking busy while a child run is in flight, even when its own
+    // turn already finished (a background delegation outlives the turn).
+    let children_active = crate::service::threads::active_child_thread_ids(&state);
     let summaries = page
         .iter()
         .map(|meta| {
             let mut summary = summary_of(meta);
             summary.running = running.contains(&meta.thread_id);
+            summary.children_active = children_active.contains(&meta.thread_id);
             summary
         })
         .collect();
@@ -205,6 +210,9 @@ pub(crate) async fn load_detail(
     // One registry read answers both the busy marker and the snapshot below.
     let active_turn = state.turns.active_for(thread_id);
     summary.running = active_turn.is_some();
+    // A thread whose own turn settled while a background child is still running
+    // is not finished; the rail shows it busy from this separate signal.
+    summary.children_active = crate::service::threads::thread_has_active_children(state, thread_id);
     // `project_runtime_snapshot` drops the events when no turn is active, so an
     // idle thread must not pay a full interaction replay for a projection that
     // is thrown away.

@@ -57,7 +57,8 @@ function detailOf(threadId: string): ThreadDetail {
       updated_at: '2026-11-01T00:00:00Z',
       last_seq: 3,
       archived: false,
-      running: false
+      running: false,
+      children_active: false
     },
     items: [],
     child_ids: [],

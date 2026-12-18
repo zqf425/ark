@@ -143,7 +143,8 @@ describe('NewTaskPage composer delivery', () => {
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       archived: false,
-      running: false
+      running: false,
+      children_active: false
     })
     vi.mocked(startTurn).mockResolvedValue({
       thread_id: THREAD,
@@ -193,7 +194,7 @@ describe('NewTaskPage composer delivery', () => {
     await act(async () => {
       resolveCreate({
         thread_id: THREAD, title: '新会话', created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(), archived: false, running: false
+        updated_at: new Date().toISOString(), archived: false, running: false, children_active: false
       })
       await Promise.resolve()
     })
@@ -226,7 +227,8 @@ describe('NewTaskPage composer delivery', () => {
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       archived: false,
-      running: false
+      running: false,
+      children_active: false
     })
     vi.mocked(startTurn).mockResolvedValue({
       thread_id: THREAD,

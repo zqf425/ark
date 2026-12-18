@@ -69,6 +69,7 @@ function threadDetail(lastSeq: number): ThreadDetail {
       updated_at: '2026-10-28T00:00:00Z',
       last_seq: lastSeq,
       running: true,
+      children_active: false,
       archived: false
     },
     items: [],

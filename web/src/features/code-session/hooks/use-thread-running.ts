@@ -29,6 +29,7 @@ const RUNNING_POLL_INTERVAL_MS = 5_000
 export function useThreadRunning(activeThreadId: ThreadId | null): void {
   const activeTurnId = useCodeSessionStore((s) => s.activeTurnId)
   const applyRunningFlags = useCodeSessionStore((s) => s.applyRunningFlags)
+  const applyChildrenActiveFlags = useCodeSessionStore((s) => s.applyChildrenActiveFlags)
   const setThreadRunning = useCodeSessionStore((s) => s.setThreadRunning)
   const listStatus = useCodeSessionStore((s) => s.listStatus)
   // The previous frame's busy ids are the edge detector for the completion
@@ -63,6 +64,11 @@ export function useThreadRunning(activeThreadId: ThreadId | null): void {
           running.push(state.activeThreadId)
         }
         applyRunningFlags(running)
+        // The sub-agent marker rides the same poll but is folded separately:
+        // it must not enter `running`, the busy→idle edge below, or the
+        // completion toast (a finished turn whose background child is still
+        // working has genuinely finished its turn).
+        applyChildrenActiveFlags(rows.filter((row) => row.children_active === true).map((row) => row.thread_id))
 
         // Busy → idle between two frames is a finished turn for every row the
         // stream hook does not already cover (background threads, other
@@ -90,5 +96,5 @@ export function useThreadRunning(activeThreadId: ThreadId | null): void {
       cancelled = true
       clearInterval(timer)
     }
-  }, [activeTurnId, activeThreadId, applyRunningFlags, listStatus])
+  }, [activeTurnId, activeThreadId, applyChildrenActiveFlags, applyRunningFlags, listStatus])
 }

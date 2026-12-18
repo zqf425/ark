@@ -176,11 +176,49 @@ pub fn summary_of(meta: &ThreadMeta) -> ThreadSummary {
             .filter(|value| !value.is_empty())
             .map(normalize),
         archived: meta.archived,
-        // `running` is live registry state only the caller knows; the mapping
-        // from metadata alone cannot assert it.
+        // `running` and `children_active` are live registry state only the
+        // caller knows; the mapping from metadata alone cannot assert either.
         running: false,
+        children_active: false,
         last_event_at: meta.last_event_at,
     }
+}
+
+/// Parent threads that currently have at least one active child run.
+///
+/// One registry read per call so a list page pays a single lock instead of one
+/// per row. `children_active` is deliberately **not** folded into
+/// [`durable_running_ids`]: that verdict also decides which threads a
+/// per-project bulk delete treats as settled, and a thread whose sub-agent is
+/// still running is not "an in-flight turn" — blocking delete for active
+/// children is the store's `ensure_no_active_children` job.
+///
+/// A build without a subagent registry (or an unassembled one) reports an empty
+/// set: no children exist, so nothing is busy.
+pub fn active_child_thread_ids(state: &AppState) -> HashSet<ThreadId> {
+    let Some(registry) = state.subagents.registry.as_ref() else {
+        return HashSet::new();
+    };
+    registry
+        .list(None)
+        .into_iter()
+        .filter(|record| record.is_active())
+        .map(|record| record.parent_thread_id)
+        .collect()
+}
+
+/// Whether `thread_id` has at least one active child run.
+///
+/// The single-thread counterpart of [`active_child_thread_ids`] for the detail
+/// read, which only needs its own children.
+pub fn thread_has_active_children(state: &AppState, thread_id: ThreadId) -> bool {
+    let Some(registry) = state.subagents.registry.as_ref() else {
+        return false;
+    };
+    registry
+        .list(Some(thread_id))
+        .iter()
+        .any(|record| record.is_active())
 }
 
 /// `DELETE /v1/threads?workspace=…` orchestration: delete every **settled**

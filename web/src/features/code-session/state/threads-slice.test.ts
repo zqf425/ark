@@ -14,6 +14,7 @@ function row(overrides: Partial<ThreadSummary> = {}): ThreadSummary {
     updated_at: '2026-10-28T00:00:00Z',
     archived: false,
     running: false,
+    children_active: false,
     last_seq: 3,
     ...overrides
   }
@@ -179,6 +180,48 @@ describe('threads slice renameThreadRow', () => {
     const before = useCodeSessionStore.getState().threads
     useCodeSessionStore.getState().renameThreadRow(UNKNOWN, 'x')
     useCodeSessionStore.getState().renameThreadRow(A, '   ')
+
+    expect(useCodeSessionStore.getState().threads).toBe(before)
+  })
+})
+
+describe('threads slice applyChildrenActiveFlags', () => {
+  beforeEach(() => {
+    useCodeSessionStore.setState({ threads: [row()], activeThreadId: null })
+  })
+
+  it('只改 children_active，绝不动 running（两条独立事实）', () => {
+    useCodeSessionStore.getState().setThreads([
+      row({ thread_id: A, running: false, children_active: false }),
+      row({ thread_id: B, title: 'b', running: true, children_active: false })
+    ])
+
+    useCodeSessionStore.getState().applyChildrenActiveFlags([A])
+
+    const threads = useCodeSessionStore.getState().threads
+    expect(threads.find((t) => t.thread_id === A)?.children_active).toBe(true)
+    expect(threads.find((t) => t.thread_id === A)?.running).toBe(false)
+    // B 仍有在途回合，子运行缺席不得清掉它的 running
+    expect(threads.find((t) => t.thread_id === B)?.running).toBe(true)
+    expect(threads.find((t) => t.thread_id === B)?.children_active).toBe(false)
+  })
+
+  it('缺席即无活跃子运行：子运行结束后标记清除', () => {
+    useCodeSessionStore.setState({
+      threads: [row({ thread_id: A, children_active: true })],
+      activeThreadId: A
+    })
+
+    useCodeSessionStore.getState().applyChildrenActiveFlags([])
+
+    expect(useCodeSessionStore.getState().threads.find((t) => t.thread_id === A)?.children_active).toBe(false)
+  })
+
+  it('无变化时不换行对象引用（避免每 5 秒轮询触发无谓重渲染）', () => {
+    useCodeSessionStore.getState().setThreads([row({ thread_id: A, children_active: false })])
+    const before = useCodeSessionStore.getState().threads
+
+    useCodeSessionStore.getState().applyChildrenActiveFlags([])
 
     expect(useCodeSessionStore.getState().threads).toBe(before)
   })

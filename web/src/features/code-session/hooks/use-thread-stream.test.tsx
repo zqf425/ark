@@ -51,6 +51,7 @@ function detail(threadId: string, lastSeq: number, items: ThreadItem[], approval
       updated_at: '2026-10-28T00:00:00Z',
       last_seq: lastSeq,
       running: false,
+      children_active: false,
       archived: false
     },
     items,
@@ -77,6 +78,7 @@ function seedRail(threadId: string): void {
       updated_at: '2026-10-28T00:00:00Z',
       archived: false,
       running: false,
+      children_active: false,
       last_event_at: '2026-10-29T00:00:00Z'
     }],
     activeThreadId: threadId

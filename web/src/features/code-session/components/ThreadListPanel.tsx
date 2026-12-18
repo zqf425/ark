@@ -53,13 +53,27 @@ function ThreadRow({
     setEditing(false)
   }
 
+  // A background sub-agent outlives the turn that spawned it, so a thread whose
+  // own turn settled is still busy. One local verdict keeps the row class, the
+  // icon and the accessible label from drifting apart.
+  const threadBusy = thread.running || thread.children_active === true
+  const busyLabel = thread.running ? t('thread.row.running') : t('thread.row.childRunning')
+
   return (
-    <div className={`ark-threadrow${active ? ' is-active' : ''}${thread.running ? ' is-running' : ''}`}>
+    <div className={`ark-threadrow${active ? ' is-active' : ''}${threadBusy ? ' is-running' : ''}`}>
       <div className="ark-threadrow__main">
         <button type="button" className="ark-threadrow__select" onClick={onSelect} title={thread.title}>
-          <span className="ark-threadrow__mark" aria-hidden="true">
-            {thread.running ? <Icon name="bolt" size={19.5} fill="currentColor" stroke="none" /> : <Icon name="chat" size={13} />}
-          </span>
+          {threadBusy ? (
+            // Exposed to assistive tech (not aria-hidden) so a reader can tell
+            // "model replying" from "sub-agent running" without hovering.
+            <span className="ark-threadrow__mark" role="status" title={busyLabel} aria-label={busyLabel}>
+              <Icon name="bolt" size={19.5} fill="currentColor" stroke="none" />
+            </span>
+          ) : (
+            <span className="ark-threadrow__mark" aria-hidden="true">
+              <Icon name="chat" size={13} />
+            </span>
+          )}
           <span className="ark-threadrow__text">
             <span className="ark-threadrow__title">
               {thread.title || t('thread.row.untitled')}

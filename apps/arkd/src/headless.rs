@@ -600,6 +600,7 @@ mod tests {
                 workspace: None,
                 archived: false,
                 running: false,
+                children_active: false,
                 last_event_at: None,
             },
             items: Vec::new(),
