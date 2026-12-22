@@ -132,6 +132,11 @@
   的结构化错误同时说明两个 id 命名空间的归属与 child 结果的实际回传路径（见上一条 `delegate_task`
   条目）。`ShellSessionManager` 是进程内运行态（不入盘、不进
   契约）：环境变量**不**跨调用保持（Windows 无可移植 shell 协议，需求 §2 显式记录）；
+  但 `env_clear()` 之后放行的白名单包含 `RUSTUP_HOME`/`CARGO_HOME`/`RUSTUP_TOOLCHAIN`：PATH 上的
+  `cargo`/`rustc` 是 rustup 代理，按这些变量解析工具链，缺失时回落到 `%USERPROFILE%\.rustup`。
+  真实工具链装在别处（本仓库 `verify.ps1` 自举的正是这种布局）时该回落是中断安装，shell 里每次
+  `cargo` 都以 `missing manifest in toolchain 'stable-…'` 失败，而守护进程自己的 cargo 正常。三者
+  都是路径而非凭据，不受 `SECRET_MARKERS` 约束；
   输出环形缓冲 64 KiB 超限丢最旧并打标记；任务数是 16 的硬上限，满额时先淘汰最旧已完成任务，
   若 16 个任务都仍在运行则新建后台任务返回结构化错误，绝不插入第 17 个。
   组合根以 `builtins_with_shell_session()` 装配父/子两个注册表（各自独立 manager 实例）。

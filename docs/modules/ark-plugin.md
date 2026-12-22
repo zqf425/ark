@@ -70,6 +70,9 @@ PluginHostService` 注入 `BaseServices`。组合根不重新解释这些字段�
   （`npm|pnpm|yarn|brew|cargo`）限制且必须来自用户显式同意；子进程清空环境（只放行一组必要变量）、
   输出封顶、超时杀**进程树**、管道排空有宽限上限；Windows 上按 `.exe/.cmd/.bat` 解析裸名，批处理
   只能经 `cmd.exe` 且参数不得含元字符。`enable` 与 `teardown` 串行，避免重复安装。
+  放行变量含 `RUSTUP_HOME`/`CARGO_HOME`/`RUSTUP_TOOLCHAIN`，因为安装器白名单允许 `cargo`，而它是
+  按这些变量解析工具链的 rustup 代理（缺失即回落 `%USERPROFILE%\.rustup`，布局不同时 `cargo install`
+  以 `missing manifest in toolchain` 失败）；三者是路径不是凭据。
 - 组合根仅机械装配：`wiring` 把 `McpServerAdapter` 同时交给 `PluginHost::attach_mcp_servers`；
   `PluginHostService` 的 `provision_status`/`enable` 两个入口。
 

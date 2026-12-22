@@ -45,6 +45,14 @@ const STATE_FILE: &str = "provision-state.json";
 
 /// Environment a provision command may see. Everything else is cleared so a
 /// manifest cannot read the daemon's own secrets through the child.
+///
+/// `RUSTUP_HOME`/`CARGO_HOME`/`RUSTUP_TOOLCHAIN` are included because
+/// `install.command` is allowlisted down to `cargo` (see `INSTALL_ALLOWLIST`),
+/// and `cargo` on PATH is a rustup proxy that resolves its toolchain from those
+/// variables and otherwise falls back to `%USERPROFILE%\.rustup`. Where the real
+/// toolchain lives elsewhere, that fallback is an interrupted install and every
+/// `cargo install` died with "missing manifest in toolchain 'stable-…'". They
+/// are paths, never credentials.
 const ENV_PASSTHROUGH: &[&str] = &[
     "PATH",
     "HOME",
@@ -65,6 +73,9 @@ const ENV_PASSTHROUGH: &[&str] = &[
     "PROCESSOR_ARCHITECTURE",
     "LANG",
     "LC_ALL",
+    "RUSTUP_HOME",
+    "CARGO_HOME",
+    "RUSTUP_TOOLCHAIN",
 ];
 
 /// Extensions tried when resolving a bare binary name.
@@ -1020,5 +1031,20 @@ mod tests {
 
         section = spec(Path::new("/tmp")).section;
         assert!(section.validate().is_ok());
+    }
+
+    /// `install.command` is allowlisted down to `cargo`, and `cargo` on PATH is
+    /// a rustup proxy: without these three it falls back to
+    /// `%USERPROFILE%\.rustup`, which on a machine whose toolchain lives
+    /// elsewhere is an interrupted install. The env is cleared before spawning,
+    /// so dropping them from the allowlist breaks `cargo install` outright.
+    #[test]
+    fn the_environment_allowlist_keeps_the_rustup_toolchain_resolvers() {
+        for name in ["RUSTUP_HOME", "CARGO_HOME", "RUSTUP_TOOLCHAIN"] {
+            assert!(
+                ENV_PASSTHROUGH.contains(&name),
+                "{name} must survive env_clear for cargo installs to resolve a toolchain"
+            );
+        }
     }
 }

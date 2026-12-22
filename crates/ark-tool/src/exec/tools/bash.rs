@@ -335,6 +335,15 @@ pub(super) fn git_bash_path() -> ark_common::Result<std::path::PathBuf> {
 /// Values come from the host process (never from the model), and are only
 /// forwarded when present. On Windows `SystemRoot`/`USERPROFILE` keep Git Bash
 /// and standard utilities usable.
+///
+/// `RUSTUP_HOME`/`CARGO_HOME`/`RUSTUP_TOOLCHAIN` are not conveniences: `cargo`
+/// and `rustc` on PATH are rustup proxies that resolve their toolchain from
+/// these variables and otherwise fall back to `%USERPROFILE%\.rustup`. When the
+/// real toolchain lives elsewhere (this repository's `verify.ps1` bootstraps
+/// exactly that layout) that fallback is an interrupted install, and every
+/// `cargo` call in a shell died with "missing manifest in toolchain
+/// 'stable-…'" while the daemon's own cargo worked. They are paths, never
+/// credentials, so `SECRET_MARKERS` does not apply.
 pub(super) fn default_shell_env() -> Vec<(&'static str, String)> {
     const KEYS: &[&str] = &[
         "PATH",
@@ -347,6 +356,9 @@ pub(super) fn default_shell_env() -> Vec<(&'static str, String)> {
         "COMSPEC",
         "LANG",
         "LC_ALL",
+        "RUSTUP_HOME",
+        "CARGO_HOME",
+        "RUSTUP_TOOLCHAIN",
     ];
     KEYS.iter()
         .filter_map(|key| std::env::var(key).ok().map(|value| (*key, value)))
@@ -573,6 +585,34 @@ mod tests {
             out.content
         );
         assert!(out.content.contains("PATH="), "PATH must remain usable");
+    }
+
+    #[tokio::test]
+    async fn rustup_home_reaches_the_shell() {
+        // `cargo`/`rustc` on PATH are rustup proxies that resolve their
+        // toolchain from RUSTUP_HOME and otherwise fall back to
+        // `%USERPROFILE%\.rustup`. On a machine whose real toolchain lives
+        // elsewhere (verify.ps1 bootstraps exactly that layout) the fallback is
+        // an interrupted install, so `env_clear()` without these keys made every
+        // `cargo` call inside a shell die with "missing manifest in toolchain
+        // 'stable-…'" while the daemon's own cargo worked.
+        let previous = std::env::var_os("RUSTUP_HOME");
+        std::env::set_var("RUSTUP_HOME", "/ark-test/rustup-home");
+        let dir = temp_workspace("bash-rustup-home");
+        let out = BashTool
+            .execute(&ctx(&dir), echo("echo \"$RUSTUP_HOME\""))
+            .await
+            .unwrap();
+        match previous {
+            Some(value) => std::env::set_var("RUSTUP_HOME", value),
+            None => std::env::remove_var("RUSTUP_HOME"),
+        }
+        assert!(out.ok, "{}", out.content);
+        assert!(
+            out.content.contains("/ark-test/rustup-home"),
+            "RUSTUP_HOME must survive env_clear: {}",
+            out.content
+        );
     }
 
     #[tokio::test]
