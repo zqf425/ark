@@ -61,7 +61,9 @@ pub struct ChildRunRecord {
     /// Explicit permission override retained for a resumed child run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub autonomy: Option<String>,
-    /// The task the child was given. Persisted so a resume can replay it.
+    /// The task the child was given, or on a resume the message that continued
+    /// it. Persisted as the child's latest instruction; a resume never replays
+    /// it on its own because the caller must say what to send next.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
     /// The child's final answer, shown to the parent instead of its raw log.

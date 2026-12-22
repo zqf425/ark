@@ -115,7 +115,9 @@ Reactor 在安全轮次边界 drain 后写 `turn_steered` 并把文本作为用�
 ### C.2 子代理
 
 复用现有 child-runs API，在 Code 侧显示父线程 child 列表、状态、摘要、用量、子会话跳转及
-abort/steer/resume。`child_completed` 实时事件只显示一次 toast；持久状态、摘要与跳转由右侧
+abort/steer/resume。中断（failed/aborted）子代理的恢复入口是**行内消息输入框**：用户直接写要发给
+它的消息，发送即 `POST /v1/child-runs/{id}/resume` 带非空 `text`；不再提供无输入的“恢复”按钮，
+因为它只会让子代理把原任务重跑一遍。`child_completed` 实时事件只显示一次 toast；持久状态、摘要与跳转由右侧
 `ChildRunsPanel` 重新读取 child-runs API。当前 web 不在主画布保留或恢复 50 张终态摘要卡片。
 
 ## 阶段 D：设置完整闭环

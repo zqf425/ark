@@ -226,21 +226,29 @@ impl ChildTurnExecutorImpl {
     /// Assemble the child seed: the same static prefix as a parent turn (the
     /// shared builder guarantees byte-identical bytes, which is what lets the
     /// provider cache the prefix across parent and child), the child role line,
-    /// the workspace's project instructions, then skill instructions. The
-    /// catalog line does not ride a child seed: a child cannot load skills
-    /// itself.
-    fn child_seed(
+    /// the workspace's project instructions, then skill instructions, and
+    /// finally the child's own replayed session. The catalog line does not ride
+    /// a child seed: a child cannot load skills itself.
+    ///
+    /// The replayed session is what makes a resume a continuation: the child
+    /// keeps its earlier turns, tool results and answers, and the new message
+    /// lands after them. It sits *after* the skill tail so the cached prefix of
+    /// a first run stays byte-identical and a resumed run still extends it.
+    async fn child_seed(
         &self,
+        thread_id: ThreadId,
         workspace: &std::path::Path,
         prompt: &str,
-    ) -> Vec<ark_ports::ModelMessage> {
+    ) -> Result<Vec<ark_ports::ModelMessage>> {
         let mut seed_messages = seed_prefix(workspace);
         // A child is told what it is: it must answer, not converse.
         seed_messages.push(ark_ports::ModelMessage::system(CHILD_ROLE_LINE));
         push_project_instructions(workspace, &mut seed_messages);
         let resolution = self.skills.resolve_for_turn(prompt);
         seed_messages.extend(skill_tail(&resolution, false));
-        seed_messages
+        let items = self.store.read_items(thread_id).await?;
+        seed_messages.extend(crate::wiring::history::conversation_history(&items));
+        Ok(seed_messages)
     }
 
     /// Effective child settings: the parent thread's runtime values, narrowed
@@ -339,7 +347,7 @@ impl ChildTurnExecutor for ChildTurnExecutorImpl {
             ),
         ));
 
-        let seed_messages = self.child_seed(&workspace, &ctx.prompt);
+        let seed_messages = self.child_seed(thread_id, &workspace, &ctx.prompt).await?;
 
         let provider = self.provider_for(
             settings.provider_id.as_deref(),
@@ -361,8 +369,9 @@ impl ChildTurnExecutor for ChildTurnExecutorImpl {
             cancel: (*cancel).clone(),
             seed: ModelSeed {
                 messages: seed_messages,
-                // A child replays no history, so its whole seed already sits in
-                // front of everything the run appends and stays cached.
+                // The replayed child session already rides `messages`, so a
+                // resumed run extends the previous request instead of starting
+                // a new one; nothing here changes per turn.
                 dynamic_tail: Vec::new(),
                 // Evaluated per turn so a tool-catalog hook (P2) always sees the
                 // current registry; the parent path already does exactly this.
@@ -507,6 +516,9 @@ impl ark_ports::SubagentPolicySource for ConfigSubagentPolicy {
 /// Bounded so a parent turn that spawns in a loop fails fast instead of
 /// accumulating unbounded work it will never await.
 pub const DEFAULT_MAX_QUEUED: u32 = 20;
+
+#[cfg(test)]
+mod resume_tests;
 
 #[cfg(test)]
 mod tests {

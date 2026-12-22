@@ -19,7 +19,10 @@ use super::*;
 /// remain on disk (rewind / export can still reach them); only the
 /// model-visible prefix is cut here. Identity comes from the structural
 /// marker, never from the note's text.
-pub(super) fn conversation_history(items: &[ark_contract::ThreadItem]) -> Vec<ModelMessage> {
+/// Both turn paths use this: a parent turn rebuilds its thread prefix, and a
+/// resumed child run replays its own session so it continues instead of
+/// starting over.
+pub(crate) fn conversation_history(items: &[ark_contract::ThreadItem]) -> Vec<ModelMessage> {
     ark_agent::model_history(items)
 }
 

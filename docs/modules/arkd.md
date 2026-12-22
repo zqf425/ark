@@ -240,8 +240,13 @@ assistant 行，使下一回合的请求字节与上一回合最后一次请求�
 父回合 seed 分成两段：`ModelSeed.messages` 只放字节稳定内容（静态前缀 → 项目指令 → 重放历史），
 其余动态上下文（skill 指令与目录、委派策略、memory、completion inbox、线程计划）放进
 `ModelSeed.dynamic_tail`，由 reactor 追加在每个请求的最后。组合根只负责分段，不实现预算或选择规则；
-这样上一回合的请求整体成为新请求的前缀，provider 的前缀缓存才能复用。子回合不重放历史，
-整份 seed 留在 `messages` 里即可保持缓存。
+这样上一回合的请求整体成为新请求的前缀，provider 的前缀缓存才能复用。
+
+子回合同样重放自己的会话：`child_seed` 的顺序是静态前缀 → 角色行 → 项目指令 → skill tail →
+`conversation_history(child)`（与父路径同一 `ark_agent::model_history` 投影），本回合的
+`ctx.prompt` 由 reactor 追加在其后。这使 resume 成为真正的续跑：子代理保留自己此前的回合、工具结果与
+回答，新消息落在历史之后，而不是从零重开一段对话。重放段在 skill tail 之后，因此首次运行的
+`messages` 前缀字节不变，续跑仍然延伸它；`dynamic_tail` 保持为空。
 
 审批规则（[需求设计](../requirements/approval-rules.md)）在回合入口接线：父路径与子路径都用
 `ark_tool::ApprovalPolicy` 包装既有 autonomy 策略（每回合用配置快照构造，规则属 Hot）；reactor 侧

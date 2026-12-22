@@ -318,9 +318,10 @@
   活跃计数）+ 每个子代理一张软卡（`ark-childcard`，与工具卡同视觉体系：chevron + 生命周期状态点
   `ChildRunStatusDot`（running 脉冲 / queued 闪烁 / 终态实色）+ 标签 + mono 元信息 + 状态 chip），
   展开后是带"执行过程"小标题与实时脉冲点的内嵌查看器。每行可展开：执行过程查看器（快照+增量
-  轮询）+ 活动子代理的行内补充指令输入框（Enter 发送、Shift+Enter 换行）与终止按钮；终态行提供
-  恢复按钮。加载/实时页脚用同一状态点词汇。列表仍由 `child_activity`/`child_completed` 驱动的
-  `childRunRevision` 刷新。
+  轮询）+ 行内消息输入框（Enter 发送、Shift+Enter 换行）与终止按钮。输入框按行状态复用：活动行发送
+  `steer`，中断/失败行发送 `resume` 并把输入原文作为新消息（`POST /resume` 必带非空 `text`），不再提供
+  无输入的"恢复"按钮——那个按钮会重跑原任务。加载/实时页脚用同一状态点词汇。列表仍由
+  `child_activity`/`child_completed` 驱动的 `childRunRevision` 刷新。
 - Code 使用 ARK Console shell（方案 A，当前实现）：46px 全局顶栏 + 26px 状态栏，主舞台在
   `code` 场景下是"线程列表 / 会话画布 / 常驻检查器"三列；两根侧列都可用键盘可操作的
   `ark-resizer` 拖宽（同一 `usePanelResizer` 原语按 `anchor` 分左/右锚定，右列拖其左缘、

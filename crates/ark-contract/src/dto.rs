@@ -822,7 +822,9 @@ pub struct SteerChildRequest {
     pub text: String,
 }
 
-/// `POST /v1/child-runs/{id}/resume`. `text` is the optional correction.
+/// `POST /v1/child-runs/{id}/resume`. `text` is the message to send into the
+/// child's existing session; a resume without it is rejected rather than
+/// replaying the original task.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
 #[ts(optional_fields)]
 pub struct ResumeChildRequest {
