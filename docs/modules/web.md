@@ -282,7 +282,13 @@
   `hooks/use-child-activity.ts` 的模块级缓存（按 thread id + `childRunRevision` 键，与
   `use-thread-skills` 同形）：并发挂载共享一次 `GET /v1/child-runs` 请求，只在
   `child_activity`/`child_completed` 推进 revision 时重读，不随 token delta 刷新；失败不清空
-  已有快照，过期响应不得覆盖新 revision 的条目。时长由 `childRunDuration` + `useDurationFormat`
+  已有快照，过期响应不得覆盖新 revision 的条目。`childRunRevision` 与 `workbenchRevision` 一样
+  **必须单调**：`resetItems` 与 `seedItems` 都不把它归零而是推进它。归零会让缓存出现“假命中”
+  （同 thread、同 revision、旧快照），切回线程时一次请求都不发，而该线程在切走期间结束的子代理
+  其 `child_completed` 已落在新 detail 水位之下、不会被 replay 折叠，横幅于是永久停在“正在执行”
+  且时长继续增长。`seedItems` 同时推进是因为 detail 是权威快照：重新进入线程本身就是重读子代理
+  列表的时点。读取失败时缓存条目记 `failed` 保留旧快照渲染但不算作本 revision 的答案，下次挂载
+  （切线程回来）重试。时长由 `childRunDuration` + `useDurationFormat`
   每秒 tick（仅有活跃子代理时走表）。横幅不新增 wire 契约，也不在 store 维护第二份子代理列表。
 - 错误只在**中断处**展示：终态 `turn_failed` 由服务端投影为该回合的持久 `error` 条目
   （见 [ark-store](ark-store.md)），以普通 item 行内联渲染在失败回合内，历史回放一致；渲染器不为

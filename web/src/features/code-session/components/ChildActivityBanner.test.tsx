@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChildRunListResponse, ChildRunSummary } from '../../../shared/contracts'
-import { installBrowserStubs, mountWithProviders, settle } from '../../../shared/testing/react-harness'
+import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import { useCodeSessionStore } from '../state/store'
 import { listChildRuns } from '../api/child-runs-api'
 import { ChildActivityBanner, ChildActivityHint } from './ChildActivityBanner'
@@ -56,20 +56,30 @@ function response(runs: ChildRunSummary[]): ChildRunListResponse {
 }
 
 describe('ChildActivityBanner', () => {
+  /** Mounted roots, unmounted per test: a live root would react to the next
+   *  test's store reset and call a mock that `beforeEach` already reset. */
+  const mounted: ReactHarness[] = []
+  const mount = async (node: JSX.Element): Promise<ReactHarness> => {
+    const harness = await mountWithProviders(node)
+    mounted.push(harness)
+    return harness
+  }
+
   beforeEach(() => {
     installBrowserStubs()
     listMock.mockReset()
     useCodeSessionStore.getState().resetItems()
   })
 
-  afterEach(() => {
+  afterEach(async () => {
+    for (const harness of mounted.splice(0)) await harness.unmount()
     document.body.innerHTML = ''
   })
 
   it('renders nothing when the thread has no active child runs', async () => {
     const thread = freshThread()
     listMock.mockResolvedValue(response([child('01', 'done', 'completed')]))
-    const h = await mountWithProviders(<ChildActivityBanner threadId={thread} />)
+    const h = await mount(<ChildActivityBanner threadId={thread} />)
     await settle()
     expect(h.host.querySelector('.ark-childbanner')).toBeNull()
   })
@@ -77,7 +87,7 @@ describe('ChildActivityBanner', () => {
   it('lists active runs with the 后台 tag, label and live elapsed', async () => {
     const thread = freshThread()
     listMock.mockResolvedValue(response([child('02', '调研竞品'), child('03', 'done', 'completed')]))
-    const h = await mountWithProviders(<ChildActivityBanner threadId={thread} />)
+    const h = await mount(<ChildActivityBanner threadId={thread} />)
     await settle()
     const rows = h.host.querySelectorAll('.ark-childbanner__row')
     expect(rows.length).toBe(1)
@@ -91,7 +101,7 @@ describe('ChildActivityBanner', () => {
     const thread = freshThread()
     useCodeSessionStore.setState({ activePanel: 'changes', rightCollapsed: true })
     listMock.mockResolvedValue(response([child('04', '调研竞品')]))
-    const h = await mountWithProviders(<ChildActivityBanner threadId={thread} />)
+    const h = await mount(<ChildActivityBanner threadId={thread} />)
     await settle()
     const row = h.host.querySelector<HTMLButtonElement>('.ark-childbanner__row')!
     row.click()
@@ -106,23 +116,85 @@ describe('ChildActivityBanner', () => {
     listMock.mockResolvedValue(
       response([child('05', 'a'), child('06', 'b'), child('07', 'c'), child('08', 'd'), child('09', 'e')])
     )
-    const h = await mountWithProviders(<ChildActivityBanner threadId={thread} />)
+    const h = await mount(<ChildActivityBanner threadId={thread} />)
     await settle()
     expect(h.host.querySelectorAll('.ark-childbanner__row').length).toBe(3)
     const more = h.host.querySelector('.ark-childbanner__more')
     expect(more).not.toBeNull()
     expect(more!.textContent).toContain('2')
   })
+
+  /**
+   * The reported defect: a child that settled while the thread was off screen
+   * has no event above the new detail watermark, so the banner kept its cached
+   * `running` row and its clock kept counting. A remount must re-read the list
+   * because `resetItems`/`seedItems` keep `childRunRevision` monotonic.
+   */
+  it('drops a settled child after switching away and back', async () => {
+    const thread = freshThread()
+    const running = child('20', '后台调研')
+    const settled = { ...running, status: 'completed' as const, ended_at: '2026-11-24T00:05:00Z' }
+    listMock.mockResolvedValueOnce(response([running])).mockResolvedValue(response([settled]))
+
+    const first = await mount(<ChildActivityBanner threadId={thread} />)
+    await settle()
+    expect(first.host.querySelector('.ark-childbanner__row')).not.toBeNull()
+    await first.unmount()
+    mounted.splice(mounted.indexOf(first), 1)
+
+    // Leaving the thread and coming back is a reset + a fresh detail seed, in
+    // the order `useThreadStream` performs them.
+    useCodeSessionStore.getState().resetItems()
+    useCodeSessionStore.getState().seedItems([], 9, {
+      pending_approvals: [],
+      pending_user_inputs: []
+    })
+
+    const h = await mount(<ChildActivityBanner threadId={thread} />)
+    await settle()
+    expect(h.host.querySelector('.ark-childbanner')).toBeNull()
+    expect(listMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries a failed list read instead of caching it as fresh', async () => {
+    const thread = freshThread()
+    listMock
+      .mockResolvedValueOnce(response([child('21', '后台调研')]))
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue(response([child('21', '后台调研', 'completed')]))
+
+    const first = await mount(<ChildActivityBanner threadId={thread} />)
+    await settle()
+    await first.unmount()
+    mounted.splice(mounted.indexOf(first), 1)
+
+    // A revision bump whose read fails keeps the old snapshot on screen...
+    useCodeSessionStore.getState().resetItems()
+    const failed = await mount(<ChildActivityBanner threadId={thread} />)
+    await settle()
+    expect(failed.host.querySelector('.ark-childbanner__row')).not.toBeNull()
+    await failed.unmount()
+    mounted.splice(mounted.indexOf(failed), 1)
+
+    // ...but the failure is not this revision's answer: the next mount retries.
+    const h = await mount(<ChildActivityBanner threadId={thread} />)
+    await settle()
+    expect(h.host.querySelector('.ark-childbanner')).toBeNull()
+    expect(listMock).toHaveBeenCalledTimes(3)
+  })
 })
 
 describe('ChildActivityHint', () => {
+  const mounted: ReactHarness[] = []
+
   beforeEach(() => {
     installBrowserStubs()
     listMock.mockReset()
     useCodeSessionStore.getState().resetItems()
   })
 
-  afterEach(() => {
+  afterEach(async () => {
+    for (const harness of mounted.splice(0)) await harness.unmount()
     document.body.innerHTML = ''
   })
 
@@ -130,6 +202,7 @@ describe('ChildActivityHint', () => {
     const thread = freshThread()
     listMock.mockResolvedValue(response([child('10', 'a'), child('11', 'b')]))
     const h = await mountWithProviders(<ChildActivityHint threadId={thread} />)
+    mounted.push(h)
     await settle()
     const hint = h.host.querySelector('.ark-childhint')
     expect(hint).not.toBeNull()
@@ -141,6 +214,7 @@ describe('ChildActivityHint', () => {
     const thread = freshThread()
     listMock.mockResolvedValue(response([]))
     const h = await mountWithProviders(<ChildActivityHint threadId={thread} />)
+    mounted.push(h)
     await settle()
     expect(h.host.querySelector('.ark-childhint')).toBeNull()
   })

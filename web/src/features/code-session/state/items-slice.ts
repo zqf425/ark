@@ -51,13 +51,29 @@ export const createItemsSlice: StateCreator<ItemsSlice, [], [], ItemsSlice> = (s
     // A fresh server snapshot invalidates every workbench projection, even
     // when the thread id did not change (reload after rewind, another client).
     workbenchRevision: state.workbenchRevision + 1,
+    // The detail load is also the authoritative moment to re-read child runs:
+    // a background sub-agent that settled while this thread was off screen has
+    // no event above the new watermark, so only this bump can retire the cached
+    // "running" row the banner renders with a live clock.
+    childRunRevision: state.childRunRevision + 1,
     detailStatus: 'ready',
     detailError: null
   })),
 
   ingestEvent: (event) => set(applyEvent(get(), event)),
 
-  resetItems: () => set((state) => ({ ...emptyItemsState(), workbenchRevision: state.workbenchRevision + 1, detailStatus: 'idle', detailError: null, streamError: null })),
+  resetItems: () => set((state) => ({
+    ...emptyItemsState(),
+    workbenchRevision: state.workbenchRevision + 1,
+    // Monotonic like `workbenchRevision` (design web.md): a counter that fell
+    // back to 0 made the per-thread child-run cache look fresh — same revision,
+    // older list — so switching back to a thread never re-read its children and
+    // left the banner spinning on a finished run.
+    childRunRevision: state.childRunRevision + 1,
+    detailStatus: 'idle',
+    detailError: null,
+    streamError: null
+  })),
 
   setDetailStatus: (status, error = null) => set({ detailStatus: status, detailError: error }),
 

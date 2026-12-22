@@ -6,14 +6,22 @@
  * as `use-thread-skills.ts`: concurrent mounts share one request, and the
  * list is re-read only when `child_activity`/`child_completed` bumps the
  * revision — never per streamed token. A failed fetch is not cached as fresh
- * data; the previous snapshot (if any) keeps rendering until a read lands.
+ * data; the previous snapshot (if any) keeps rendering until a read lands, and
+ * the failure is remembered so the next mount retries instead of rendering a
+ * stale "running" row forever.
  */
 import { useEffect, useState } from 'react'
 import type { ChildRunSummary } from '../../../shared/contracts'
 import { listChildRuns } from '../api/child-runs-api'
 import { useCodeSessionStore } from '../state/store'
 
-type CacheEntry = { revision: number; runs: ChildRunSummary[] | null; promise?: Promise<void> }
+type CacheEntry = {
+  revision: number
+  runs: ChildRunSummary[] | null
+  promise?: Promise<void>
+  /** Set by a failed read so the next mount retries this revision's list. */
+  failed?: boolean
+}
 
 const cache = new Map<string, CacheEntry>()
 
@@ -29,15 +37,23 @@ export function useChildActivity(threadId: string | null): ChildRunSummary[] | n
   useEffect(() => {
     if (!threadId) return undefined
     const existing = cache.get(threadId)
-    if (existing && existing.revision === revision && existing.runs && !existing.promise) return undefined
+    // A failed read leaves the last snapshot on screen but must not be treated
+    // as this revision's answer: remounting (thread switch) retries it.
+    const served = existing && existing.revision === revision && existing.runs && !existing.promise
+    if (served && !existing?.failed) return undefined
     const entry: CacheEntry =
       existing && existing.revision === revision ? existing : { revision, runs: existing?.runs ?? null }
     if (!entry.promise) {
+      entry.failed = false
       entry.promise = listChildRuns(threadId)
         .then((response) => {
           entry.runs = response.child_runs
         })
-        .catch(() => {})
+        .catch(() => {
+          // Keep the previous snapshot rendering, but remember that this
+          // revision's list was never actually read.
+          entry.failed = true
+        })
         .finally(() => {
           entry.promise = undefined
           // A newer revision may have replaced the entry while this read was
