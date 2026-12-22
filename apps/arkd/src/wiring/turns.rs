@@ -273,7 +273,8 @@ impl AgentTurnRunner {
         inbox: &CompletionInbox,
         recovery: Option<u32>,
     ) -> Result<PreparedParentTurn> {
-        let history = conversation_history(&self.store.read_items(job.thread_id).await?);
+        let items = self.store.read_items(job.thread_id).await?;
+        let history = conversation_history(&items);
         let plan_events = self
             .store
             .replay_events_of_kinds(job.thread_id, ark_server::PLAN_EVENT_KINDS)
@@ -282,7 +283,9 @@ impl AgentTurnRunner {
         let plan = ark_server::plan(&plan_events);
         let thread = self.store.get_thread(job.thread_id).await?;
         let (source_text, user_text) = turn_source_texts(&job.source);
-        let user_text = without_duplicate_recovery_text(&job.source, &history, user_text);
+        let completed = self.completed_turns(job.thread_id).await;
+        let answered = answered_after_last_user(&items, completed.as_ref());
+        let user_text = without_duplicate_recovery_text(&job.source, &history, answered, user_text);
         let workspace = self.workspace_for_runtime(&thread.runtime)?;
         let snapshot = self.config.snapshot();
         let gates = gate_broker_for_turn(
@@ -415,6 +418,26 @@ impl AgentTurnRunner {
         failed.unwrap_or_else(|| "previous model request failed".to_string())
     }
 
+    /// Turn ids that reached `turn_completed`, for [`answered_after_last_user`].
+    ///
+    /// The interaction log is the only durable record of a turn's verdict: item
+    /// status cannot tell "finished answering" from "flushed on the failure
+    /// path", which is what made a mid-stream fragment look like an answer.
+    /// `None` when the log cannot be read, so the recovery falls back to the
+    /// status-only rule rather than dropping the user's text.
+    async fn completed_turns(&self, thread_id: ThreadId) -> Option<HashSet<TurnId>> {
+        let events = self.store.replay_interaction_events(thread_id).await.ok()?;
+        Some(
+            events
+                .iter()
+                .filter_map(|event| match event {
+                    ark_contract::RuntimeEvent::TurnCompleted { turn_id, .. } => Some(*turn_id),
+                    _ => None,
+                })
+                .collect(),
+        )
+    }
+
     /// Resolve the turn's attachments and the durable `turn_started` event.
     ///
     /// Attachment phase two: the ids the route already authorized become seed
@@ -527,6 +550,43 @@ fn turn_source_texts(source: &TurnSource) -> (String, Option<String>) {
     }
 }
 
+/// Whether some assistant row after the newest user row belongs to a turn that
+/// really completed.
+///
+/// Item status cannot answer this: the reactor flushes every open stream item
+/// as `Completed` on the failure path too, so a turn cut down mid-stream still
+/// leaves a "completed" assistant row. Judging by that row alone marked all 14
+/// recoveries of one thread as answered and re-persisted the same request as a
+/// new user bubble — the reason one question looked like four.
+///
+/// `completed_turns == None` means the interaction log could not be read; the
+/// caller then falls back to the status rule, which can only re-persist a
+/// bubble and never drop a user message.
+pub(super) fn answered_after_last_user(
+    items: &[ark_contract::ThreadItem],
+    completed_turns: Option<&HashSet<TurnId>>,
+) -> bool {
+    let Some(start) = items
+        .iter()
+        .rposition(|item| item.kind == ark_contract::ItemKind::UserMessage)
+    else {
+        return false;
+    };
+    items[start + 1..].iter().any(|item| {
+        item.kind == ark_contract::ItemKind::AssistantMessage
+            // The projection drops empty assistant rows; keep the two views
+            // answering the same question.
+            && item
+                .text
+                .as_deref()
+                .is_some_and(|text| !text.trim().is_empty())
+            && match completed_turns {
+                None => true,
+                Some(turns) => turns.contains(&item.turn_id),
+            }
+    })
+}
+
 /// Drop a recovery turn's user text when the latest user request is already in
 /// the replayed history and no assistant completion follows it.
 ///
@@ -543,8 +603,9 @@ fn turn_source_texts(source: &TurnSource) -> (String, Option<String>) {
 /// * only a *recovery* is affected — a user, IM or scheduled turn always
 ///   persists its message, because the user may legitimately repeat a text;
 /// * the latest `User` row must carry that text and no later `Assistant` row
-///   may complete it. Tool rows do not complete a request and therefore do not
-///   prevent suppression; an assistant row does, making the text a new request;
+///   from a completed turn may answer it. Tool rows do not answer a request
+///   and therefore do not prevent suppression; an assistant row of a *failed*
+///   turn is a mid-stream fragment, not an answer, so it does not either;
 /// * attachment previews ride the message content but not the item text, so a
 ///   row that equals the text or opens with `text\n` counts as present.
 ///
@@ -553,6 +614,7 @@ fn turn_source_texts(source: &TurnSource) -> (String, Option<String>) {
 pub(super) fn without_duplicate_recovery_text(
     source: &TurnSource,
     history: &[ark_ports::ModelMessage],
+    answered: bool,
     user_text: Option<String>,
 ) -> Option<String> {
     let TurnSource::AutoRecovery { text, .. } = source else {
@@ -570,10 +632,7 @@ pub(super) fn without_duplicate_recovery_text(
             .content
             .strip_prefix(text.as_str())
             .is_some_and(|rest| rest.starts_with('\n'));
-    let completed = history[index + 1..]
-        .iter()
-        .any(|message| message.role == ark_ports::ModelRole::Assistant);
-    if duplicated && !completed {
+    if duplicated && !answered {
         None
     } else {
         user_text

@@ -3,8 +3,9 @@
 use super::history::conversation_history;
 use super::tools::{build_child_tools, build_tools};
 use super::turns::{
-    abort_interrupted_turns, completion_inbox, finish_parent_turn, gate_broker_for_turn,
-    gates_for_turn, user_message_with_attachments, without_duplicate_recovery_text,
+    abort_interrupted_turns, answered_after_last_user, completion_inbox, finish_parent_turn,
+    gate_broker_for_turn, gates_for_turn, user_message_with_attachments,
+    without_duplicate_recovery_text,
 };
 use super::*;
 
@@ -802,7 +803,7 @@ fn recovery_skips_the_user_text_the_history_already_ends_with() {
     let history = vec![ModelMessage::user("为什么同一条消息反复出现")];
 
     assert_eq!(
-        without_duplicate_recovery_text(&source, &history, Some(source_text_for(&source))),
+        without_duplicate_recovery_text(&source, &history, false, Some(source_text_for(&source))),
         None
     );
     let mut tool_tail = history.clone();
@@ -812,7 +813,7 @@ fn recovery_skips_the_user_text_the_history_already_ends_with() {
         ..ModelMessage::system("")
     });
     assert_eq!(
-        without_duplicate_recovery_text(&source, &tool_tail, Some(source_text_for(&source))),
+        without_duplicate_recovery_text(&source, &tool_tail, false, Some(source_text_for(&source))),
         None,
         "a trailing tool row does not complete the user request"
     );
@@ -830,7 +831,7 @@ fn recovery_treats_a_preview_suffixed_trailing_row_as_the_same_request() {
     let history = vec![ModelMessage::user("look at this\n[attachment: a.png]")];
 
     assert_eq!(
-        without_duplicate_recovery_text(&source, &history, Some("look at this".into())),
+        without_duplicate_recovery_text(&source, &history, false, Some("look at this".into())),
         None
     );
 }
@@ -848,7 +849,7 @@ fn recovery_still_persists_text_the_history_does_not_hold() {
         ModelMessage::assistant("an answer"),
     ];
     assert_eq!(
-        without_duplicate_recovery_text(&source, &answered, Some("same words".into())),
+        without_duplicate_recovery_text(&source, &answered, true, Some("same words".into())),
         Some("same words".into())
     );
 
@@ -858,13 +859,13 @@ fn recovery_still_persists_text_the_history_does_not_hold() {
         ModelMessage::user("a different request"),
     ];
     assert_eq!(
-        without_duplicate_recovery_text(&source, &newer_request, Some("same words".into())),
+        without_duplicate_recovery_text(&source, &newer_request, true, Some("same words".into())),
         Some("same words".into())
     );
 
     let empty: Vec<ModelMessage> = Vec::new();
     assert_eq!(
-        without_duplicate_recovery_text(&source, &empty, Some("same words".into())),
+        without_duplicate_recovery_text(&source, &empty, true, Some("same words".into())),
         Some("same words".into())
     );
 }
@@ -886,7 +887,7 @@ fn explicit_turns_always_persist_their_user_text() {
     ];
     for (index, source) in sources.iter().enumerate() {
         assert_eq!(
-            without_duplicate_recovery_text(source, &history, Some("again".into())),
+            without_duplicate_recovery_text(source, &history, true, Some("again".into())),
             Some("again".into()),
             "explicit source #{index} must keep its user row"
         );
@@ -901,4 +902,57 @@ fn source_text_for(source: &TurnSource) -> String {
         | TurnSource::Im { text, .. } => text.clone(),
         TurnSource::AutoContinuation => String::new(),
     }
+}
+
+/// A failed turn still leaves a `completed` assistant row: the reactor flushes
+/// every open stream item on the failure path. Counting that row as an answer
+/// suppressed nothing, so every recovery re-persisted the same request (one
+/// thread showed one question four times). Only a turn that reached
+/// `turn_completed` answers the request.
+#[test]
+fn a_failed_turns_assistant_fragment_does_not_count_as_an_answer() {
+    let failed_turn = TurnId::new();
+    let items = vec![
+        ark_contract::ThreadItem::new(failed_turn, ark_contract::ItemKind::UserMessage)
+            .with_text("same question")
+            .completed(),
+        ark_contract::ThreadItem::new(failed_turn, ark_contract::ItemKind::AssistantMessage)
+            .with_text("text flushed mid-stream")
+            .completed(),
+    ];
+    // The turn died on a model-request failure, so only other turns completed.
+    let completed: HashSet<TurnId> = HashSet::new();
+    assert!(!answered_after_last_user(&items, Some(&completed)));
+}
+
+/// The positive case keeps working: a completed turn's answer ends the request.
+#[test]
+fn a_completed_turns_answer_counts() {
+    let answered_turn = TurnId::new();
+    let items = vec![
+        ark_contract::ThreadItem::new(answered_turn, ark_contract::ItemKind::UserMessage)
+            .with_text("same question")
+            .completed(),
+        ark_contract::ThreadItem::new(answered_turn, ark_contract::ItemKind::AssistantMessage)
+            .with_text("the answer")
+            .completed(),
+    ];
+    let completed: HashSet<TurnId> = [answered_turn].into_iter().collect();
+    assert!(answered_after_last_user(&items, Some(&completed)));
+}
+
+/// An unreadable interaction log falls forward: the status-only rule may
+/// re-persist a bubble, but it never drops the user's request.
+#[test]
+fn an_unreadable_log_falls_back_to_the_status_rule() {
+    let turn = TurnId::new();
+    let items = vec![
+        ark_contract::ThreadItem::new(turn, ark_contract::ItemKind::UserMessage)
+            .with_text("question")
+            .completed(),
+        ark_contract::ThreadItem::new(turn, ark_contract::ItemKind::AssistantMessage)
+            .with_text("an answer")
+            .completed(),
+    ];
+    assert!(answered_after_last_user(&items, None));
 }
