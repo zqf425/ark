@@ -44,7 +44,7 @@ use crate::model;
 use crate::paths::RuntimePaths;
 use crate::workspace::WorkspaceRoots;
 
-mod history;
+pub(crate) mod history;
 mod tools;
 pub(crate) mod turn_common;
 mod turns;

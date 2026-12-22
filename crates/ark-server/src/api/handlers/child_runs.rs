@@ -252,8 +252,9 @@ pub async fn steer(
 ///
 /// Answers immediately with the queued record: a resumed run may take minutes,
 /// so holding the connection would look like a hang. Everything decidable now
-/// (unknown child, already completed, still running, disabled) is still an
-/// error here, so the client never gets an accepted-but-doomed resume.
+/// (unknown child, already completed, still running, disabled, empty message)
+/// is still an error here, so the client never gets an accepted-but-doomed
+/// resume.
 pub async fn resume(
     State(state): State<AppState>,
     Path(child_id): Path<String>,
@@ -266,24 +267,10 @@ pub async fn resume(
     let child = parse_child(&child_id)?;
     ensure_owned(registry, child, parent)?;
 
-    let correction = body
-        .and_then(|Json(request)| request.text)
-        .map(|text| text.trim().to_string())
-        .filter(|text| !text.is_empty());
-    let prompt = correction.clone().unwrap_or_else(|| {
-        // No correction supplied: replay the original task. The record still
-        // carries it, which is why `prompt` is persisted.
-        registry
-            .get(child)
-            .and_then(|record| record.prompt)
-            .unwrap_or_default()
-    });
-    if prompt.trim().is_empty() {
-        return Err(ApiError::new(
-            ArkErrorCode::ValidationError,
-            format!("child run {child} has no recorded prompt to resume; supply `text`"),
-        ));
-    }
+    // A resume continues the child's own session, so the caller must say what
+    // to send next. Replaying the recorded task instead would append the same
+    // request a second time and look like the interruption never happened.
+    let prompt = required_resume_text(child, body)?;
 
     let request = SubagentRequest {
         parent_thread_id: parent,
@@ -411,6 +398,27 @@ fn not_found(child: ChildId) -> ApiError {
         ArkErrorCode::NotFound,
         format!("child run not found: {child}"),
     )
+}
+
+/// The message a resume sends into the child's existing session.
+///
+/// Required on purpose: a resume is "send this child another message", so an
+/// empty body is a caller bug. Falling back to the recorded task would append
+/// the original request a second time, which is what made a resumed child
+/// re-run everything the user was trying to redirect.
+fn required_resume_text(
+    child: ChildId,
+    body: Option<Json<ResumeChildRequest>>,
+) -> Result<String, ApiError> {
+    body.and_then(|Json(request)| request.text)
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| {
+            ApiError::new(
+                ArkErrorCode::ValidationError,
+                format!("resuming child run {child} requires a non-empty `text` message"),
+            )
+        })
 }
 
 /// Ownership check shared by every single-child route.

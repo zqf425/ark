@@ -91,6 +91,12 @@ function ChildRunRow({
     void run(`steer:${child.id}`, () => steerChildRun(threadId, child.id, text))
   }
 
+  const sendResume = (): void => {
+    const text = steerDraft.trim()
+    if (!text || busy) return
+    void run(`resume:${child.id}`, () => resumeChildRun(threadId, child.id, text))
+  }
+
   return (
     <div className={`ark-childrow${expanded ? ' is-open' : ''}`}>
       <button
@@ -125,42 +131,42 @@ function ChildRunRow({
             {active ? <span className="ark-dot ark-dot--live" aria-hidden="true" /> : null}
           </div>
           <ChildRunViewer threadId={threadId} childId={child.id} active={active} />
-          {active ? (
+          {active || resumable ? (
             <div className="ark-childrow__steer">
               <textarea
                 className="ark-childrow__steerInput"
                 rows={2}
                 value={steerDraft}
-                placeholder={t('canvas.childRuns.steerPlaceholder')}
-                aria-label={t('canvas.childRuns.steerAria')}
+                placeholder={t(active ? 'canvas.childRuns.steerPlaceholder' : 'canvas.childRuns.resumePlaceholder')}
+                aria-label={t(active ? 'canvas.childRuns.steerAria' : 'canvas.childRuns.resumeAria')}
                 onChange={(event) => setSteerDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault()
-                    sendSteer()
+                    if (active) sendSteer()
+                    else sendResume()
                   }
                 }}
               />
               <div className="ark-childruns__actions">
-                <Button size="sm" disabled={!steerDraft.trim() || busy !== null} onClick={sendSteer}>
-                  {t('canvas.childRuns.steerSend')}
-                </Button>
                 <Button
                   size="sm"
-                  variant="danger"
-                  disabled={busy !== null}
-                  onClick={() => void run(`abort:${child.id}`, () => abortChildRun(threadId, child.id))}
+                  disabled={!steerDraft.trim() || busy !== null}
+                  onClick={active ? sendSteer : sendResume}
                 >
-                  {busy === `abort:${child.id}` ? t('canvas.childRuns.aborting') : t('canvas.childRuns.abort')}
+                  {t(active ? 'canvas.childRuns.steerSend' : 'canvas.childRuns.resumeSend')}
                 </Button>
+                {active ? (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={busy !== null}
+                    onClick={() => void run(`abort:${child.id}`, () => abortChildRun(threadId, child.id))}
+                  >
+                    {busy === `abort:${child.id}` ? t('canvas.childRuns.aborting') : t('canvas.childRuns.abort')}
+                  </Button>
+                ) : null}
               </div>
-            </div>
-          ) : null}
-          {resumable ? (
-            <div className="ark-childruns__actions">
-              <Button size="sm" disabled={busy !== null} onClick={() => void run(`resume:${child.id}`, () => resumeChildRun(threadId, child.id))}>
-                {t('canvas.childRuns.resume')}
-              </Button>
             </div>
           ) : null}
         </div>

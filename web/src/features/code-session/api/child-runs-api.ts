@@ -19,8 +19,14 @@ export function steerChildRun(threadId: string, childId: string, text: string): 
   return post<ChildRunActionResult>(`/v1/child-runs/${childId}/steer`, { text }, { query: { parent_thread_id: threadId } })
 }
 
-export function resumeChildRun(threadId: string, childId: string): Promise<ChildRunActionResult> {
-  return post<ChildRunActionResult>(`/v1/child-runs/${childId}/resume`, {}, { query: { parent_thread_id: threadId } })
+/**
+ * Continue an interrupted child on its own session by sending it a new message.
+ *
+ * The text is required: a resume without a message would append the original
+ * task a second time instead of letting the user redirect the child.
+ */
+export function resumeChildRun(threadId: string, childId: string, text: string): Promise<ChildRunActionResult> {
+  return post<ChildRunActionResult>(`/v1/child-runs/${childId}/resume`, { text }, { query: { parent_thread_id: threadId } })
 }
 
 /**

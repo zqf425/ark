@@ -203,3 +203,40 @@ fn the_summary_serializes_with_the_workspace_wire_naming() {
     assert_eq!(json["id"], serde_json::json!(child.to_string()));
     assert!(json.get("parentThreadId").is_none());
 }
+
+#[test]
+fn a_resume_without_a_message_is_a_validation_error() {
+    // The resume contract is "send this child another message": an empty body
+    // must fail loudly instead of replaying the recorded task, which is what
+    // made an interrupted child re-run the work the user was redirecting.
+    let child = ChildId::new();
+    let err = required_resume_text(child, None).unwrap_err();
+    assert_eq!(err.0.code, ArkErrorCode::ValidationError);
+    assert!(
+        err.0.message.contains("requires a non-empty"),
+        "{}",
+        err.0.message
+    );
+
+    let blank = required_resume_text(
+        child,
+        Some(Json(ResumeChildRequest {
+            text: Some("   ".to_string()),
+        })),
+    )
+    .unwrap_err();
+    assert_eq!(blank.0.code, ArkErrorCode::ValidationError);
+}
+
+#[test]
+fn a_resume_message_is_trimmed_and_kept() {
+    let child = ChildId::new();
+    let text = required_resume_text(
+        child,
+        Some(Json(ResumeChildRequest {
+            text: Some("  only the parser  ".to_string()),
+        })),
+    )
+    .unwrap();
+    assert_eq!(text, "only the parser");
+}

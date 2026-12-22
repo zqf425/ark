@@ -48,7 +48,8 @@ pub struct SubagentRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub autonomy: Option<String>,
     /// Continue an interrupted run on its original session instead of creating a
-    /// new child. When set, `prompt` is the correction instruction.
+    /// new child. When set, `prompt` is the new message for that session; it is
+    /// appended after the replayed history, never substituted for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_child_id: Option<ChildId>,
 }

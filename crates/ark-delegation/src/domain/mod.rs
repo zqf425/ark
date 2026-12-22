@@ -73,7 +73,7 @@ pub struct ChildTurnContext {
     pub child_id: ChildId,
     pub parent_thread_id: ThreadId,
     pub parent_turn_id: TurnId,
-    /// The task text; on a resume this is the correction instruction.
+    /// The task text; on a resume this is the next message for the session.
     pub prompt: String,
     /// Tool workspace for the child. `None` means "inherit the parent's".
     pub workspace: Option<PathBuf>,

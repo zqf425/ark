@@ -623,10 +623,10 @@ fn child_runs(tools: &mut Vec<McpToolDoc>) {
         ),
         tool(
             "child_run_resume",
-            "Resume a finished child run, inheriting the recorded provider/model/autonomy.",
+            "Send the next message to an interrupted child run, continuing its own session on the recorded provider/model/autonomy. `text` is required: without it the call is rejected instead of replaying the original task.",
             "POST",
             "/v1/child-runs/{child_id}/resume",
-            json!({ "child_id": child_id(), "body": dto_body("ResumeChildRequest (optional text)") }),
+            json!({ "child_id": child_id(), "body": dto_body("ResumeChildRequest (text, required)") }),
             &["child_id"],
         ),
         tool(

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChildRunListResponse, ChildRunSummary, ThreadDetail } from '../../../shared/contracts'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import { useCodeSessionStore } from '../state/store'
-import { abortChildRun, getChildRunEvents, getChildRunThread, listChildRuns, steerChildRun } from '../api/child-runs-api'
+import { abortChildRun, getChildRunEvents, getChildRunThread, listChildRuns, resumeChildRun, steerChildRun } from '../api/child-runs-api'
 import { ChildRunsPanel } from './ChildRunsPanel'
 
 vi.mock('../api/child-runs-api', () => ({
@@ -23,6 +23,7 @@ vi.mock('../api/child-runs-api', () => ({
 
 const listMock = vi.mocked(listChildRuns)
 const steerMock = vi.mocked(steerChildRun)
+const resumeMock = vi.mocked(resumeChildRun)
 const abortMock = vi.mocked(abortChildRun)
 const detailMock = vi.mocked(getChildRunThread)
 const eventsMock = vi.mocked(getChildRunEvents)
@@ -95,6 +96,7 @@ describe('ChildRunsPanel expansion and steer', () => {
     installBrowserStubs()
     listMock.mockReset()
     steerMock.mockReset()
+    resumeMock.mockReset()
     abortMock.mockReset()
     detailMock.mockReset()
     eventsMock.mockReset()
@@ -176,5 +178,33 @@ describe('ChildRunsPanel expansion and steer', () => {
     await settle()
 
     expect(abortMock).toHaveBeenCalledWith(THREAD_A, CHILD)
+  })
+
+  it('sends the typed message to an interrupted run instead of resuming blind', async () => {
+    // An interrupted child continues its own session: the box asks for the next
+    // message, and the click posts exactly that text. A bare "resume" button
+    // replayed the original task, which is what this replaces.
+    resumeMock.mockResolvedValue({ id: CHILD, status: 'queued', resume_count: 1 })
+    listMock.mockResolvedValue(response([child({ status: 'aborted' })]))
+    detailMock.mockResolvedValue(threadDetail(3))
+    eventsMock.mockResolvedValue({ events: [], highest_seq: 3 })
+
+    harness = await mountWithProviders(<ChildRunsPanel threadId={THREAD_A} />)
+    await settle()
+    const button = harness.host.querySelector<HTMLButtonElement>('.ark-childrow__head')!
+    button.click()
+    await settle()
+
+    const textarea = harness.host.querySelector<HTMLTextAreaElement>('.ark-childrow__steerInput')
+    expect(textarea).not.toBeNull()
+    typeInto(textarea!, '只看 parser 部分')
+    await settle()
+
+    const send = [...harness.host.querySelectorAll<HTMLButtonElement>('.ark-childrow__steer .ark-childruns__actions button')][0]
+    expect(send).toBeDefined()
+    send!.click()
+    await settle()
+
+    expect(resumeMock).toHaveBeenCalledWith(THREAD_A, CHILD, '只看 parser 部分')
   })
 })

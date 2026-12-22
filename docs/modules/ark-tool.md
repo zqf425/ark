@@ -61,6 +61,8 @@
   `background` 参数优先；缺省时读取注入的 `SubagentPolicySource` 的 `default_background`（Hot，
   对应 `subagents.default_background`，默认开启=后台派发）；未注入策略源时保持前台默认。
   恢复（`resumeChildId`，优先级高于 `background`）始终走前台结果契约；两者均复用同一端口边界。
+  恢复的 `prompt` 是给该子代理会话的**下一条消息**，追加在重放历史之后（子代理保留自己此前的回合与
+  工具结果，见 [arkd](arkd.md) 子回合 seed）；它不替换原任务，也不重跑原任务。
   后台派发立即返回 child id，最终答案经完成通知回传；前台与工具恢复直接返回最终答案，不发布父 completion
   通知，避免同一结果再次触发自动汇总。派发回执与未知 id 错误都写明"等完成通知，不要轮询"；回执还必须写明
   **接收机制**（2026-11-27）：完成通知只唤醒**之后启动**的回合，飞行中的回合收不到——所以收到 child id 后

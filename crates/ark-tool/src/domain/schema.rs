@@ -248,7 +248,7 @@ fn delegate_task_schema() -> serde_json::Value {
             "provider_id": { "type": "string", "description": "Provider override; defaults to the parent turn's provider. `model` and `provider_id` are a pair: overriding only the model keeps the parent's provider, which fails when that provider does not serve the model" },
             "autonomy": { "type": "string", "enum": autonomy_values_for_schema(), "description": "Permission override; defaults to the parent thread's permission" },
             "background": { "type": "boolean", "description": "Force the dispatch mode: true returns after the child is queued and keeps it running under the runtime supervisor, false waits for the child's final answer. Absent means the configured default (subagents.default_background, usually background). The id returned in background mode is a sub-agent child run id, not a shell task id: never poll it with bash_output or bash_kill, the child's answer arrives in a completion notice." },
-            "resumeChildId": { "type": "string", "description": "Resume this interrupted child on its existing session instead of creating a new child" },
+            "resumeChildId": { "type": "string", "description": "Continue this interrupted child on its existing session instead of creating a new child. `prompt` is then the next message for that session: the child keeps its earlier turns and your message is appended after them, so it never re-runs the original task" },
         }),
         &["prompt"],
     )
