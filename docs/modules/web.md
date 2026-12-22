@@ -27,6 +27,9 @@
   `itemsById` 与 `turnLastEventAt` 不随每个 delta 复制全历史；`groupByTurn` 在 `itemOrder`
   引用未变且缓存对应本次事件的起始消息表时才增量更新。React 合并多次更新时按最新消息表重建分组。
   流式输出期间统一禁用回退，避免逐帧扫描消息。跳转预览按回合分组对象缓存。usage 在途尾部同样只在结算时物化。
+  reasoning delta 是回合事件的主体（长回合可达数万条），因此流式热路径不得按 delta 重扫全文：
+  `ReasoningBlock` 流式期间只从尾部倒序取末尾 3 行，整段行数只在结算时统计一次；`LiveActivity`
+  的最新流式行同样从 `itemOrder` 尾部倒序扫描，`reasoningTrail` 用索引裁剪而非整串 `trim()`。
 - Plan、Changes、File、Terminal 面板订阅 `workbenchRevision` 而非 `lastSeq`。`lastSeq` 每个事件
   （含每个 text delta token）都递增，作为 effect 依赖会让每个 token 触发约 6 次 HTTP 全量重取；
   只有 `goal/todos` 与 `tool_call_started/finished` 这些会改变服务端投影的事件才递增 revision，

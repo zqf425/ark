@@ -54,6 +54,20 @@ describe('liveActivity', () => {
     const foreign = item({ item_id: 'x', turn_id: OTHER })
     expect(liveActivity(view([foreign], runningTurn()))).toBeNull()
   })
+
+  it('取最后一个流式行，不受其后已结束行影响', () => {
+    const streaming = item({ item_id: 'a', kind: 'assistant_message', text: 'hi' })
+    const trailing = item({ item_id: 'b', status: 'completed', text: 'done' })
+    const projection = liveActivity(view([streaming, trailing], runningTurn()))
+    expect(projection?.item.item_id).toBe('a')
+  })
+
+  it('尾部倒序扫描跳过非当前回合的行', () => {
+    const older = item({ item_id: 'a', kind: 'assistant_message', text: 'hi' })
+    const foreign = item({ item_id: 'b', turn_id: OTHER })
+    const projection = liveActivity(view([older, foreign], runningTurn()))
+    expect(projection?.item.item_id).toBe('a')
+  })
 })
 
 describe('reasoningTrail', () => {
@@ -63,6 +77,14 @@ describe('reasoningTrail', () => {
 
   it('长文本只保留尾部', () => {
     expect(reasoningTrail('x'.repeat(200))).toBe('x'.repeat(140))
+  })
+
+  it('全空白返回空串', () => {
+    expect(reasoningTrail('   \n\t  ')).toBe('')
+  })
+
+  it('长文本带尾随空白时保留非空白尾部', () => {
+    expect(reasoningTrail(`${'y'.repeat(200)}   `)).toBe('y'.repeat(140))
   })
 })
 
