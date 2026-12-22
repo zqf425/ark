@@ -517,8 +517,11 @@ body,
   inset: -1px;
   padding: 1.5px;
   border-radius: 7px;
+  /* Static conic ring; the sweep is a transform rotation on the pseudo-element
+     so the compositor can own it instead of repainting a conic-gradient each
+     frame through a registered @property angle. */
   background: conic-gradient(
-    from var(--ark-thread-orbit),
+    from 0deg,
     transparent 0deg 270deg,
     var(--a1) 330deg,
     transparent 360deg
@@ -527,14 +530,7 @@ body,
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--a1) 55%, transparent));
   pointer-events: none;
-}
-
-@property --ark-thread-orbit {
-  syntax: '<angle>';
-  initial-value: 0deg;
-  inherits: false;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -555,7 +551,7 @@ body,
 
 @keyframes ark-thread-mark-orbit {
   to {
-    --ark-thread-orbit: 360deg;
+    transform: rotate(360deg);
   }
 }
 
