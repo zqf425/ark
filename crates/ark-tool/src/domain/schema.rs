@@ -164,7 +164,7 @@ fn find_schema() -> serde_json::Value {
 fn grep_schema() -> serde_json::Value {
     let mut schema = object(
         serde_json::json!({
-            "pattern": { "type": "string", "description": "Text or regular expression to search" },
+            "pattern": { "type": "string", "description": "Plain text to search for (no regex engine; see `literal`)" },
             "path": { "type": "string", "description": "Directory or file to search" },
             "glob": { "type": "string", "description": "Only search files matching this glob" },
             "ignore_case": { "type": "boolean", "description": "Case-insensitive match" },
@@ -344,6 +344,31 @@ mod tests {
     #[test]
     fn unknown_tool_has_no_schema() {
         assert!(schema_of("nope").is_none());
+    }
+
+    /// `grep` has no regex engine: a pattern carrying ERE metacharacters is
+    /// refused unless `literal: true`. The model only sees this schema, so a
+    /// `pattern` that advertises "regular expression" makes it issue patterns
+    /// the tool then rejects. One session paid five failed `grep` calls (and
+    /// repeated the same refusal three times) for that mismatch, so the
+    /// pattern description must not promise regex support.
+    #[test]
+    fn grep_schema_does_not_promise_regex_support() {
+        let schema = schema_of("grep").unwrap();
+        let pattern = schema["properties"]["pattern"]["description"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            !pattern.to_lowercase().contains("regular expression"),
+            "grep refuses regex patterns; its schema must not advertise them: {pattern}"
+        );
+        let literal = schema["properties"]["literal"]["description"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            literal.contains("regex metacharacters"),
+            "the escape hatch must stay visible next to the pattern: {literal}"
+        );
     }
 
     /// The model only learns a tool's concurrency by reading its description;
