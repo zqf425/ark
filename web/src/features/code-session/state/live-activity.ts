@@ -29,21 +29,47 @@ export const REASONING_TRAIL_CHARS = 140
 export function liveActivity(view: ActivityView): LiveActivity | null {
   if (!view.activeTurnId) return null
   if (view.turnState[view.activeTurnId] !== 'running') return null
+  // Scan from the tail: the newest streaming item is almost always the last
+  // row, and a per-delta call over a multi-thousand-row transcript must not
+  // walk the whole order every token.
   let latest: ThreadItem | null = null
-  for (const itemId of view.itemOrder) {
-    const item = view.itemsById[itemId]
+  for (let index = view.itemOrder.length - 1; index >= 0; index -= 1) {
+    const item = view.itemsById[view.itemOrder[index] as string]
     if (!item || item.turn_id !== view.activeTurnId) continue
     if (item.status !== 'streaming' && item.status !== 'pending') continue
     latest = item
+    break
   }
   return latest ? { turnId: view.activeTurnId, item: latest } : null
 }
 
-/** Tail of a reasoning stream: keep the end, drop the settled prefix. */
+/** First index that is not whitespace, or `text.length` when all is blank. */
+function firstNonSpace(text: string): number {
+  let start = 0
+  while (start < text.length && /\s/.test(text[start] as string)) start += 1
+  return start
+}
+
+/** One past the last non-whitespace index, or 0 when all is blank. */
+function lastNonSpaceEnd(text: string): number {
+  let end = text.length
+  while (end > 0 && /\s/.test(text[end - 1] as string)) end -= 1
+  return end
+}
+
+/**
+ * Tail of a reasoning stream: keep the end, drop the settled prefix.
+ *
+ * Index arithmetic instead of `text.trim()`: a long reasoning item grows to
+ * tens of thousands of characters and this runs on every streamed delta, so
+ * trimming a copy of the whole string would make each token O(len(text)).
+ */
 export function reasoningTrail(text: string, maxChars = REASONING_TRAIL_CHARS): string {
-  const trimmed = text.trim()
-  if (trimmed.length <= maxChars) return trimmed
-  return trimmed.slice(-maxChars)
+  const start = firstNonSpace(text)
+  const end = lastNonSpaceEnd(text)
+  if (end <= start) return ''
+  if (end - start <= maxChars) return text.slice(start, end)
+  return text.slice(end - maxChars, end)
 }
 
 /** `m:ss` elapsed readout; an unparseable timestamp shows no clock at all. */

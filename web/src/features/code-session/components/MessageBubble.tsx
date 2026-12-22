@@ -272,6 +272,35 @@ export const FinalReplyCard = memo(function FinalReplyCard({
   )
 })
 
+/** Newest non-blank lines, scanned from the tail: a per-delta render stays O(tail). */
+function recentReasoningLines(text: string, limit: number): string[] {
+  const lines: string[] = []
+  let end = text.length
+  while (end > 0 && lines.length < limit) {
+    const newline = text.lastIndexOf('\n', end - 1)
+    const start = newline === -1 ? 0 : newline + 1
+    const line = text.slice(start, end).trim()
+    if (line) lines.push(line)
+    end = newline === -1 ? 0 : newline
+  }
+  return lines.reverse()
+}
+
+/** Total non-blank lines; only read once a block settles, never per delta. */
+function countReasoningLines(text: string): number {
+  let count = 0
+  let start = 0
+  for (;;) {
+    const newline = text.indexOf('\n', start)
+    const line = newline === -1 ? text.slice(start) : text.slice(start, newline)
+    if (line.trim()) count += 1
+    if (newline === -1) return count
+    start = newline + 1
+  }
+}
+
+const RECENT_REASONING_LINES = 3
+
 /**
  * Reasoning as a thinking box, following the design.
  *
@@ -279,16 +308,23 @@ export const FinalReplyCard = memo(function FinalReplyCard({
  * reasoning stretch scans from its latest step instead of pushing the answer
  * away. Once it settles the box collapses to a one-line summary (`思考完成 ·
  * N 步`) and the verbatim text stays one click away.
+ *
+ * The streaming path never splits the accumulated text: reasoning deltas are
+ * the bulk of a turn's events (tens of thousands on a long turn), so only the
+ * tail lines are scanned per update.
  */
 export const ReasoningBlock = memo(function ReasoningBlock({ item }: { item: ThreadItem }): JSX.Element {
   const { t } = useI18n()
   const streaming = item.status === 'streaming' || item.status === 'pending'
   const text = item.text ?? ''
-  const lines = useMemo(
-    () => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
-    [text]
+  const recent = useMemo(
+    () => (streaming ? recentReasoningLines(text, RECENT_REASONING_LINES) : []),
+    [streaming, text]
   )
-  const recent = lines.slice(-3)
+  const stepCount = useMemo(
+    () => (streaming ? 0 : countReasoningLines(text)),
+    [streaming, text]
+  )
   if (streaming) {
     return (
       <div className="ark-think is-live">
@@ -309,7 +345,7 @@ export const ReasoningBlock = memo(function ReasoningBlock({ item }: { item: Thr
       <summary className="ark-think__head">
         <span className="ark-think__dot" aria-hidden="true" />
         <span className="ark-think__title">{t('canvas.thinking.done')}</span>
-        <span className="ark-think__count">{t('canvas.thinking.steps', { count: lines.length })}</span>
+        <span className="ark-think__count">{t('canvas.thinking.steps', { count: stepCount })}</span>
         <span className="ark-think__chev" aria-hidden="true">⌄</span>
       </summary>
       <pre className="ark-think__body">{text}</pre>
