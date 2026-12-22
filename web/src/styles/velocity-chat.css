@@ -79,8 +79,7 @@
   padding: 18px 22px 20px;
   border: 1px solid var(--line);
   border-radius: 4px 16px 16px 16px;
-  background: color-mix(in srgb, var(--panel) 86%, transparent);
-  backdrop-filter: blur(16px) saturate(1.1);
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
 }
 
@@ -106,8 +105,7 @@
   padding: 18px 22px 20px;
   border: 1px solid var(--line);
   border-radius: 4px 16px 16px 16px;
-  background: color-mix(in srgb, var(--panel) 86%, transparent);
-  backdrop-filter: blur(16px) saturate(1.1);
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
 }
 
