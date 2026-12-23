@@ -152,17 +152,20 @@ impl WriterState {
     /// the same price was paid again by the turn seed and by tool-output
     /// re-reads.
     ///
-    /// The fast path is taken only when the in-memory projection is provably
-    /// the same result a fresh disk read would produce: the log must be the
-    /// complete authoritative history (no compaction hole, no pending derived
-    /// repair, contiguous sequence numbers). Every other shape keeps the disk
-    /// read semantics, so a compacted or dirty thread still resolves through
-    /// its checkpoint and marker exactly as before.
+    /// Two shapes are served without touching `events.jsonl`:
+    /// - the log is the complete authoritative history (no compaction hole, no
+    ///   pending derived repair, contiguous sequence numbers), where the disk
+    ///   read would re-project every event from scratch and the projector
+    ///   already holds that result;
+    /// - every other shape (compaction sidecar, derived marker, a sequence gap
+    ///   left by a rewind), which still resolves through the derived rows and
+    ///   the marker's checkpoint — only now over the events already in memory
+    ///   instead of a fresh parse.
     pub fn read_items(&self) -> Result<Vec<ThreadItem>> {
         if self.memory_projection_is_authoritative() {
             return Ok(self.projector.snapshot());
         }
-        crate::store::items_log::read_items_blocking(&self.paths)
+        crate::store::items_log::read_items_from_events(&self.paths, &self.events)
     }
 
     /// Whether the in-memory projection equals a fresh read of the log.

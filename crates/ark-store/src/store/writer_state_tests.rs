@@ -723,7 +723,9 @@ fn read_items_falls_back_to_the_disk_projection_after_a_rewind_gap() {
     state.rewind(4, None).unwrap();
 
     // The reset notification never reuses a sequence number, so the log is no
-    // longer contiguous and the disk read stays authoritative.
+    // longer contiguous: the disk read stays authoritative for the rows and
+    // the checkpoint, but it now runs over the events the writer already
+    // holds instead of re-parsing the log.
     assert!(!state.memory_projection_is_authoritative());
     let items = state.read_items().unwrap();
     assert!(items
@@ -732,4 +734,5 @@ fn read_items_falls_back_to_the_disk_projection_after_a_rewind_gap() {
     assert!(!items
         .iter()
         .any(|item| item.text.as_deref() == Some("discarded")));
+    assert_eq!(items, read_items_blocking(state.paths()).unwrap());
 }

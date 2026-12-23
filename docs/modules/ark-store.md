@@ -60,8 +60,9 @@ marker/suffix 不合法便不写。单线程日志中部坏行只记录跳过诊
 可直接从权威 events 投影；唯一例外是尚未截断、hash 仍匹配旧 events 的 pending compaction intention，
 它不声明 hole，读路径仍把完整 events 当权威历史。`SessionStore::read_items` 在同一条件下
 直接返回 writer 内存中增量维护的条目投影（`WriterState::read_items`），不再为每次读取重新
-解析整份 `events.jsonl`；存在 compaction sidecar、`.derived-dirty.json` 或序号间隙时仍走
-磁盘读路径，语义不变。其他空、损坏、已提交或 hash 不匹配的 sidecar
+解析整份 `events.jsonl`；存在 compaction sidecar、`.derived-dirty.json` 或序号间隙（含 rewind
+退役的序号）时仍沿用派生行 + checkpoint 的读取语义，只是事件改用 writer 内存中已有的那一份
+（`read_items_from_events`），同样不再重新解析日志。其他空、损坏、已提交或 hash 不匹配的 sidecar
 一律沿用 checkpoint/cache 加保留后缀的读取语义。无 dirty marker 时，items 从 `session.json`
 checkpoint 的 `last_turn_id` 初始化 `current_turn`；有合法版本化 marker 时，同进程读取、启动 repair 与
 `WriterState::open` 都从 marker 的 `planned_seq` 截取 suffix，并使用其 `pre_current_turn`/`pre_session`，
@@ -100,8 +101,8 @@ checkpoint 的 `last_turn_id` 初始化 `current_turn`；有合法版本化 mark
   返回时 writer 保留旧内存；后续 append/compact/rewind 以及 watermark、replay、snapshot subscribe、
   rewind record 和其他基于 actor 内存投影的查询，均先完成 pending transaction 并从磁盘重载。
   `SessionStore::read_items` 的磁盘投影读取也作为 writer 命令执行：先在同一单写者串行点恢复 pending，
-  再读取 items（权威历史时取 writer 内存投影，否则读磁盘派生），禁止 facade 绕过 actor 并发
-  恢复。生产线程 usage 从 `replay_events` 聚合，因而经过相同
+  再读取 items（权威历史时取 writer 内存投影，否则读磁盘派生行并复用内存事件），禁止 facade 绕过
+  actor 并发恢复。生产线程 usage 从 `replay_events` 聚合，因而经过相同
   barrier。只有确认 after 已提交才向既有订阅者恰好补发一次 reset，下一 append 接续 reset 高水位而不复用序号。
   `rewinds.json` 的独立幂等记录
   使后续压缩移除通知事件也不改变重复回退语义。仍拒绝未终结回合、任意 compaction sidecar，以及
