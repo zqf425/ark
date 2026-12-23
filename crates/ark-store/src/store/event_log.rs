@@ -11,6 +11,49 @@ use ark_common::{ArkError, Result};
 use ark_contract::RuntimeEvent;
 use serde::Serialize;
 use std::path::Path;
+use std::time::SystemTime;
+
+/// Cheap change detector for the single writer. A missing log is normal
+/// before the first append. Other metadata failures must not look like EOF.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct LogStamp {
+    pub(super) len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    identity: (u64, u64),
+    #[cfg(windows)]
+    created: Option<SystemTime>,
+}
+
+pub(super) fn log_stamp(paths: &ThreadPaths) -> Result<LogStamp> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    let path = paths.events_jsonl();
+    let meta = match std::fs::metadata(&path) {
+        Ok(meta) if meta.is_file() => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(LogStamp::default()),
+        Ok(_) => {
+            return Err(ArkError::store(format!(
+                "not an event log: {}",
+                path.display()
+            )))
+        }
+        Err(err) => {
+            return Err(ArkError::store(format!(
+                "inspect event log failed for {}: {err}",
+                path.display()
+            )))
+        }
+    };
+    Ok(LogStamp {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+        #[cfg(unix)]
+        identity: (meta.dev(), meta.ino()),
+        #[cfg(windows)]
+        created: meta.created().ok(),
+    })
+}
 
 /// Outcome of parsing an event log.
 #[derive(Debug, Clone, Default)]
@@ -101,12 +144,19 @@ fn push_event(event: RuntimeEvent, out: &mut LogParse) {
     out.events.push(event);
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static LOG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Read the whole log without modifying it.
 ///
 /// This is the single disk-read entry point for the authoritative log: writer
 /// open/replay, startup reconcile, item/usage projections and fork all go
 /// through it, so mid-file corruption is rejected everywhere at once.
 pub fn read_log_blocking(paths: &ThreadPaths) -> Result<LogParse> {
+    #[cfg(test)]
+    LOG_READS.set(LOG_READS.get() + 1);
     let path = paths.events_jsonl();
     match std::fs::read(&path) {
         Ok(bytes) => {

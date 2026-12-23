@@ -89,10 +89,17 @@ pub(crate) fn effective_markers(paths: &ThreadPaths) -> Vec<CompactionMarker> {
     let Ok(sidecar) = read_sidecar(paths) else {
         return Vec::new();
     };
-    let current = read_events(paths).ok().map(|bytes| digest(&bytes));
+    let current = std::cell::OnceCell::new();
     sidecar
         .split(|byte| *byte == b'\n')
-        .filter_map(|line| effective_marker(line, current.as_deref()))
+        .filter_map(|line| {
+            if let Some(marker) = parse_marker(std::str::from_utf8(line).ok()?) {
+                return Some(marker);
+            }
+            let pending = parse_pending(line)?;
+            let hash = current.get_or_init(|| read_events(paths).ok().map(|bytes| digest(&bytes)));
+            (hash.as_ref() == Some(&pending.after_sha256)).then_some(pending.marker)
+        })
         .collect()
 }
 
@@ -108,33 +115,28 @@ pub(crate) fn has_effective_history(paths: &ThreadPaths) -> bool {
     let Ok(sidecar) = read_sidecar(paths) else {
         return true;
     };
-    let Ok(current) = read_events(paths).map(|bytes| digest(&bytes)) else {
-        return true;
-    };
-    let mut saw_line = false;
+    // Committed, malformed and empty sidecars all require the checkpoint.
+    // Only a sidecar made entirely of pending lines can need a log hash.
+    let mut before = None;
     for line in sidecar.split(|byte| *byte == b'\n') {
         if line.iter().all(|byte| byte.is_ascii_whitespace()) {
             continue;
         }
-        saw_line = true;
-        if parse_marker(std::str::from_utf8(line).unwrap_or_default()).is_some() {
+        let Some(pending) = parse_pending(line) else {
+            return true;
+        };
+        if before
+            .as_ref()
+            .is_some_and(|hash| hash != &pending.before_sha256)
+        {
             return true;
         }
-        match parse_pending(line) {
-            Some(pending) if pending.before_sha256 == current => {}
-            _ => return true,
-        }
+        before = Some(pending.before_sha256);
     }
-    !saw_line
-}
-
-fn effective_marker(line: &[u8], current: Option<&str>) -> Option<CompactionMarker> {
-    let text = std::str::from_utf8(line).ok()?;
-    if let Some(marker) = parse_marker(text) {
-        return Some(marker);
-    }
-    let pending = parse_pending(line)?;
-    (current == Some(pending.after_sha256.as_str())).then_some(pending.marker)
+    let Some(before) = before else {
+        return true;
+    };
+    !read_events(paths).is_ok_and(|bytes| digest(&bytes) == before)
 }
 
 fn resolve_line(out: &mut Vec<u8>, pending: &PendingCompaction, current: &str) -> Result<()> {
@@ -164,6 +166,8 @@ fn contains_pending(sidecar: &[u8]) -> bool {
 }
 
 fn read_sidecar(paths: &ThreadPaths) -> Result<Vec<u8>> {
+    #[cfg(test)]
+    SIDECAR_READS.set(SIDECAR_READS.get() + 1);
     read_optional(&paths.compacted_jsonl(), "compaction sidecar")
 }
 
@@ -190,7 +194,15 @@ fn validate_existing_sidecar(paths: &ThreadPaths, bytes: &[u8]) -> Result<()> {
 }
 
 fn read_events(paths: &ThreadPaths) -> Result<Vec<u8>> {
+    #[cfg(test)]
+    EVENT_READS.set(EVENT_READS.get() + 1);
     read_optional(&paths.events_jsonl(), "event log")
+}
+
+#[cfg(test)]
+thread_local! {
+    static SIDECAR_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static EVENT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn read_optional(path: &std::path::Path, label: &str) -> Result<Vec<u8>> {
@@ -261,6 +273,46 @@ mod tests {
         let (after, marker) = plan_compaction(&events, 1, "test").unwrap().unwrap();
         std::fs::write(paths.events_jsonl(), &before).unwrap();
         (dir, paths, before, after.into_bytes(), marker)
+    }
+
+    fn open_writer(paths: &ThreadPaths) -> crate::store::WriterState {
+        let events = crate::store::read_log_blocking(paths).unwrap().events;
+        crate::store::WriterState::open(
+            events[0].thread_id(),
+            paths.clone(),
+            crate::config::StoreLimits::for_tests(),
+            std::sync::Arc::new(crate::domain::diagnostics::MemoryDiagnostics::new()),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn committed_history_reads_one_sidecar_and_never_hashes_the_log() {
+        let (_dir, paths, _before, _after, marker) = fixture("compact-committed");
+        let mut writer = open_writer(&paths);
+        writer.compact(1).unwrap();
+        SIDECAR_READS.set(0);
+        EVENT_READS.set(0);
+
+        writer.read_items().unwrap();
+        assert_eq!(SIDECAR_READS.get(), 1);
+        assert_eq!(EVENT_READS.get(), 0);
+        assert_eq!(writer.markers()[0].to_seq, marker.to_seq);
+        assert_eq!(EVENT_READS.get(), 0);
+    }
+
+    #[test]
+    fn pending_history_needs_at_most_one_hash_per_read() {
+        let (_dir, paths, _before, after, marker) = fixture("compact-pending-reads");
+        let writer = open_writer(&paths);
+        let _transaction = CompactionTransaction::begin(&paths, marker, &after).unwrap();
+        std::fs::write(paths.derived_dirty_json(), b"{}").unwrap();
+        SIDECAR_READS.set(0);
+        EVENT_READS.set(0);
+
+        writer.read_items().unwrap();
+        assert_eq!(EVENT_READS.get(), 1);
+        assert_eq!(SIDECAR_READS.get(), 1);
     }
 
     #[test]

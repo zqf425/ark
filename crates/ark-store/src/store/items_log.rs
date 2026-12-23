@@ -166,10 +166,18 @@ pub fn read_items_from_events(
     paths: &ThreadPaths,
     events: &[RuntimeEvent],
 ) -> Result<Vec<ThreadItem>> {
-    let rows = read_item_rows_blocking(paths);
     if events_are_authoritative(paths, events) {
         return Ok(project_items(events));
     }
+    read_checkpoint_items(paths, events)
+}
+
+/// Resolve rows and the retained suffix after the caller found a history gap.
+pub(crate) fn read_checkpoint_items(
+    paths: &ThreadPaths,
+    events: &[RuntimeEvent],
+) -> Result<Vec<ThreadItem>> {
+    let rows = read_item_rows_blocking(paths);
     let read = crate::store::derived_repair::checkpoint_read(paths, events)?;
     Ok(cached_items_from_events(
         rows,
@@ -180,8 +188,8 @@ pub fn read_items_from_events(
 
 /// Whether reads may treat events as the complete authoritative history.
 ///
-/// The sidecar must be entirely absent, the log non-empty, and sequence numbers
-/// must be exactly `1..=max`. Empty or damaged sidecars and any sequence gap keep
+/// A complete log must have no effective compaction hole and non-empty,
+/// contiguous sequences `1..=max`. Empty or damaged sidecars and sequence gaps keep
 /// the checkpoint/cache read semantics because an earlier prefix may be absent.
 pub(crate) fn events_are_authoritative(paths: &ThreadPaths, events: &[RuntimeEvent]) -> bool {
     !crate::store::compaction_tx::has_effective_history(paths)

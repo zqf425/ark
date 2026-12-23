@@ -369,7 +369,7 @@ fn read_after_recovery<T>(
     state: &mut WriterState,
     read: impl FnOnce(&WriterState) -> T,
 ) -> Result<T> {
-    state.finish_pending_transactions()?;
+    state.prepare_command()?;
     Ok(read(state))
 }
 
@@ -521,6 +521,23 @@ mod tests {
         }
         assert_eq!(writer.replay(2).await.unwrap().len(), 1);
         assert_eq!(writer.events().await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn read_items_and_replay_reject_an_externally_damaged_open_log() {
+        let dir = TempDir::new("actor-corrupt-log");
+        let thread = ThreadId::new();
+        let writer = handle(&dir, thread);
+        writer.append(event_at(thread, 1)).await.unwrap();
+        let path = ThreadPaths::new(dir.path().join("thread")).events_jsonl();
+        crate::store::append_text(&path, "garbage\n", false).unwrap();
+
+        assert_eq!(
+            writer.read_items().await.unwrap_err().code,
+            ark_common::ArkErrorCode::StoreFailure
+        );
+        assert!(writer.replay(0).await.is_err());
+        assert!(writer.snapshot_and_subscribe(0).await.is_err());
     }
 
     #[tokio::test]

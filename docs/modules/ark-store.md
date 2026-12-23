@@ -56,14 +56,21 @@ marker。顶层 dirty 线程还要求全局索引行
 marker/suffix 不合法便不写。单线程日志中部坏行只记录跳过诊断，不阻断其余线程启动；
 `WriterState::open` 和读取路径都不会触发缓存写。
 
-读路径单独判断 events 是否可信：通常仅 sidecar 不存在且非空事件严格从 1 连续时，items/usage
-可直接从权威 events 投影；唯一例外是尚未截断、hash 仍匹配旧 events 的 pending compaction intention，
-它不声明 hole，读路径仍把完整 events 当权威历史。`SessionStore::read_items` 在同一条件下
-直接返回 writer 内存中增量维护的条目投影（`WriterState::read_items`），不再为每次读取重新
-解析整份 `events.jsonl`；存在 compaction sidecar、`.derived-dirty.json` 或序号间隙（含 rewind
-退役的序号）时仍沿用派生行 + checkpoint 的读取语义，只是事件改用 writer 内存中已有的那一份
-（`read_items_from_events`），同样不再重新解析日志。其他空、损坏、已提交或 hash 不匹配的 sidecar
-一律沿用 checkpoint/cache 加保留后缀的读取语义。无 dirty marker 时，items 从 `session.json`
+writer 在打开和事务恢复后记录 `events.jsonl` 长度、修改时间及可用的文件标识（Unix 设备号和
+inode，Windows 创建时间）。actor 读取、订阅和写入前先核对元数据。追加成功按实际写入的字节数
+推进长度，压缩和 rewind 替换后使用新正文长度。写入后的首次访问重新记录时间和文件标识，避免
+每个流式片段写完都查询元数据。长度或已记录的元数据变化时才重新解析并核对事件。仅元数据变化且
+事件一致时更新记录，下次读取继续复用内存。打开、恢复和核对日志时统一回填旧版条目 ID。完整坏行、
+截断或与内存不一致的事件均返回 `store_failure`，不在热读时修复文件。此检查依赖单写者约束，
+无法保证发现写入后首次访问前的等长改写、保留所有元数据的改写或与操作同时发生的外部修改。
+
+每次条目读取只判断一次压缩历史与序号连续性。非空事件严格从 1 连续且无压缩缺口时，items/usage
+可直接从权威 events 投影。仅当 sidecar 全为待确认的压缩意图时，判断历史是否完整才需要计算
+一次日志哈希。若所有意图均匹配旧 events，仍视为未截断。已提交、空、损坏或哈希不匹配的
+sidecar 均保守视为有缺口。`SessionStore::read_items` 在历史完整且无 `.derived-dirty.json` 时
+直接返回 writer 的内存投影。有 dirty marker 但历史完整时从内存事件重新投影。存在压缩缺口或
+序号间隙（含 rewind 退役的序号）时，`read_checkpoint_items` 用派生行和内存中保留的事件后缀
+恢复条目。无 dirty marker 时，items 从 `session.json`
 checkpoint 的 `last_turn_id` 初始化 `current_turn`；有合法版本化 marker 时，同进程读取、启动 repair 与
 `WriterState::open` 都从 marker 的 `planned_seq` 截取 suffix，并使用其 `pre_current_turn`/`pre_session`，
 绝不采用 dirty 期间可能已推进的 `session.json`。损坏或无法验证的 marker 使 compacted items/usage 读取
@@ -92,7 +99,8 @@ checkpoint 的 `last_turn_id` 初始化 `current_turn`；有合法版本化 mark
   父目录。只有 intention 持久化成功后才原子替换 events，之后把 pending 行提交为正式 marker。
   sidecar 写失败时 events 保持字节不变。崩溃恢复按当前 events hash 判定：匹配旧 hash 就撤销
   intention（完整 events 绝不算 hole），匹配新 hash 就提交 marker；两者都不匹配则保守报错而不猜测。
-  提交失败后的同一 writer 在 append/再次 compact 前必须先完成目录同步和事务恢复。
+  提交失败后的同一 writer 在下次操作前先完成目录同步和事务恢复，重新加载确认后的日志及投影，
+  覆盖 events 已替换、目录同步失败而内存仍保留旧前缀的情况。
 - `rewind` 采用**物理删除**，但先原子持久化 `.rewind-pending.json` intention，其中包含事务 id、替换前后
   `events.jsonl` SHA-256 与事务完成后的 `rewinds.json`。随后一次性把 events 替换为“保留前缀 + 序号
   绝不复用的 `thread_rewound` reset”，再从该权威结果幂等重建 `items.jsonl`、`usage.jsonl`、

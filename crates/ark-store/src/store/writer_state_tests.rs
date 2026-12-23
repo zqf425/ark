@@ -88,7 +88,7 @@ fn open_backfills_legacy_item_ids_for_replay() {
     };
     std::fs::write(paths.events_jsonl(), encode_event(&legacy).unwrap()).unwrap();
 
-    let state = WriterState::open(
+    let mut state = WriterState::open(
         thread,
         paths,
         StoreLimits::for_tests(),
@@ -105,6 +105,27 @@ fn open_backfills_legacy_item_ids_for_replay() {
         ),
         other => panic!("unexpected replayed event: {other:?}"),
     }
+    state.reload_from_disk().unwrap();
+    assert_eq!(state.replay(0), replayed);
+}
+
+#[test]
+fn append_after_open_keeps_a_complete_last_line_without_a_newline() {
+    let dir = TempDir::new("writer-unterminated-line");
+    let thread = ThreadId::new();
+    let paths = ThreadPaths::new(dir.path().join("thread"));
+    crate::store::fs_util::ensure_dir(paths.dir()).unwrap();
+    let first = encode_event(&event_at(thread, 1)).unwrap();
+    std::fs::write(paths.events_jsonl(), first.trim_end()).unwrap();
+
+    let mut writer = state(&dir, thread);
+    writer.append(event_at(thread, 0)).unwrap();
+    assert_eq!(
+        crate::store::event_log::read_log_blocking(writer.paths())
+            .unwrap()
+            .events,
+        writer.events()
+    );
 }
 
 #[test]
@@ -627,6 +648,113 @@ fn append_fsync_skips_deltas_and_respects_the_limit() {
 }
 
 #[test]
+fn read_items_rejects_external_corruption_before_reusing_either_projection() {
+    for compacted in [false, true] {
+        let dir = TempDir::new("read-items-corrupt");
+        let thread = ThreadId::new();
+        let mut writer = state(&dir, thread);
+        writer
+            .append(text_delta(thread, TurnId::new(), ItemId::new(), 0, "item"))
+            .unwrap();
+        writer.append(event_at(thread, 0)).unwrap();
+        if compacted {
+            writer.compact(1).unwrap();
+        }
+        assert_eq!(writer.read_items().unwrap().len(), 1);
+        let path = writer.paths().events_jsonl();
+        crate::store::event_log::append_text(&path, "garbage\n", false).unwrap();
+        let corrupted = std::fs::read(&path).unwrap();
+
+        let err = writer.read_items().unwrap_err();
+        assert_eq!(err.code, ark_common::ArkErrorCode::StoreFailure);
+        assert!(err.message.contains("1 malformed"), "{}", err.message);
+        assert!(writer.append(event_at(thread, 0)).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), corrupted);
+    }
+}
+
+#[test]
+fn external_truncation_blocks_append_even_before_the_next_read() {
+    let dir = TempDir::new("writer-truncated");
+    let thread = ThreadId::new();
+    let mut writer = state(&dir, thread);
+    writer.append(event_at(thread, 0)).unwrap();
+    let path = writer.paths().events_jsonl();
+    std::fs::write(&path, []).unwrap();
+
+    assert!(writer.append(event_at(thread, 0)).is_err());
+    assert_eq!(writer.watermark(), 1);
+    assert!(writer.read_items().is_err());
+    assert!(std::fs::read(path).unwrap().is_empty());
+}
+
+#[test]
+fn read_items_revalidates_a_metadata_only_change_once() {
+    use crate::store::event_log::LOG_READS;
+    let dir = TempDir::new("writer-touched");
+    let thread = ThreadId::new();
+    let mut writer = state(&dir, thread);
+    writer.append(event_at(thread, 0)).unwrap();
+    LOG_READS.set(0);
+    writer.read_items().unwrap();
+    assert_eq!(LOG_READS.get(), 0);
+    std::fs::File::options()
+        .write(true)
+        .open(writer.paths().events_jsonl())
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+
+    writer.read_items().unwrap();
+    writer.read_items().unwrap();
+    assert_eq!(LOG_READS.get(), 1);
+}
+
+#[test]
+fn read_items_checks_same_length_edits_with_changed_mtime() {
+    let dir = TempDir::new("writer-overwritten");
+    let thread = ThreadId::new();
+    let mut writer = state(&dir, thread);
+    writer.append(event_at(thread, 0)).unwrap();
+    assert!(writer.read_items().unwrap().is_empty());
+    let path = writer.paths().events_jsonl();
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[0] = b'!';
+    std::fs::write(&path, bytes).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+
+    assert_eq!(
+        writer.read_items().unwrap_err().code,
+        ark_common::ArkErrorCode::StoreFailure
+    );
+}
+
+#[test]
+fn read_items_recovers_a_compaction_that_failed_after_log_replacement() {
+    let dir = TempDir::new("writer-compaction-fsync");
+    let thread = ThreadId::new();
+    let mut writer = state(&dir, thread);
+    for _ in 0..3 {
+        writer.append(event_at(thread, 0)).unwrap();
+    }
+    crate::store::fs_util::fail_next_parent_sync(&writer.paths().events_jsonl());
+    assert!(writer.compact(1).is_err());
+    assert_eq!(writer.append(event_at(thread, 0)).unwrap().seq(), 4);
+    assert!(writer.read_items().unwrap().is_empty());
+    assert_eq!(
+        writer.events(),
+        crate::store::event_log::read_log_blocking(writer.paths())
+            .unwrap()
+            .events
+    );
+}
+
+#[test]
 fn read_items_uses_the_memory_projection_for_an_uncompacted_log() {
     let dir = TempDir::new("read-items-memory");
     let thread = ThreadId::new();
@@ -642,7 +770,7 @@ fn read_items_uses_the_memory_projection_for_an_uncompacted_log() {
         .unwrap();
     state.append(event_at(thread, 0)).unwrap();
 
-    assert!(state.memory_projection_is_authoritative());
+    assert!(matches!(state.item_source(), ItemSource::Memory));
     // The fast path replaces a full re-parse of the log, so it must be
     // indistinguishable from the disk projection it stands in for, including
     // the rows folded in by appends since the writer opened.
@@ -671,7 +799,7 @@ fn read_items_falls_back_to_the_disk_projection_after_compaction() {
 
     // Only the disk read knows how to resolve a checkpoint plus the retained
     // suffix behind a declared hole.
-    assert!(!state.memory_projection_is_authoritative());
+    assert!(matches!(state.item_source(), ItemSource::Checkpoint));
     let items = state.read_items().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].text.as_deref(), Some("folded"));
@@ -691,7 +819,7 @@ fn read_items_falls_back_to_the_disk_projection_while_a_derived_marker_exists() 
 
     std::fs::write(state.paths().derived_dirty_json(), b"{}").unwrap();
 
-    assert!(!state.memory_projection_is_authoritative());
+    assert!(matches!(state.item_source(), ItemSource::Events));
     assert_eq!(
         state.read_items().unwrap(),
         read_items_blocking(state.paths()).unwrap()
@@ -726,7 +854,7 @@ fn read_items_falls_back_to_the_disk_projection_after_a_rewind_gap() {
     // longer contiguous: the disk read stays authoritative for the rows and
     // the checkpoint, but it now runs over the events the writer already
     // holds instead of re-parsing the log.
-    assert!(!state.memory_projection_is_authoritative());
+    assert!(matches!(state.item_source(), ItemSource::Checkpoint));
     let items = state.read_items().unwrap();
     assert!(items
         .iter()

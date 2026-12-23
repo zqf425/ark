@@ -11,10 +11,12 @@ use crate::domain::items::{backfill_legacy_item_id, is_delta_event, ItemProjecto
 use crate::domain::layout::ThreadPaths;
 use crate::domain::session_state::SessionState;
 use crate::store::event_log::{
-    append_text_outcome, encode_event, plan_compaction, read_markers_blocking, repair_log_blocking,
+    encode_event, log_stamp, plan_compaction, read_log_blocking, read_markers_blocking,
+    repair_log_blocking, LogStamp,
 };
 use crate::store::fs_util::{
-    read_json_opt, remove_dir_all, sync_parent_dir, write_atomic, write_json_atomic, AppendFailure,
+    append_line_blocking_outcome, read_json_opt, remove_dir_all, sync_parent_dir, write_atomic,
+    write_json_atomic, AppendFailure,
 };
 use crate::store::items_log::{
     append_item_record_blocking, append_usage_blocking, write_items_records_blocking, UsageRecord,
@@ -22,6 +24,7 @@ use crate::store::items_log::{
 use ark_common::{ArkError, Result, ThreadId};
 use ark_contract::{EventKind, RewindResponse, RuntimeEvent, ThreadItem};
 use chrono::Utc;
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -57,6 +60,12 @@ enum DerivedAppend {
     Usage,
 }
 
+enum ItemSource {
+    Memory,
+    Events,
+    Checkpoint,
+}
+
 /// Only a row this event actually appends needs a file fsync. Session writes
 /// are atomic replacements whose temporary file is already synced.
 fn derived_append_fsync(event: &RuntimeEvent, target: DerivedAppend) -> bool {
@@ -79,6 +88,8 @@ pub struct WriterState {
     paths: ThreadPaths,
     seq: u64,
     events: Vec<RuntimeEvent>,
+    log_len: u64,
+    log_stamp: Cell<Option<LogStamp>>,
     subscribers: Vec<Subscriber>,
     limits: StoreLimits,
     needs_newline: bool,
@@ -102,6 +113,7 @@ impl WriterState {
         crate::store::compaction_tx::recover(&paths)?;
         crate::store::rewind_tx::recover(&paths)?;
         let parsed = repair_log_blocking(&paths)?;
+        let stamp = log_stamp(&paths)?;
         // Explicit gate at the writer boundary: a torn tail may be repaired,
         // but any complete malformed line means the authoritative log is
         // corrupt. Never build a divergent in-memory projection or append to it.
@@ -115,10 +127,7 @@ impl WriterState {
                 .for_thread(thread_id),
             );
         }
-        let mut events = parsed.events;
-        for event in &mut events {
-            backfill_legacy_item_id(event);
-        }
+        let events = normalize_events(parsed.events);
         let (projector, session) = load_projections(&paths, &events)?;
         let rewinds = read_json_opt(&paths.rewinds_json()).unwrap_or_default();
         Ok(Self {
@@ -126,6 +135,8 @@ impl WriterState {
             paths,
             seq: parsed.max_seq,
             needs_newline: parsed.needs_newline,
+            log_len: stamp.len,
+            log_stamp: Cell::new(Some(stamp)),
             events,
             subscribers: Vec::new(),
             limits,
@@ -152,48 +163,28 @@ impl WriterState {
     /// the same price was paid again by the turn seed and by tool-output
     /// re-reads.
     ///
-    /// Two shapes are served without touching `events.jsonl`:
-    /// - the log is the complete authoritative history (no compaction hole, no
-    ///   pending derived repair, contiguous sequence numbers), where the disk
-    ///   read would re-project every event from scratch and the projector
-    ///   already holds that result;
-    /// - every other shape (compaction sidecar, derived marker, a sequence gap
-    ///   left by a rewind), which still resolves through the derived rows and
-    ///   the marker's checkpoint — only now over the events already in memory
-    ///   instead of a fresh parse.
+    /// Returns the same `Result<Vec<ThreadItem>>` as the disk projection.
     pub fn read_items(&self) -> Result<Vec<ThreadItem>> {
-        if self.memory_projection_is_authoritative() {
-            return Ok(self.projector.snapshot());
+        self.verify_log()?;
+        match self.item_source() {
+            ItemSource::Memory => Ok(self.projector.snapshot()),
+            ItemSource::Events => Ok(crate::domain::items::project_items(&self.events)),
+            ItemSource::Checkpoint => {
+                crate::store::items_log::read_checkpoint_items(&self.paths, &self.events)
+            }
         }
-        crate::store::items_log::read_items_from_events(&self.paths, &self.events)
     }
 
-    /// Whether the in-memory projection equals a fresh read of the log.
-    ///
-    /// The disk read treats the log as the complete authoritative history
-    /// under exactly these conditions, and then projects every event from
-    /// scratch. The writer's projector holds the same rows, folded from the
-    /// same events at open time and kept in step by every append.
-    fn memory_projection_is_authoritative(&self) -> bool {
-        // A compaction sidecar declares a hole: the disk read falls back to
-        // the checkpoint plus the retained suffix, which the in-memory
-        // projection does not reproduce.
-        if crate::store::compaction_tx::has_effective_history(&self.paths) {
-            return false;
+    // A dirty marker rules out the projector but a complete log can still
+    // be replayed without a checkpoint. Decide authority only once per read.
+    fn item_source(&self) -> ItemSource {
+        if !crate::store::items_log::events_are_authoritative(&self.paths, &self.events) {
+            ItemSource::Checkpoint
+        } else if crate::store::derived_dirty::exists(&self.paths) {
+            ItemSource::Events
+        } else {
+            ItemSource::Memory
         }
-        // A pending derived marker means the derived files may lag the log,
-        // and the disk read resolves it through the marker's own checkpoint.
-        if crate::store::derived_dirty::exists(&self.paths) {
-            return false;
-        }
-        // Contiguous `1..=seq` is the remaining condition of the disk read's
-        // own authority test: a gap means an earlier prefix may be absent.
-        !self.events.is_empty()
-            && self
-                .events
-                .iter()
-                .enumerate()
-                .all(|(offset, event)| event.seq() == offset as u64 + 1)
     }
 
     pub fn paths(&self) -> &ThreadPaths {
@@ -213,7 +204,7 @@ impl WriterState {
     /// The in-memory watermark only advances after the append succeeded, so a
     /// failed write cannot hand out a `seq` that is not on disk.
     pub fn append(&mut self, event: RuntimeEvent) -> Result<RuntimeEvent> {
-        self.finish_pending_transactions()?;
+        self.prepare_command()?;
         let seq = self.seq + 1;
         let mut stored = event.with_seq(seq);
         backfill_legacy_item_id(&mut stored);
@@ -233,12 +224,15 @@ impl WriterState {
             // The previous tail was a complete line without a trailing newline.
             text.insert(0, '\n');
         }
-        append_text_outcome(
+        // The validated writer knows if a separator is missing. The general
+        // JSONL helper would open and read the last byte again on each delta.
+        append_line_blocking_outcome(
             &self.paths.events_jsonl(),
             &text,
             append_fsync(&self.limits, &stored),
         )
         .map_err(|failure| self.handle_append_failure(owns_dirty, failure))?;
+        self.record_log_write(self.log_len + text.len() as u64);
         self.needs_newline = false;
         self.seq = seq;
         self.events.push(stored.clone());
@@ -252,6 +246,8 @@ impl WriterState {
 
     fn handle_append_failure(&mut self, owns_dirty: bool, failure: AppendFailure) -> ArkError {
         if failure.rolled_back {
+            // A confirmed truncate can change mtime without changing length.
+            self.log_stamp.take();
             if owns_dirty {
                 self.clear_dirty_after_append();
             }
@@ -273,7 +269,7 @@ impl WriterState {
     /// channel only ever yields `seq > watermark` and the concatenation is
     /// already ordered and gap-free.
     pub fn snapshot_and_subscribe(&mut self, since_seq: u64) -> Result<Snapshot> {
-        self.finish_pending_transactions()?;
+        self.prepare_command()?;
         let watermark = self.seq;
         let backlog = self.backlog(since_seq, watermark)?;
         let (sender, receiver) = mpsc::channel(self.limits.live_capacity);
@@ -363,7 +359,7 @@ impl WriterState {
     ///
     /// Returns the last folded `seq`, i.e. where the hole ends.
     pub fn compact(&mut self, keep_last: usize) -> Result<Option<u64>> {
-        self.finish_pending_transactions()?;
+        self.prepare_command()?;
         self.reject_destructive_if_dirty("compact")?;
         let keep_last = self.retention_safe_keep_last(keep_last);
         let planned = plan_compaction(&self.events, keep_last, "capacity")?;
@@ -379,6 +375,7 @@ impl WriterState {
             body.as_bytes(),
         )?;
         write_atomic(&self.paths.events_jsonl(), body.as_bytes())?;
+        self.record_log_write(body.len() as u64);
         self.events.retain(|event| event.seq() > cutoff);
         self.needs_newline = false;
         sync_parent_dir(&self.paths.events_jsonl())?;
@@ -394,7 +391,7 @@ impl WriterState {
         rewind_from_seq: u64,
         target_turn_id: Option<ark_common::TurnId>,
     ) -> Result<RewindResponse> {
-        self.finish_pending_transactions()?;
+        self.prepare_command()?;
         self.validate_rewind()?;
         let reset = RuntimeEvent::ThreadRewound {
             seq: self.seq + 1,
@@ -425,6 +422,7 @@ impl WriterState {
         self.rewind_pending = true;
         transaction.replace_events(body.as_bytes())?;
         transaction.commit()?;
+        self.record_log_write(body.len() as u64);
         self.install_rewound_state(after, rewinds, &reset);
         Ok(RewindResponse {
             last_seq: reset.seq(),
@@ -669,6 +667,40 @@ impl WriterState {
         sync_parent_dir(&self.paths.session_json())
     }
 
+    // The writer knows the exact length immediately. Capture the new mtime
+    // on the next access to avoid a second stat for every streaming delta.
+    fn record_log_write(&mut self, len: u64) {
+        self.log_len = len;
+        self.log_stamp.take();
+    }
+
+    fn verify_log(&self) -> Result<()> {
+        let current = log_stamp(&self.paths)?;
+        if current.len != self.log_len || self.log_stamp.get().is_some_and(|stamp| stamp != current)
+        {
+            // Preserve malformed-line diagnostics. A valid external edit also
+            // cannot be adopted silently: the actor owns the sequence and backlog.
+            let parsed = read_log_blocking(&self.paths)?;
+            if current.len != self.log_len
+                || parsed.truncate_at.is_some()
+                || parsed.needs_newline != self.needs_newline
+                || normalize_events(parsed.events) != self.events
+            {
+                return Err(ArkError::store(format!(
+                    "event log {} changed outside the writer; reopen the store to recover",
+                    self.paths.events_jsonl().display()
+                )));
+            }
+        }
+        self.log_stamp.set(Some(current));
+        Ok(())
+    }
+
+    pub(crate) fn prepare_command(&mut self) -> Result<()> {
+        self.finish_pending_transactions()?;
+        self.verify_log()
+    }
+
     pub(crate) fn finish_pending_transactions(&mut self) -> Result<()> {
         if self.append_uncertain {
             return Err(ArkError::store(format!(
@@ -679,6 +711,9 @@ impl WriterState {
         if self.compaction_pending {
             sync_parent_dir(&self.paths.events_jsonl())?;
             crate::store::compaction_tx::recover(&self.paths)?;
+            // A directory fsync can fail after rename, before the in-memory
+            // prefix was dropped. Reload whichever log recovery confirmed.
+            self.reload_from_disk()?;
             self.compaction_pending = false;
         }
         if self.rewind_pending
@@ -706,9 +741,13 @@ impl WriterState {
 
     fn reload_from_disk(&mut self) -> Result<()> {
         let parsed = repair_log_blocking(&self.paths)?;
-        let (projector, session) = load_projections(&self.paths, &parsed.events)?;
+        let stamp = log_stamp(&self.paths)?;
+        let events = normalize_events(parsed.events);
+        let (projector, session) = load_projections(&self.paths, &events)?;
+        self.log_len = stamp.len;
+        self.log_stamp.set(Some(stamp));
         self.seq = parsed.max_seq;
-        self.events = parsed.events;
+        self.events = events;
         self.needs_newline = parsed.needs_newline;
         self.projector = projector;
         self.session = session;
@@ -766,6 +805,13 @@ impl WriterState {
             );
         }
     }
+}
+
+fn normalize_events(mut events: Vec<RuntimeEvent>) -> Vec<RuntimeEvent> {
+    for event in &mut events {
+        backfill_legacy_item_id(event);
+    }
+    events
 }
 
 fn load_projections(
