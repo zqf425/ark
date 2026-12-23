@@ -35,11 +35,15 @@ HTTP resume 仍走后台结果通道。该默认只改派发入口，不改变�
 map 项，不得误删同一 child 后续 resume 安装的新句柄。resume 持久化请求中的 provider/model/autonomy
 有效覆盖，后续 hydrate 与执行都从该记录恢复。
 
-resume 的语义是"给这个子代理再发一条消息"，不是重跑原任务：`SubagentRequest.prompt` 是追加到重放
-会话之后的新消息，子代理保留自己的历史（见 [arkd](arkd.md) 的子回合 seed）。因此 HTTP
-`POST /v1/child-runs/{id}/resume` 要求非空 `text`，空消息按 `ValidationError` 拒绝——旧实现缺 `text`
-时回放记录里的 `prompt`，表现为点击"恢复"后子代理把原任务原样重做一遍，用户想纠正的方向全部丢失。
-`ChildRunRecord.prompt` 仍记录最新一次指令，仅供展示与审计，不再作为 resume 的输入。
+resume 向同一个子代理追加新消息。HTTP `POST /v1/child-runs/{id}/resume` 要求非空 `text`，
+空消息按 `ValidationError` 拒绝。`ChildRunRecord.prompt` 始终保存本次指令。已启动过的子任务由
+[arkd](arkd.md) 重放子会话，执行器只接收本次新消息。
+
+首次排队即中止的任务还没有写入用户消息。续跑取得槽位后、写入 `running` 前，运行时按 child id
+检查父会话的 `children/runs.jsonl`。仅当首条记录是初次派发的 `queued`、从未出现 `running` 或
+`completed` 且子会话没有 `UserMessage` 时，才将首条记录的原任务作为上下文放在新指令前，一起交给
+执行器，明确以新指令为准。反复排队中止或重启仍取初次派发的任务，跳过中途撤销的指令。原任务缺失、
+为空或与新指令相同时只发送新指令。
 
 `ChildRunRecord.notify_parent` 持久化结果回传模式：后台派发和 HTTP resume 为 `true`，同步前台派发为
 `false`；旧记录缺省按 `true` 恢复。只有 `notify_parent=true` 的后台终态记录写入后，运行时才向父线程

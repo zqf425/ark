@@ -5,7 +5,26 @@
 //! module, which owns the struct; only the entry points the facade calls are
 //! `pub(super)`.
 
+use ark_common::ChildRunStatus;
+use ark_contract::item::ItemKind;
+
 use super::*;
+
+// A queued abort never reaches the reactor. Later queued resumes only carry
+// their corrections, so recover the task from the initial dispatch.
+fn unstarted_task(records: Vec<ChildRunRecord>, child: ChildId) -> Option<String> {
+    use ChildRunStatus::{Completed, Queued, Running};
+
+    let mut runs = records.into_iter().filter(|run| run.child_id == child);
+    let first = runs.next()?;
+    if first.status != Queued
+        || first.resume_count.unwrap_or_default() != 0
+        || runs.any(|run| matches!(run.status, Running | Completed))
+    {
+        return None;
+    }
+    first.prompt.filter(|prompt| !prompt.trim().is_empty())
+}
 
 impl RuntimeCore {
     pub(super) fn lock_handles(
@@ -226,7 +245,7 @@ impl RuntimeCore {
     /// the run reaches a terminal record.
     pub(super) async fn execute(&self, prepared: PreparedChild) -> Result<SubagentOutcome> {
         let PreparedChild {
-            record,
+            mut record,
             ctx,
             policy,
         } = prepared;
@@ -245,7 +264,6 @@ impl RuntimeCore {
 
         // Claim a slot, but let an abort win while we wait. Dropping a pending
         // acquire is safe: the gate skips waiters whose receiver went away.
-        let cancel_for_wait = Arc::clone(&cancel);
         let acquire = self.slot_gate.acquire(limit as usize, max_queued as usize);
         tokio::pin!(acquire);
         let guard = tokio::select! {
@@ -262,7 +280,7 @@ impl RuntimeCore {
                     return Err(err);
                 }
             },
-            _ = cancel_for_wait.cancelled() => {
+            _ = cancel.cancelled() => {
                 self.remove_handle(child, &handle);
                 let aborted = self
                     .finish(
@@ -283,49 +301,44 @@ impl RuntimeCore {
             handle,
         };
 
-        // A cancel that landed between acquiring the slot and here must not start
-        // a turn nobody is waiting for any more.
-        if cancel.is_cancelled() {
-            drop(slot);
-            drop(guard);
-            let aborted = self
-                .finish(
-                    record,
-                    ChildTurnReport::aborted("aborted before the turn started"),
-                )
-                .await?;
-            self.settled.notify_waiters();
-            return Ok(outcome_of(&aborted));
-        }
-
-        let started = match self
-            .relabel(&record, ark_common::ChildRunStatus::Running)
-            .await
-        {
-            Ok(started) => started,
+        let result = match self.run_in_slot(&mut record, ctx).await {
+            Ok(report) => self
+                .finish(record, report)
+                .await
+                .map(|row| outcome_of(&row)),
             Err(err) => {
-                // The run never really started, so it must not stay `queued`.
+                // A failed context read or running append must not strand a queued run.
                 let _ = self
                     .finish(record, ChildTurnReport::failed(err.message.clone()))
                     .await;
-                drop(slot);
-                drop(guard);
-                self.settled.notify_waiters();
-                return Err(err);
+                Err(err)
             }
         };
-        self.publish_activity(&started).await;
-
-        let report = match self.executor.run_child_turn(ctx).await {
-            Ok(report) => report,
-            Err(err) => ChildTurnReport::failed(err.message),
-        };
-
-        let finished = self.finish(started, report).await?;
         drop(slot);
         drop(guard);
         self.settled.notify_waiters();
-        Ok(outcome_of(&finished))
+        result
+    }
+
+    async fn run_in_slot(
+        &self,
+        record: &mut ChildRunRecord,
+        mut ctx: ChildTurnContext,
+    ) -> Result<ChildTurnReport> {
+        if record.resume_count.is_some() && !ctx.cancel.is_cancelled() {
+            self.restore_queued_task(&mut ctx).await?;
+        }
+        // An abort during context lookup must keep the original task eligible
+        // for the next resume. Only a durable running row consumes that task.
+        if ctx.cancel.is_cancelled() {
+            return Ok(ChildTurnReport::aborted("aborted before the turn started"));
+        }
+        *record = self.relabel(record, ChildRunStatus::Running).await?;
+        self.publish_activity(record).await;
+        Ok(match self.executor.run_child_turn(ctx).await {
+            Ok(report) => report,
+            Err(err) => ChildTurnReport::failed(err.message),
+        })
     }
 
     /// Append a non-terminal status change.
@@ -348,6 +361,27 @@ impl RuntimeCore {
         self.store.append_child_run(next.clone()).await?;
         self.lock_known().insert(next.child_id, next.clone());
         Ok(next)
+    }
+
+    async fn restore_queued_task(&self, ctx: &mut ChildTurnContext) -> Result<()> {
+        let records = self.store.list_child_runs(ctx.parent_thread_id).await?;
+        let Some(original) = unstarted_task(records, ctx.child_id) else {
+            return Ok(());
+        };
+        if original == ctx.prompt {
+            return Ok(());
+        }
+        let thread = ThreadId::from_uuid(ctx.child_id.as_uuid());
+        let items = self.store.read_items(thread).await?;
+        if !items.iter().any(|item| item.kind == ItemKind::UserMessage) {
+            // Only the executor sees the combined message. Run records retain
+            // the latest instruction, even if this turn fails and is resumed.
+            ctx.prompt = format!(
+                "[Original task for context]\n{original}\n\n[Latest instruction takes precedence]\n{}",
+                ctx.prompt
+            );
+        }
+        Ok(())
     }
 
     /// Append the terminal record and publish the activity event.
