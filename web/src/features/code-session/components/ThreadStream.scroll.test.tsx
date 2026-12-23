@@ -38,7 +38,7 @@ it('shows the latest message before paint when history arrives after thread sele
   viewport.scrollTo = scrollTo
   Object.defineProperty(viewport, 'scrollHeight', { get: () => viewport.querySelector('.ark-turn') ? 4200 : 0 })
   await act(async () => {
-    store.seedItems([{
+    store.seedItems('a', [{
       item_id: 'reply', turn_id: 'turn', kind: 'assistant_message', status: 'completed',
       text: 'Last answer', created_at: '2026-12-01T10:00:00Z'
     }], 10, { pending_approvals: [], pending_user_inputs: [] })

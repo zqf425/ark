@@ -85,7 +85,7 @@ export function useThreadStream(threadId: ThreadId | null): void {
         const detail = await getThread(threadId, controller.signal)
         if (cancelled) return
         const watermark = detail.summary.last_seq ?? 0
-        seedItems(detail.items, watermark, detail.runtime_snapshot, Date.now())
+        seedItems(threadId, detail.items, watermark, detail.runtime_snapshot, Date.now())
         // The composer pills read their labels from here: this load already
         // carries the stored overrides, so they need no second detail fetch and
         // a switch back to a thread shows its own model immediately.

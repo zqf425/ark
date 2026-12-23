@@ -26,6 +26,7 @@ function seedReasoning(text: string): void {
   }
   useCodeSessionStore.getState().resetItems()
   useCodeSessionStore.getState().seedItems(
+    '00000000-0000-0000-0000-00000000000a',
     [item],
     1,
     {

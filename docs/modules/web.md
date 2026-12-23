@@ -292,17 +292,15 @@
   `ChildActivityBanner` 列出本线程活跃子代理（脉冲点 + 「后台」tag + label + 实时时长
   “子 Agent 正在执行 2分49秒”，超过 3 个折叠为一条“另有 N 个”），点击任一行
   `openPanel('subagents')` 打开检查器子代理面板（终止/补充/恢复仍在那里）；composer 上方
-  `ChildActivityHint` 显示“N 个任务在后台运行 · 你可以继续发消息”。两者共用
-  `hooks/use-child-activity.ts` 的模块级缓存（按 thread id + `childRunRevision` 键，与
-  `use-thread-skills` 同形）：并发挂载共享一次 `GET /v1/child-runs` 请求，只在
-  `child_activity`/`child_completed` 推进 revision 时重读，不随 token delta 刷新；失败不清空
-  已有快照，过期响应不得覆盖新 revision 的条目。`childRunRevision` 与 `workbenchRevision` 一样
-  **必须单调**：`resetItems` 与 `seedItems` 都不把它归零而是推进它。归零会让缓存出现“假命中”
-  （同 thread、同 revision、旧快照），切回线程时一次请求都不发，而该线程在切走期间结束的子代理
-  其 `child_completed` 已落在新 detail 水位之下、不会被 replay 折叠，横幅于是永久停在“正在执行”
-  且时长继续增长。`seedItems` 同时推进是因为 detail 是权威快照：重新进入线程本身就是重读子代理
-  列表的时点。读取失败时缓存条目记 `failed` 保留旧快照渲染但不算作本 revision 的答案，下次挂载
-  （切线程回来）重试。时长由 `childRunDuration` + `useDurationFormat`
+  `ChildActivityHint` 显示“N 个任务在后台运行 · 你可以继续发消息”。这两处与常驻 `ChildRunsPanel`
+  （包括隐藏的 Tab）共用 `hooks/use-child-activity.ts` 中按线程和 `childRunRevision` 缓存的完整列表。
+  `seedItems` 在详情就绪时写入本次访问的 `detailOwner`，`resetItems` 清空它。切换线程时先核对
+  详情归属，等待目标线程就绪后才发起一次 `GET /v1/child-runs`。`resetItems` 与 `seedItems` 都单调
+  推进版本，保证切回原线程也会重读，覆盖离开期间已落在新详情水位之下的完成事件。
+  `child_activity`/`child_completed` 推进版本时共享一次重读，文本增量不触发请求。面板操作成功后
+  刷新同一缓存，三处同步更新。版本变化、后续刷新或最后一个订阅者离开时取消在途读取，忽略迟到响应。
+  读取失败时横幅与提示保留该线程上次成功的快照，面板清空可操作行。切回线程时面板也要等本次访问
+  的列表成功后才展示操作。失败不占用当前版本，下次挂载可重试。时长由 `childRunDuration` + `useDurationFormat`
   每秒 tick（仅有活跃子代理时走表）。横幅不新增 wire 契约，也不在 store 维护第二份子代理列表。
 - 错误只在**中断处**展示：终态 `turn_failed` 由服务端投影为该回合的持久 `error` 条目
   （见 [ark-store](ark-store.md)），以普通 item 行内联渲染在失败回合内，历史回放一致；渲染器不为
@@ -338,7 +336,8 @@
   活跃计数）+ 每个子代理一张软卡（`ark-childcard`，与工具卡同视觉体系：chevron + 生命周期状态点
   `ChildRunStatusDot`（running 脉冲 / queued 闪烁 / 终态实色）+ 标签 + mono 元信息 + 状态 chip），
   展开后是带"执行过程"小标题与实时脉冲点的内嵌查看器。每行可展开：执行过程查看器（快照+增量
-  轮询）+ 行内消息输入框（Enter 发送、Shift+Enter 换行）与终止按钮。输入框按行状态复用：活动行发送
+  轮询）+ 行内消息输入框（普通 Enter 发送、Shift+Enter 换行、输入法组字期间的 Enter 交给输入法）
+  与终止按钮。输入框按行状态复用，活动行发送
   `steer`，中断/失败行发送 `resume` 并把输入原文作为新消息（`POST /resume` 必带非空 `text`），不再提供
   无输入的"恢复"按钮——那个按钮会重跑原任务。加载/实时页脚用同一状态点词汇。列表仍由
   `child_activity`/`child_completed` 驱动的 `childRunRevision` 刷新。

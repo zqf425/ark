@@ -21,10 +21,12 @@ const listMock = vi.mocked(listChildRuns)
 
 let threadSeq = 0
 
-/** A fresh thread id per test: the hook's module cache is keyed by thread. */
+/** Each test starts with a fresh, fully loaded thread. */
 function freshThread(): string {
   threadSeq += 1
-  return `00000000-0000-0000-0000-00000000b${threadSeq.toString().padStart(3, '0')}`
+  const thread = `00000000-0000-0000-0000-00000000b${threadSeq.toString().padStart(3, '0')}`
+  useCodeSessionStore.getState().seedItems(thread, [], 0, { pending_approvals: [], pending_user_inputs: [] })
+  return thread
 }
 
 function child(id: string, label: string, status: ChildRunSummary['status'] = 'running'): ChildRunSummary {
@@ -145,7 +147,7 @@ describe('ChildActivityBanner', () => {
     // Leaving the thread and coming back is a reset + a fresh detail seed, in
     // the order `useThreadStream` performs them.
     useCodeSessionStore.getState().resetItems()
-    useCodeSessionStore.getState().seedItems([], 9, {
+    useCodeSessionStore.getState().seedItems(thread, [], 9, {
       pending_approvals: [],
       pending_user_inputs: []
     })
@@ -170,6 +172,7 @@ describe('ChildActivityBanner', () => {
 
     // A revision bump whose read fails keeps the old snapshot on screen...
     useCodeSessionStore.getState().resetItems()
+    useCodeSessionStore.getState().seedItems(thread, [], 9, { pending_approvals: [], pending_user_inputs: [] })
     const failed = await mount(<ChildActivityBanner threadId={thread} />)
     await settle()
     expect(failed.host.querySelector('.ark-childbanner__row')).not.toBeNull()

@@ -5,6 +5,7 @@
  * superseded response must never paint, and a failed load must clear rather than
  * leave the older rows standing.
  */
+import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChildRunListResponse, ChildRunSummary } from '../../../shared/contracts'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
@@ -23,6 +24,10 @@ const listMock = vi.mocked(listChildRuns)
 
 const THREAD_A = '00000000-0000-0000-0000-00000000000a'
 const THREAD_B = '00000000-0000-0000-0000-00000000000b'
+
+function seed(threadId: string): void {
+  useCodeSessionStore.getState().seedItems(threadId, [], 0, { pending_approvals: [], pending_user_inputs: [] })
+}
 
 function child(label: string): ChildRunSummary {
   return {
@@ -78,6 +83,7 @@ describe('ChildRunsPanel thread ownership', () => {
     installBrowserStubs()
     listMock.mockReset()
     useCodeSessionStore.getState().resetItems()
+    seed(THREAD_A)
   })
 
   afterEach(async () => {
@@ -98,8 +104,9 @@ describe('ChildRunsPanel thread ownership', () => {
     // B never answers: the rows on screen must already be gone.
     listMock.mockReturnValueOnce(new Promise<ChildRunListResponse>(() => undefined))
     await harness.render(<ChildRunsPanel threadId={THREAD_B} />)
-    await settle()
+    await act(async () => seed(THREAD_B))
 
+    expect(listMock).toHaveBeenLastCalledWith(THREAD_B, expect.anything())
     expect(harness.text()).not.toContain('child of thread A')
   })
 
@@ -111,7 +118,8 @@ describe('ChildRunsPanel thread ownership', () => {
 
     listMock.mockReturnValueOnce(new Promise<ChildRunListResponse>(() => undefined))
     await harness.render(<ChildRunsPanel threadId={THREAD_B} />)
-    await settle()
+    await act(async () => seed(THREAD_B))
+    expect(listMock.mock.calls[0]?.[1]?.aborted).toBe(true)
 
     // A's request resolves only after B became the active thread.
     forA.resolve(response('late row from thread A'))
@@ -145,8 +153,7 @@ describe('ChildRunsPanel thread ownership', () => {
     expect(harness.text()).toContain('更早 2 个')
 
     const more = harness.host.querySelector<HTMLButtonElement>('.ark-childruns__more')!
-    more.click()
-    await settle()
+    await act(async () => more.click())
     expect(harness.text()).toContain('done 1')
   })
 
@@ -162,8 +169,7 @@ describe('ChildRunsPanel thread ownership', () => {
 
     const failed = deferred<ChildRunListResponse>()
     listMock.mockReturnValueOnce(failed.promise)
-    useCodeSessionStore.setState({ childRunRevision: useCodeSessionStore.getState().childRunRevision + 1 })
-    await settle()
+    await act(async () => useCodeSessionStore.setState((state) => ({ childRunRevision: state.childRunRevision + 1 })))
     failed.reject(new Error('child runs unavailable'))
     await settle()
 

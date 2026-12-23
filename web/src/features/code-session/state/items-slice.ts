@@ -1,5 +1,5 @@
 import type { StateCreator } from 'zustand'
-import type { RuntimeEvent, ThreadItem, ThreadRuntimeSnapshot, ThreadUsageResponse } from '../../../shared/contracts'
+import type { RuntimeEvent, ThreadId, ThreadItem, ThreadRuntimeSnapshot, ThreadUsageResponse } from '../../../shared/contracts'
 import type { StreamStatus } from '../api/events-api'
 import { applyEvent, emptyItemsState, markApprovalLocally, markUserInputLocally, seedFromItems } from './items-reducer'
 import { cancelUsageRequest, createUsageRequest, seedUsage } from './usage'
@@ -7,6 +7,8 @@ import { indexRounds, roundsFromTurnUsage } from './rounds'
 import type { ItemsSnapshot, LoadStatus, UsageRequest } from './types'
 
 export type ItemsSlice = ItemsSnapshot & {
+  /** A new identity per detail seed, even when revisiting the same thread. */
+  detailOwner: { threadId: ThreadId } | null
   detailStatus: LoadStatus
   detailError: string | null
   streamStatus: StreamStatus
@@ -18,7 +20,7 @@ export type ItemsSlice = ItemsSnapshot & {
   reloadToken: number
   requestStreamReload: () => void
   /** Replace the stream with the authoritative server snapshot. */
-  seedItems: (items: ThreadItem[], lastSeq: number, runtime: ThreadRuntimeSnapshot, snapshotAt?: number) => void
+  seedItems: (threadId: ThreadId, items: ThreadItem[], lastSeq: number, runtime: ThreadRuntimeSnapshot, snapshotAt?: number) => void
   /** Fold one SSE event through the pure reducer. */
   ingestEvent: (event: RuntimeEvent) => void
   resetItems: () => void
@@ -38,6 +40,7 @@ export type ItemsSlice = ItemsSnapshot & {
 
 export const createItemsSlice: StateCreator<ItemsSlice, [], [], ItemsSlice> = (set, get) => ({
   ...emptyItemsState(),
+  detailOwner: null,
   detailStatus: 'idle',
   detailError: null,
   streamStatus: 'closed',
@@ -46,7 +49,7 @@ export const createItemsSlice: StateCreator<ItemsSlice, [], [], ItemsSlice> = (s
 
   requestStreamReload: () => set((state) => ({ reloadToken: state.reloadToken + 1 })),
 
-  seedItems: (items, lastSeq, runtime, snapshotAt) => set((state) => ({
+  seedItems: (threadId, items, lastSeq, runtime, snapshotAt) => set((state) => ({
     ...seedFromItems(items, lastSeq, runtime, snapshotAt, state),
     // A fresh server snapshot invalidates every workbench projection, even
     // when the thread id did not change (reload after rewind, another client).
@@ -56,6 +59,7 @@ export const createItemsSlice: StateCreator<ItemsSlice, [], [], ItemsSlice> = (s
     // no event above the new watermark, so only this bump can retire the cached
     // "running" row the banner renders with a live clock.
     childRunRevision: state.childRunRevision + 1,
+    detailOwner: { threadId },
     detailStatus: 'ready',
     detailError: null
   })),
@@ -70,6 +74,7 @@ export const createItemsSlice: StateCreator<ItemsSlice, [], [], ItemsSlice> = (s
     // older list — so switching back to a thread never re-read its children and
     // left the banner spinning on a finished run.
     childRunRevision: state.childRunRevision + 1,
+    detailOwner: null,
     detailStatus: 'idle',
     detailError: null,
     streamError: null

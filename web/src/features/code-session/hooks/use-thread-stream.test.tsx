@@ -10,19 +10,24 @@
  */
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RuntimeEvent, ThreadDetail, ThreadItem } from '../../../shared/contracts'
+import type { ChildRunListResponse, RuntimeEvent, ThreadDetail, ThreadItem } from '../../../shared/contracts'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import { getThread, getThreadUsage } from '../api/threads-api'
+import { listChildRuns } from '../api/child-runs-api'
 import { subscribeThreadEvents } from '../api/events-api'
 import { useCodeSessionStore } from '../state/store'
 import { useThreadStream } from './use-thread-stream'
 import { SessionStatsBar } from '../components/SessionStatsBar'
+import { ChildActivityBanner, ChildActivityHint } from '../components/ChildActivityBanner'
+import { ChildRunsPanel } from '../components/ChildRunsPanel'
 import { resetTurnEndNotifications } from './turn-end-toast'
 
 vi.mock('../api/threads-api', () => ({ getThread: vi.fn(), getThreadUsage: vi.fn() }))
+vi.mock('../api/child-runs-api', () => ({ listChildRuns: vi.fn() }))
 vi.mock('../api/events-api', () => ({ subscribeThreadEvents: vi.fn(() => new Promise<void>(() => undefined)) }))
 
 const getThreadMock = vi.mocked(getThread)
+const listMock = vi.mocked(listChildRuns)
 const getThreadUsageMock = vi.mocked(getThreadUsage)
 const subscribeMock = vi.mocked(subscribeThreadEvents)
 
@@ -68,6 +73,33 @@ function Probe({ threadId }: { threadId: string | null }): null {
   return null
 }
 
+function ChildSurfaces({ threadId, children }: { threadId: string; children?: JSX.Element }): JSX.Element {
+  useThreadStream(threadId)
+  return (
+    <>
+      <ChildActivityBanner threadId={threadId} />
+      <ChildActivityHint threadId={threadId} />
+      <div hidden><ChildRunsPanel threadId={threadId} /></div>
+      {children}
+    </>
+  )
+}
+
+function children(threadId: string, label: string): ChildRunListResponse {
+  return {
+    enabled: true,
+    active: 1,
+    child_runs: [{
+      id: 'child', parent_thread_id: threadId, parent_turn_id: TURN_A, label,
+      status: 'running', created_at: '2026-10-28T00:00:00Z'
+    }],
+    aggregates: {
+      queued: 0, running: 1, completed: 0, failed: 0, aborted: 0, tool_invocations: 0,
+      usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }
+    }
+  }
+}
+
 /** Seed one settled rail row so terminal toasts have a title to name. */
 function seedRail(threadId: string): void {
   useCodeSessionStore.setState({
@@ -91,6 +123,7 @@ describe('useThreadStream thread ownership', () => {
   beforeEach(() => {
     installBrowserStubs()
     getThreadMock.mockReset()
+    listMock.mockReset()
     getThreadUsageMock.mockReset()
     // The usage seed is best effort; tests only assert the stream projection.
     getThreadUsageMock.mockReturnValue(new Promise<never>(() => undefined))
@@ -103,6 +136,72 @@ describe('useThreadStream thread ownership', () => {
     harness = null
   })
 
+  it('shares one child list after each detail, including a slow switch and a return visit', async () => {
+    let resolveDetail!: (value: ThreadDetail) => void
+    getThreadMock.mockImplementation(() => new Promise((resolve) => { resolveDetail = resolve }))
+    listMock.mockImplementation(async (id) => children(id, 'child of ' + id))
+    const visited: string[] = []
+
+    for (const id of [THREAD_A, THREAD_B, THREAD_A]) {
+      if (harness) await harness.render(<ChildSurfaces threadId={id} />)
+      else harness = await mountWithProviders(<ChildSurfaces threadId={id} />)
+      await settle()
+      expect(listMock).toHaveBeenCalledTimes(visited.length)
+      expect(harness.host.querySelector('.ark-childrow')).toBeNull()
+      await act(async () => resolveDetail(detail(id, 1, [])))
+      visited.push(id)
+      expect(listMock.mock.calls.map(([threadId]) => threadId)).toEqual(visited)
+      expect(harness.host.querySelector('.ark-childbanner')?.textContent).toContain('child of ' + id)
+      expect(harness.host.querySelector('.ark-childhint')).not.toBeNull()
+      expect(harness.host.querySelector('[hidden] .ark-childrow')?.textContent).toContain('child of ' + id)
+    }
+  })
+
+  it('cancels a superseded child list and ignores a late response even if the transport resolves', async () => {
+    getThreadMock.mockResolvedValue(detail(THREAD_A, 1, []))
+    let resolveOld!: (value: ChildRunListResponse) => void
+    listMock.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve }))
+      .mockResolvedValue(children(THREAD_A, 'current child'))
+    harness = await mountWithProviders(<ChildSurfaces threadId={THREAD_A} />)
+    const signal = listMock.mock.calls[0]?.[1]
+    await act(async () => useCodeSessionStore.getState().ingestEvent({
+      kind: 'child_activity', seq: 2, thread_id: THREAD_A, timestamp: '2026-10-28T00:01:00Z',
+      child_id: 'child', label: 'current child', status: 'running'
+    }))
+    expect(signal?.aborted).toBe(true)
+    expect(listMock).toHaveBeenCalledTimes(2)
+    await act(async () => resolveOld(children(THREAD_A, 'stale child')))
+    expect(harness.text()).not.toContain('stale child')
+    expect(harness.host.querySelector('.ark-childbanner')?.textContent).toContain('current child')
+    expect(harness.host.querySelector('.ark-childrow')?.textContent).toContain('current child')
+  })
+
+  it('keeps cached hints but waits for a fresh list before offering controls on return', async () => {
+    getThreadMock.mockImplementation(async (id) => detail(id, 1, []))
+    listMock.mockImplementation(async (id) => children(id, 'old child'))
+    harness = await mountWithProviders(<ChildSurfaces threadId={THREAD_A} />)
+    await harness.render(<ChildSurfaces threadId={THREAD_B} />)
+    let rejectList!: (error: Error) => void
+    listMock.mockReturnValueOnce(new Promise((_, reject) => { rejectList = reject }))
+    await harness.render(<ChildSurfaces threadId={THREAD_A} />)
+    expect(harness.host.querySelector('.ark-childrow')).toBeNull()
+    await act(async () => rejectList(new Error('read failed')))
+    expect(harness.host.querySelector('.ark-childrow')).toBeNull()
+    expect(harness.host.querySelector('.ark-childbanner')?.textContent).toContain('old child')
+
+    // A new subscriber on the same revision retries once and updates all readers.
+    listMock.mockResolvedValue(children(THREAD_A, 'new child'))
+    await harness.render(
+      <ChildSurfaces threadId={THREAD_A}>
+        <ChildActivityHint threadId={THREAD_A} />
+      </ChildSurfaces>
+    )
+    expect(getThreadMock).toHaveBeenCalledTimes(3)
+    expect(listMock).toHaveBeenCalledTimes(4)
+    expect(harness.host.querySelector('.ark-childbanner')?.textContent).toContain('new child')
+    expect(harness.host.querySelector('.ark-childrow')?.textContent).toContain('new child')
+  })
+
   it('drops the previous thread projection while the next thread loads', async () => {
     getThreadMock.mockImplementation(() => new Promise<ThreadDetail>(() => undefined))
     harness = await mountWithProviders(<Probe threadId={THREAD_A} />)
@@ -110,6 +209,7 @@ describe('useThreadStream thread ownership', () => {
 
     // A is on screen: rows plus a gate the user could still answer.
     useCodeSessionStore.getState().seedItems(
+      THREAD_A,
       [item({})],
       7,
       {
@@ -143,7 +243,7 @@ describe('useThreadStream thread ownership', () => {
     getThreadMock.mockImplementation(() => new Promise<ThreadDetail>(() => undefined))
     harness = await mountWithProviders(<Probe threadId={THREAD_A} />)
     await settle()
-    useCodeSessionStore.getState().seedItems([item({})], 7, { pending_approvals: [], pending_user_inputs: [] })
+    useCodeSessionStore.getState().seedItems(THREAD_A, [item({})], 7, { pending_approvals: [], pending_user_inputs: [] })
 
     getThreadMock.mockImplementation(() => Promise.reject(new Error('thread B unavailable')))
     await harness.render(<Probe threadId={THREAD_B} />)

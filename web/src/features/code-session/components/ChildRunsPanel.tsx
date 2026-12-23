@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
-import type { ChildRunListResponse, ChildRunSummary } from '../../../shared/contracts'
+import type { ChildRunSummary } from '../../../shared/contracts'
 import { Button, useToast } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
-import { abortChildRun, listChildRuns, resumeChildRun, steerChildRun } from '../api/child-runs-api'
+import { abortChildRun, resumeChildRun, steerChildRun } from '../api/child-runs-api'
 import { childCompletionStatusKey } from '../child-completion-status'
-import { useCodeSessionStore } from '../state/store'
+import { useChildRunList } from '../hooks/use-child-activity'
 import { childRunDuration, childRunMeta, formatChildRunDuration } from './child-run-meta'
 import { ChildRunViewer } from './ChildRunViewer'
 import { ChildRunStatusDot } from './ChildRunStatusDot'
@@ -45,57 +45,20 @@ function statusOf(child: ChildRunSummary): {
   }
 }
 
-/**
- * One expanded row owns its steer draft and its transcript. Local component
- * state (not the canvas store): the draft dies with the row, a thread switch
- * unmounts it, and the parent stream must not re-render on a keystroke here.
- */
-function ChildRunRow({
-  threadId,
-  child,
-  onChanged
-}: {
+type RowProps = {
   threadId: string
   child: ChildRunSummary
-  /** Re-read the list after a successful action (abort/resume/steer mutate it). */
   onChanged: () => void
-}): JSX.Element {
-  const { t } = useI18n()
-  const toast = useToast()
-  const [expanded, setExpanded] = useState(false)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [steerDraft, setSteerDraft] = useState('')
+}
 
+function ChildRunRow(props: RowProps): JSX.Element {
+  const { t } = useI18n()
+  const [expanded, setExpanded] = useState(false)
+  const { child } = props
   const status = statusOf(child)
   const active = status.active
-  const resumable = status.resumable
   const meta = childRunMeta(child)
   const durationMs = childRunDuration(child)
-
-  const run = async (key: string, action: () => Promise<unknown>): Promise<void> => {
-    setBusy(key)
-    try {
-      await action()
-      setSteerDraft('')
-      onChanged()
-    } catch (error) {
-      toast.push('error', t('canvas.childRuns.actionFailed'), describe(error))
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const sendSteer = (): void => {
-    const text = steerDraft.trim()
-    if (!text || busy) return
-    void run(`steer:${child.id}`, () => steerChildRun(threadId, child.id, text))
-  }
-
-  const sendResume = (): void => {
-    const text = steerDraft.trim()
-    if (!text || busy) return
-    void run(`resume:${child.id}`, () => resumeChildRun(threadId, child.id, text))
-  }
 
   return (
     <div className={`ark-childrow${expanded ? ' is-open' : ''}`}>
@@ -124,51 +87,79 @@ function ChildRunRow({
           </span>
         )}
       </button>
-      {expanded ? (
-        <div className="ark-childrow__viewer">
-          <div className="ark-childrow__viewerHead">
-            <span className="ark-childrow__viewerTitle">{t('canvas.childRuns.viewerTitle')}</span>
-            {active ? <span className="ark-dot ark-dot--live" aria-hidden="true" /> : null}
+      <ChildRunDetails {...props} expanded={expanded} status={status} />
+    </div>
+  )
+}
+
+/** Keep the draft across collapse, but poll the viewer only while expanded. */
+function ChildRunDetails({
+  threadId, child, onChanged, expanded, status
+}: RowProps & { expanded: boolean; status: ReturnType<typeof statusOf> }): JSX.Element | null {
+  const { t } = useI18n()
+  const toast = useToast()
+  const [busy, setBusy] = useState<'send' | 'abort' | null>(null)
+  const [steerDraft, setSteerDraft] = useState('')
+  if (!expanded) return null
+
+  const { active, resumable } = status
+  const run = async (key: 'send' | 'abort', action: () => Promise<unknown>): Promise<void> => {
+    setBusy(key)
+    try {
+      await action()
+      setSteerDraft('')
+      onChanged()
+    } catch (error) {
+      toast.push('error', t('canvas.childRuns.actionFailed'), describe(error))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const send = (): void => {
+    const text = steerDraft.trim()
+    if (!text || busy) return
+    const submit = active ? steerChildRun : resumeChildRun
+    void run('send', () => submit(threadId, child.id, text))
+  }
+
+  return (
+    <div className="ark-childrow__viewer">
+      <div className="ark-childrow__viewerHead">
+        <span className="ark-childrow__viewerTitle">{t('canvas.childRuns.viewerTitle')}</span>
+        {active ? <span className="ark-dot ark-dot--live" aria-hidden="true" /> : null}
+      </div>
+      <ChildRunViewer threadId={threadId} childId={child.id} active={active} />
+      {active || resumable ? (
+        <div className="ark-childrow__steer">
+          <textarea
+            className="ark-childrow__steerInput"
+            rows={2}
+            value={steerDraft}
+            placeholder={t(active ? 'canvas.childRuns.steerPlaceholder' : 'canvas.childRuns.resumePlaceholder')}
+            aria-label={t(active ? 'canvas.childRuns.steerAria' : 'canvas.childRuns.resumeAria')}
+            onChange={(event) => setSteerDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              send()
+            }}
+          />
+          <div className="ark-childruns__actions">
+            <Button size="sm" disabled={!steerDraft.trim() || busy !== null} onClick={send}>
+              {t(active ? 'canvas.childRuns.steerSend' : 'canvas.childRuns.resumeSend')}
+            </Button>
+            {active ? (
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={busy !== null}
+                onClick={() => void run('abort', () => abortChildRun(threadId, child.id))}
+              >
+                {busy === 'abort' ? t('canvas.childRuns.aborting') : t('canvas.childRuns.abort')}
+              </Button>
+            ) : null}
           </div>
-          <ChildRunViewer threadId={threadId} childId={child.id} active={active} />
-          {active || resumable ? (
-            <div className="ark-childrow__steer">
-              <textarea
-                className="ark-childrow__steerInput"
-                rows={2}
-                value={steerDraft}
-                placeholder={t(active ? 'canvas.childRuns.steerPlaceholder' : 'canvas.childRuns.resumePlaceholder')}
-                aria-label={t(active ? 'canvas.childRuns.steerAria' : 'canvas.childRuns.resumeAria')}
-                onChange={(event) => setSteerDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault()
-                    if (active) sendSteer()
-                    else sendResume()
-                  }
-                }}
-              />
-              <div className="ark-childruns__actions">
-                <Button
-                  size="sm"
-                  disabled={!steerDraft.trim() || busy !== null}
-                  onClick={active ? sendSteer : sendResume}
-                >
-                  {t(active ? 'canvas.childRuns.steerSend' : 'canvas.childRuns.resumeSend')}
-                </Button>
-                {active ? (
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    disabled={busy !== null}
-                    onClick={() => void run(`abort:${child.id}`, () => abortChildRun(threadId, child.id))}
-                  >
-                    {busy === `abort:${child.id}` ? t('canvas.childRuns.aborting') : t('canvas.childRuns.abort')}
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
         </div>
       ) : null}
     </div>
@@ -177,57 +168,18 @@ function ChildRunRow({
 
 export function ChildRunsPanel({ threadId }: { threadId: string }): JSX.Element | null {
   const { t } = useI18n()
-  const childRunRevision = useCodeSessionStore((state) => state.childRunRevision)
   const toast = useToast()
-  const [data, setData] = useState<ChildRunListResponse | null>(null)
-  /**
-   * Which thread the rows and the newest list request belong to. Bookkeeping,
-   * never render input: the panel stays mounted across thread switches while its
-   * rows are per-thread, so "these rows are A's" has to be an explicit fact.
-   */
+  const { data, refresh: reload } = useChildRunList(threadId)
   const [rowsFor, setRowsFor] = useState(threadId)
   const [showAllFinished, setShowAllFinished] = useState(false)
-  const latestLoad = useRef<{ threadId: string; ticket: number }>({ threadId, ticket: 0 })
-
-  // Switching threads drops the previous thread's rows in the same commit, and
-  // the thread change in `latestLoad` invalidates every request still in flight
-  // for it.
   if (rowsFor !== threadId) {
     setRowsFor(threadId)
-    setData(null)
     setShowAllFinished(false)
-    latestLoad.current = { threadId, ticket: latestLoad.current.ticket + 1 }
-  }
-
-  /**
-   * One list request. A response paints only while it is still the newest
-   * request for the thread on screen: the effect load and a post-action
-   * `refresh()` can otherwise resolve out of order, and the previous thread's
-   * rows must never reappear over the current one.
-   */
-  const load = (signal?: AbortSignal, onError?: (error: unknown) => void): void => {
-    const ticket = latestLoad.current.ticket + 1
-    latestLoad.current = { threadId, ticket }
-    const isCurrent = (): boolean => !signal?.aborted && latestLoad.current.threadId === threadId && latestLoad.current.ticket === ticket
-    void listChildRuns(threadId, signal).then((next) => {
-      if (!isCurrent()) return
-      setData(next)
-    }).catch((error: unknown) => {
-      if (!isCurrent()) return
-      setData(null)
-      onError?.(error)
-    })
   }
 
   const refresh = (): void => {
-    load(undefined, (error) => toast.push('error', t('canvas.childRuns.loadFailed'), describe(error)))
+    reload((error) => toast.push('error', t('canvas.childRuns.loadFailed'), describe(error)))
   }
-
-  useEffect(() => {
-    const controller = new AbortController()
-    load(controller.signal)
-    return () => controller.abort()
-  }, [threadId, childRunRevision])
 
   if (!data || data.child_runs.length === 0) {
     return (

@@ -1,72 +1,112 @@
-/**
- * The thread's child-run list, shared by the in-canvas background banner and
- * the composer hint (Qoder-referenced session layout).
- *
- * Module-level cache keyed by thread id + `childRunRevision`, the same shape
- * as `use-thread-skills.ts`: concurrent mounts share one request, and the
- * list is re-read only when `child_activity`/`child_completed` bumps the
- * revision — never per streamed token. A failed fetch is not cached as fresh
- * data; the previous snapshot (if any) keeps rendering until a read lands, and
- * the failure is remembered so the next mount retries instead of rendering a
- * stale "running" row forever.
- */
-import { useEffect, useState } from 'react'
-import type { ChildRunSummary } from '../../../shared/contracts'
+/** One per-thread child list shared by the banner, composer hint and inspector. */
+import { useCallback, useSyncExternalStore } from 'react'
+import type { ChildRunListResponse, ChildRunSummary } from '../../../shared/contracts'
 import { listChildRuns } from '../api/child-runs-api'
-import { useCodeSessionStore } from '../state/store'
+import { useCodeSessionStore, type ItemsSlice } from '../state/store'
+
+type Snapshot = {
+  data: ChildRunListResponse | null
+  /** Only a successful read for this visit can supply actionable panel rows. */
+  owner: ItemsSlice['detailOwner']
+}
 
 type CacheEntry = {
-  revision: number
-  runs: ChildRunSummary[] | null
-  promise?: Promise<void>
-  /** Set by a failed read so the next mount retries this revision's list. */
-  failed?: boolean
+  snapshot: Snapshot
+  /** A pending or successful read owns this revision. Failures release it for retry. */
+  revision: number | null
+  controller?: AbortController
+  listeners: Set<() => void>
 }
 
 const cache = new Map<string, CacheEntry>()
+
+function readyDetail(state: ItemsSlice, threadId: string | null): ItemsSlice['detailOwner'] {
+  return state.detailStatus === 'ready' && state.detailOwner?.threadId === threadId ? state.detailOwner : null
+}
+
+async function load(
+  threadId: string,
+  revision: number,
+  entry: CacheEntry,
+  onError?: (error: unknown) => void
+): Promise<void> {
+  entry.controller?.abort()
+  const controller = new AbortController()
+  entry.controller = controller
+  entry.revision = revision
+  const current = (): boolean => {
+    const state = useCodeSessionStore.getState()
+    return !controller.signal.aborted && state.childRunRevision === revision && !!readyDetail(state, threadId)
+  }
+
+  // StrictMode can release and immediately reacquire the same subscription.
+  await Promise.resolve()
+  if (!current()) return
+  try {
+    const data = await listChildRuns(threadId, controller.signal)
+    if (!current()) return
+    entry.snapshot = { data, owner: useCodeSessionStore.getState().detailOwner }
+  } catch (error) {
+    if (!current()) return
+    entry.revision = null
+    entry.snapshot = { data: entry.snapshot.data, owner: null }
+    onError?.(error)
+  }
+  entry.controller = undefined
+  for (const notify of entry.listeners) notify()
+}
+
+function subscribe(threadId: string, revision: number, notify: () => void): () => void {
+  let entry = cache.get(threadId)
+  if (!entry) {
+    entry = { snapshot: { data: null, owner: null }, revision: null, listeners: new Set() }
+    cache.set(threadId, entry)
+  }
+  entry.listeners.add(notify)
+  if (entry.revision !== revision) void load(threadId, revision, entry)
+  return () => {
+    entry.listeners.delete(notify)
+    if (!entry.listeners.size && entry.controller) {
+      entry.controller.abort()
+      entry.controller = undefined
+      entry.revision = null
+    }
+  }
+}
+
+/** Subscribe to a ready thread's list and allow a post-action refresh for all readers. */
+export function useChildRunList(threadId: string | null): {
+  data: ChildRunListResponse | null
+  lastGood: ChildRunSummary[] | null
+  refresh: (onError: (error: unknown) => void) => void
+} {
+  const owner = useCodeSessionStore((state) => readyDetail(state, threadId))
+  const revision = useCodeSessionStore((state) => state.childRunRevision)
+  const listen = useCallback((notify: () => void) => {
+    if (!owner || !threadId) return () => {}
+    return subscribe(threadId, revision, notify)
+  }, [threadId, revision, owner])
+  const snapshot = useSyncExternalStore(listen, () =>
+    owner && threadId ? cache.get(threadId)?.snapshot ?? null : null
+  )
+  const refresh = (onError: (error: unknown) => void): void => {
+    if (!threadId || !owner) return
+    const entry = cache.get(threadId)
+    const state = useCodeSessionStore.getState()
+    if (entry?.listeners.size && owner === readyDetail(state, threadId)) {
+      void load(threadId, state.childRunRevision, entry, onError)
+    }
+  }
+  const data = snapshot?.owner === owner ? snapshot.data : null
+  return { data, lastGood: snapshot?.data?.child_runs ?? null, refresh }
+}
 
 /** Runs that still hold (or wait for) a concurrency slot. */
 export function isActiveChildRun(run: ChildRunSummary): boolean {
   return run.status === 'running' || run.status === 'queued'
 }
 
+/** The read-only activity surfaces retain their last good list on failure. */
 export function useChildActivity(threadId: string | null): ChildRunSummary[] | null {
-  const revision = useCodeSessionStore((s) => s.childRunRevision)
-  const [, setTick] = useState(0)
-
-  useEffect(() => {
-    if (!threadId) return undefined
-    const existing = cache.get(threadId)
-    // A failed read leaves the last snapshot on screen but must not be treated
-    // as this revision's answer: remounting (thread switch) retries it.
-    const served = existing && existing.revision === revision && existing.runs && !existing.promise
-    if (served && !existing?.failed) return undefined
-    const entry: CacheEntry =
-      existing && existing.revision === revision ? existing : { revision, runs: existing?.runs ?? null }
-    if (!entry.promise) {
-      entry.failed = false
-      entry.promise = listChildRuns(threadId)
-        .then((response) => {
-          entry.runs = response.child_runs
-        })
-        .catch(() => {
-          // Keep the previous snapshot rendering, but remember that this
-          // revision's list was never actually read.
-          entry.failed = true
-        })
-        .finally(() => {
-          entry.promise = undefined
-          // A newer revision may have replaced the entry while this read was
-          // in flight; the stale response must not clobber it.
-          if (cache.get(threadId) === entry || !cache.has(threadId)) cache.set(threadId, entry)
-          setTick((tick) => tick + 1)
-        })
-      cache.set(threadId, entry)
-    }
-    void entry.promise.then(() => setTick((tick) => tick + 1))
-    return undefined
-  }, [threadId, revision])
-
-  const entry = threadId ? cache.get(threadId) : undefined
-  return entry?.runs ?? null
+  return useChildRunList(threadId).lastGood
 }
