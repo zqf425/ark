@@ -502,8 +502,10 @@ body,
   background: color-mix(in srgb, var(--a1) 8%, transparent);
 }
 
-/* A live mark keeps its accent border; the orbiting highlight is a masked
-   conic ring drawn on ::after, so it never affects the row's layout. */
+/* A live mark keeps its accent border plus a static masked conic ring on
+   ::after (absolute, so it never affects the row's layout). The mark carries
+   no infinite animation: an idle desktop still renders this row, and per-frame
+   box-shadow/opacity keyframes here measured as the bulk of idle CPU. */
 .ark-threadrow.is-running .ark-threadrow__mark {
   position: relative;
   color: var(--a1);
@@ -517,9 +519,8 @@ body,
   inset: -1px;
   padding: 1.5px;
   border-radius: 7px;
-  /* Static conic ring; the sweep is a transform rotation on the pseudo-element
-     so the compositor can own it instead of repainting a conic-gradient each
-     frame through a registered @property angle. */
+  /* Painted once while the row is busy: a rotating ring (or a registered
+     @property angle driving this gradient) repaints every frame. */
   background: conic-gradient(
     from 0deg,
     transparent 0deg 270deg,
@@ -531,48 +532,6 @@ body,
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
   pointer-events: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ark-threadrow.is-running .ark-threadrow__mark {
-    animation: ark-thread-mark-pulse 2.4s ease-in-out infinite;
-  }
-
-  .ark-threadrow.is-running .ark-threadrow__mark::after {
-    animation: ark-thread-mark-orbit 2s linear infinite;
-  }
-
-  /* Off-phase from the orbit so the two pulses read as one live signal
-     instead of a strobe. */
-  .ark-threadrow.is-running .ark-threadrow__mark svg {
-    animation: ark-thread-mark-blink 2.6s ease-in-out -0.9s infinite;
-  }
-}
-
-@keyframes ark-thread-mark-orbit {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes ark-thread-mark-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
-}
-
-@keyframes ark-thread-mark-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--a1) 0%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--a1) 20%, transparent);
-  }
 }
 
 .ark-threadrow__text {

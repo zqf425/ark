@@ -219,22 +219,12 @@ button.console-chip:hover {
   flex: none;
 }
 
+/* A live service dot: accent fill plus its 3px ring, painted once. The dot is
+   always on screen, so an infinite opacity pulse here keeps the compositor
+   busy for no information the color does not already carry. */
 .console-dot--live {
   background: var(--ark-accent);
   box-shadow: 0 0 0 3px var(--ark-accent-soft);
-  animation: console-live-pulse 1.8s ease-in-out infinite;
-}
-
-@keyframes console-live-pulse {
-  50% {
-    opacity: 0.55;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .console-dot--live {
-    animation: none;
-  }
 }
 
 .console-dot--warn {
