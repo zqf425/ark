@@ -20,7 +20,7 @@ use crate::store::items_log::{
     append_item_record_blocking, append_usage_blocking, write_items_records_blocking, UsageRecord,
 };
 use ark_common::{ArkError, Result, ThreadId};
-use ark_contract::{EventKind, RewindResponse, RuntimeEvent};
+use ark_contract::{EventKind, RewindResponse, RuntimeEvent, ThreadItem};
 use chrono::Utc;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -142,6 +142,55 @@ impl WriterState {
     /// Highest durable `seq` (0 for an empty log).
     pub fn watermark(&self) -> u64 {
         self.seq
+    }
+
+    /// Items for this thread, preferring the in-memory projection.
+    ///
+    /// The writer already folds every append into its projector, so a read
+    /// that re-parsed the whole log paid an O(transcript) cost per request: a
+    /// 50 MB log cost about a second of CPU on every thread-detail read, and
+    /// the same price was paid again by the turn seed and by tool-output
+    /// re-reads.
+    ///
+    /// The fast path is taken only when the in-memory projection is provably
+    /// the same result a fresh disk read would produce: the log must be the
+    /// complete authoritative history (no compaction hole, no pending derived
+    /// repair, contiguous sequence numbers). Every other shape keeps the disk
+    /// read semantics, so a compacted or dirty thread still resolves through
+    /// its checkpoint and marker exactly as before.
+    pub fn read_items(&self) -> Result<Vec<ThreadItem>> {
+        if self.memory_projection_is_authoritative() {
+            return Ok(self.projector.snapshot());
+        }
+        crate::store::items_log::read_items_blocking(&self.paths)
+    }
+
+    /// Whether the in-memory projection equals a fresh read of the log.
+    ///
+    /// The disk read treats the log as the complete authoritative history
+    /// under exactly these conditions, and then projects every event from
+    /// scratch. The writer's projector holds the same rows, folded from the
+    /// same events at open time and kept in step by every append.
+    fn memory_projection_is_authoritative(&self) -> bool {
+        // A compaction sidecar declares a hole: the disk read falls back to
+        // the checkpoint plus the retained suffix, which the in-memory
+        // projection does not reproduce.
+        if crate::store::compaction_tx::has_effective_history(&self.paths) {
+            return false;
+        }
+        // A pending derived marker means the derived files may lag the log,
+        // and the disk read resolves it through the marker's own checkpoint.
+        if crate::store::derived_dirty::exists(&self.paths) {
+            return false;
+        }
+        // Contiguous `1..=seq` is the remaining condition of the disk read's
+        // own authority test: a gap means an earlier prefix may be absent.
+        !self.events.is_empty()
+            && self
+                .events
+                .iter()
+                .enumerate()
+                .all(|(offset, event)| event.seq() == offset as u64 + 1)
     }
 
     pub fn paths(&self) -> &ThreadPaths {

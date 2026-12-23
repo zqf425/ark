@@ -392,6 +392,17 @@ impl ItemProjector {
             .collect()
     }
 
+    /// The same rows as [`finish`](Self::finish) without consuming the projector.
+    ///
+    /// The writer actor keeps folding appends into its projector, so a read
+    /// must clone the rows instead of taking the projection apart.
+    pub fn snapshot(&self) -> Vec<ThreadItem> {
+        self.order
+            .iter()
+            .filter_map(|id| self.items.get(id).cloned())
+            .collect()
+    }
+
     /// The final snapshot row per item, in first-appearance order.
     ///
     /// Each row carries the event interval this projection already covered, so

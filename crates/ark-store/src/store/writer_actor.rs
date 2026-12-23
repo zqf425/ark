@@ -375,7 +375,7 @@ fn read_after_recovery<T>(
 
 fn read_items_after_recovery(state: &mut WriterState) -> Result<Vec<ThreadItem>> {
     state.finish_pending_transactions()?;
-    crate::store::items_log::read_items_blocking(state.paths())
+    state.read_items()
 }
 
 #[cfg(test)]

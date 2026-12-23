@@ -1,6 +1,7 @@
 use super::*;
 use crate::domain::diagnostics::MemoryDiagnostics;
-use crate::store::tests::{event_at, text_delta, TempDir};
+use crate::store::items_log::read_items_blocking;
+use crate::store::tests::{event_at, text_delta, turn_started, TempDir};
 use ark_common::{ChildId, ItemId, TurnId};
 use chrono::Utc;
 
@@ -623,4 +624,112 @@ fn append_fsync_skips_deltas_and_respects_the_limit() {
         &item,
         super::DerivedAppend::Usage
     ));
+}
+
+#[test]
+fn read_items_uses_the_memory_projection_for_an_uncompacted_log() {
+    let dir = TempDir::new("read-items-memory");
+    let thread = ThreadId::new();
+    let turn = TurnId::new();
+    let item = ItemId::new();
+    let mut state = state(&dir, thread);
+    state.append(turn_started(thread, turn, 0)).unwrap();
+    state
+        .append(text_delta(thread, turn, item, 0, "he"))
+        .unwrap();
+    state
+        .append(text_delta(thread, turn, item, 0, "llo"))
+        .unwrap();
+    state.append(event_at(thread, 0)).unwrap();
+
+    assert!(state.memory_projection_is_authoritative());
+    // The fast path replaces a full re-parse of the log, so it must be
+    // indistinguishable from the disk projection it stands in for, including
+    // the rows folded in by appends since the writer opened.
+    assert_eq!(
+        state.read_items().unwrap(),
+        read_items_blocking(state.paths()).unwrap()
+    );
+    assert_eq!(state.read_items().unwrap().len(), 1);
+}
+
+#[test]
+fn read_items_falls_back_to_the_disk_projection_after_compaction() {
+    let dir = TempDir::new("read-items-compacted");
+    let thread = ThreadId::new();
+    let turn = TurnId::new();
+    let item = ItemId::new();
+    let mut state = state(&dir, thread);
+    state.append(turn_started(thread, turn, 0)).unwrap();
+    state
+        .append(text_delta(thread, turn, item, 0, "folded"))
+        .unwrap();
+    state.append(event_at(thread, 0)).unwrap();
+    state.append(event_at(thread, 0)).unwrap();
+
+    state.compact(2).unwrap();
+
+    // Only the disk read knows how to resolve a checkpoint plus the retained
+    // suffix behind a declared hole.
+    assert!(!state.memory_projection_is_authoritative());
+    let items = state.read_items().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].text.as_deref(), Some("folded"));
+}
+
+#[test]
+fn read_items_falls_back_to_the_disk_projection_while_a_derived_marker_exists() {
+    let dir = TempDir::new("read-items-dirty");
+    let thread = ThreadId::new();
+    let turn = TurnId::new();
+    let item = ItemId::new();
+    let mut state = state(&dir, thread);
+    state.append(turn_started(thread, turn, 0)).unwrap();
+    state
+        .append(text_delta(thread, turn, item, 0, "text"))
+        .unwrap();
+
+    std::fs::write(state.paths().derived_dirty_json(), b"{}").unwrap();
+
+    assert!(!state.memory_projection_is_authoritative());
+    assert_eq!(
+        state.read_items().unwrap(),
+        read_items_blocking(state.paths()).unwrap()
+    );
+}
+
+#[test]
+fn read_items_falls_back_to_the_disk_projection_after_a_rewind_gap() {
+    let dir = TempDir::new("read-items-rewound");
+    let thread = ThreadId::new();
+    let turn = TurnId::new();
+    let mut state = state(&dir, thread);
+    state.append(turn_started(thread, turn, 0)).unwrap();
+    state
+        .append(text_delta(thread, turn, ItemId::new(), 0, "kept"))
+        .unwrap();
+    state
+        .append(RuntimeEvent::TurnCompleted {
+            seq: 0,
+            thread_id: thread,
+            turn_id: turn,
+            timestamp: Utc::now(),
+        })
+        .unwrap();
+    state
+        .append(text_delta(thread, turn, ItemId::new(), 0, "discarded"))
+        .unwrap();
+
+    state.rewind(4, None).unwrap();
+
+    // The reset notification never reuses a sequence number, so the log is no
+    // longer contiguous and the disk read stays authoritative.
+    assert!(!state.memory_projection_is_authoritative());
+    let items = state.read_items().unwrap();
+    assert!(items
+        .iter()
+        .any(|item| item.text.as_deref() == Some("kept")));
+    assert!(!items
+        .iter()
+        .any(|item| item.text.as_deref() == Some("discarded")));
 }
