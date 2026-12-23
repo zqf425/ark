@@ -277,10 +277,14 @@
   （`POST /v1/threads/{id}/review`，同一 202 回合信封，进度走线程事件流）；会话列表行提供「导出」
   （`GET /v1/threads/{id}/export` 快照下载，blob 触发浏览器保存）。
 - 回合运行中，画布底部（注意力点）渲染一条实时活动行（`LiveActivity`）：镜像活跃回合最新的流式
-  item——reasoning 显示"思考中 + 已耗时 + 尾迹（约 140 字符）"，tool_call 显示"运行 {tool}"，其余流式
+  item——reasoning 显示"思考中 + 已耗时"（状态行本身是 `button.ark-liveactivity__toggle`，
+  `aria-expanded` 反映展开态；**尾迹默认不渲染**，只有用户点击展开才渲染约 140 字符的尾迹
+  `.ark-liveactivity__trail`），tool_call 显示"运行 {tool}"，其余流式
   item 显示"正在生成"；数据完全来自已折叠的 item 投影（`activeTurnId` + 最新 streaming item），不新增
   wire 契约、不与 Rust 双实现。动机：过程卡位于助手消息上方，画布自动吸底时它在视野外，纯思考阶段
-  画布毫无变化，健康流会被误读为卡死；该行让用户能实时感知推理方向并及时 steer。回合结束后随
+  画布毫无变化，健康流会被误读为卡死；该行让用户能感知回合仍在推进，并在需要时按需展开推理方向
+  以便 steer。展开态是行内 `useState`，按 `item_id` 作 `key`：下一个流式 item 到来时重新折叠，
+  展开只属于用户点开的那一段思考。回合结束后随
   `turnState` 离开 running 而消失，历史仍归过程卡。行首的旋转弧复用工具行的状态节点
   （`ark-tool__status--live`），不再自持脉冲点。
 - 后台子代理在会话列有两处常驻可见表面（参考 Qoder）：画布上方（统计条之下、滚动区之外）的

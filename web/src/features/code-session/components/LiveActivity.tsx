@@ -36,7 +36,9 @@ export function LiveActivity(): JSX.Element | null {
 
   if (!activity) return null
   const { item } = activity
-  return <LiveActivityRow item={item} nowMs={nowMs} t={t} />
+  // Keyed by item so a fresh reasoning stretch starts collapsed again: the
+  // expanded thought belongs to the stretch the user opened, not to the next.
+  return <LiveActivityRow key={item.item_id} item={item} nowMs={nowMs} t={t} />
 }
 
 /** Memoized row: per-second ticks must not re-render the whole turn above. */
@@ -50,15 +52,26 @@ function LiveActivityRow({
   t: (key: MessageKey, params?: MessageParams) => string
 }): JSX.Element {
   const elapsed = formatElapsed(item.created_at, nowMs)
+  // The in-flight reasoning text stays out of the DOM until the user asks for
+  // it: the attention row is a status line, not a transcript.
+  const [expanded, setExpanded] = useState(false)
 
   if (item.kind === 'reasoning') {
-    const trail = reasoningTrail(item.text ?? '')
+    const trail = expanded ? reasoningTrail(item.text ?? '') : ''
     return (
       <div className="ark-liveactivity" role="status">
         <span className="ark-tool__status ark-tool__status--live" aria-hidden="true" />
-        <span className="ark-liveactivity__label">{t('canvas.activity.thinking')}</span>
-        {elapsed ? <span className="ark-liveactivity__meta">{elapsed}</span> : null}
-        {trail ? <span className="ark-liveactivity__trail">{trail}</span> : null}
+        <button
+          type="button"
+          className="ark-liveactivity__toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          <span className="ark-liveactivity__label">{t('canvas.activity.thinking')}</span>
+          {elapsed ? <span className="ark-liveactivity__meta">{elapsed}</span> : null}
+          <span className="ark-liveactivity__chev" aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+        </button>
+        {trail ? <span className="ark-liveactivity__trail is-open">{trail}</span> : null}
       </div>
     )
   }

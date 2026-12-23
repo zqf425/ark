@@ -444,6 +444,25 @@
   align-self: center;
 }
 
+/* The status line doubles as the disclosure control for the thought text:
+   collapsed it is a plain status row, expanded the trail renders beside it. */
+.ark-liveactivity__toggle {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ark-liveactivity__chev {
+  flex: none;
+  color: var(--ark-text-faint);
+  font-size: var(--ark-fs-meta);
+}
+
 .ark-liveactivity__label {
   flex: none;
   font-family: var(--ark-display);
