@@ -28,8 +28,11 @@
   引用未变且缓存对应本次事件的起始消息表时才增量更新。React 合并多次更新时按最新消息表重建分组。
   流式输出期间统一禁用回退，避免逐帧扫描消息。跳转预览按回合分组对象缓存。usage 在途尾部同样只在结算时物化。
   合成预算同理：消息卡片（`.ark-msg--assistant` / `.ark-reply`）不叠 `backdrop-filter`，改用接近不透明的
-  面板底色；运行中会话行的环绕高亮用静态 `conic-gradient` 加 `transform: rotate()`，不得用
-  `@property` 角度动画每帧重绘渐变。
+  面板底色。常驻屏幕上、不依赖用户动作的无限 CSS 动画一律禁止：运行中会话行的 mark 只用强调色
+  边框/底色加静态 `conic-gradient` 环（`::after`）表达运行态，状态栏在线圆点（`.console-dot--live`）
+  只用强调色填充加静态 3px 环——它们的 `box-shadow` 脉冲、`opacity` 闪烁与旋转环实测占了空闲态
+  绝大部分 CPU，且不得用 `@property` 角度动画每帧重绘渐变。真正随用户动作出现或消失的动效
+  （回合运行中的能量线扫光等）不受此限。
   reasoning delta 是回合事件的主体（长回合可达数万条），因此流式热路径不得按 delta 重扫全文：
   `ReasoningBlock` 流式期间只从尾部倒序取末尾 3 行，整段行数只在结算时统计一次；`LiveActivity`
   的最新流式行同样从 `itemOrder` 尾部倒序扫描，`reasoningTrail` 用索引裁剪而非整串 `trim()`。
