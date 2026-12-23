@@ -36,10 +36,10 @@ pub(super) struct AgentTurnRunner {
     pub(super) hooks: Arc<dyn ark_ports::HookBroker>,
 }
 
-struct PreparedParentTurn {
-    reactor: Reactor,
-    attachments: crate::attachment_seed::AttachmentSeed,
-    user_text: Option<String>,
+struct Recovery {
+    attempt: u32,
+    reason: String,
+    completed: Option<HashSet<TurnId>>,
 }
 
 impl AgentTurnRunner {
@@ -234,26 +234,21 @@ pub(super) fn gate_broker_for_turn(
 impl TurnRunner for AgentTurnRunner {
     async fn run_turn(&self, job: TurnJob) -> Result<TurnEnd> {
         let is_auto = matches!(&job.source, TurnSource::AutoContinuation);
-        let recovery = match &job.source {
-            TurnSource::AutoRecovery { attempt, .. } => Some(*attempt),
-            _ => None,
-        };
         let inbox = if is_auto {
             auto_continuation_inbox(self.store.as_ref(), job.thread_id).await?
         } else {
             completion_inbox(self.store.as_ref(), job.thread_id).await?
         };
-        let mut prepared = self.prepare_parent_turn(&job, &inbox, recovery).await?;
-        if let Some(text) = prepared.user_text {
-            prepared
-                .reactor
-                .push_user_message(user_message_with_attachments(text, &prepared.attachments));
+        let recovery = self.recovery(&job).await;
+        let mut reactor = self
+            .prepare_parent_turn(&job, &inbox, recovery.as_ref())
+            .await?;
+        if let Some(recovery) = recovery {
+            reactor
+                .note_auto_recovery(recovery.attempt, &recovery.reason)
+                .await;
         }
-        if let Some(attempt) = recovery {
-            let reason = self.last_model_failure(job.thread_id).await;
-            prepared.reactor.note_auto_recovery(attempt, &reason).await;
-        }
-        let outcome = prepared.reactor.run().await?;
+        let outcome = reactor.run().await?;
         Ok(finish_parent_turn(
             outcome,
             self.store.as_ref(),
@@ -271,10 +266,10 @@ impl AgentTurnRunner {
         &self,
         job: &TurnJob,
         inbox: &CompletionInbox,
-        recovery: Option<u32>,
-    ) -> Result<PreparedParentTurn> {
+        recovery: Option<&Recovery>,
+    ) -> Result<Reactor> {
         let items = self.store.read_items(job.thread_id).await?;
-        let history = conversation_history(&items);
+        let mut history = conversation_history(&items);
         let plan_events = self
             .store
             .replay_events_of_kinds(job.thread_id, ark_server::PLAN_EVENT_KINDS)
@@ -282,10 +277,8 @@ impl AgentTurnRunner {
             .events;
         let plan = ark_server::plan(&plan_events);
         let thread = self.store.get_thread(job.thread_id).await?;
-        let (source_text, user_text) = turn_source_texts(&job.source);
-        let completed = self.completed_turns(job.thread_id).await;
-        let answered = answered_after_last_user(&items, completed.as_ref());
-        let user_text = without_duplicate_recovery_text(&job.source, &history, answered, user_text);
+        let answered =
+            recovery.is_some_and(|r| answered_after_last_user(&items, r.completed.as_ref()));
         let workspace = self.workspace_for_runtime(&thread.runtime)?;
         let snapshot = self.config.snapshot();
         let gates = gate_broker_for_turn(
@@ -294,22 +287,19 @@ impl AgentTurnRunner {
             &snapshot.approvals,
         );
         let (attachments, events, writer, attachment_resolver) = self
-            .parent_delivery(
-                job,
-                thread.runtime.provider_id.as_deref(),
-                thread.runtime.model.as_deref(),
-                recovery,
-            )
+            .parent_delivery(job, &thread.runtime, recovery.map(|r| r.attempt))
             .await?;
+        let message = prepare_user_message(&job.source, &mut history, answered, attachments);
         let sandbox = self.sandbox_for_runtime(&thread.runtime, &snapshot)?;
         let tools = self.tools_for_job(job, &workspace);
-        let delegation = super::turn_common::delegation_policy_message(
-            self.unattended,
+        let (seed_messages, dynamic_tail) = self.parent_seed(
+            &workspace,
+            history,
             &job.source,
+            inbox,
+            &plan,
             &snapshot.subagents,
         );
-        let (seed_messages, dynamic_tail) =
-            self.parent_seed(&workspace, history, &source_text, inbox, &plan, delegation);
         let provider = resolve_thread_provider(
             &self.providers,
             thread.runtime.provider_id.as_deref(),
@@ -317,7 +307,7 @@ impl AgentTurnRunner {
             thread.runtime.reasoning_effort,
         )?;
         let model = self.model_for_turn(&snapshot, provider.clone(), job.thread_id, job.turn_id);
-        let reactor = super::turn_common::build_reactor(super::turn_common::ReactorSpec {
+        let mut reactor = super::turn_common::build_reactor(super::turn_common::ReactorSpec {
             model,
             tools,
             writer,
@@ -344,11 +334,10 @@ impl AgentTurnRunner {
             steering: Arc::clone(&job.steering),
             steer_attachment_resolver: Some(attachment_resolver),
         });
-        Ok(PreparedParentTurn {
-            reactor,
-            attachments,
-            user_text,
-        })
+        if let Some(message) = message {
+            reactor.push_user_message(message);
+        }
+        Ok(reactor)
     }
 
     fn workspace_for_runtime(
@@ -398,44 +387,38 @@ impl AgentTurnRunner {
 }
 
 impl AgentTurnRunner {
-    /// The previous turn's failure message, for the recovery note.
-    ///
-    /// Reads the durable log so the note quotes the failure the user just
-    /// saw, not a paraphrase. Falls back to a stable wording when the log
-    /// cannot be read: the note is best-effort context, never turn-critical.
-    async fn last_model_failure(&self, thread_id: ThreadId) -> String {
-        let failed = self
+    /// Read one interaction snapshot only for automatic recovery. The failure
+    /// reason and the answer verdict must refer to the same attempt history.
+    async fn recovery(&self, job: &TurnJob) -> Option<Recovery> {
+        let TurnSource::AutoRecovery { attempt, .. } = &job.source else {
+            return None;
+        };
+        let mut reason = None;
+        let completed = self
             .store
-            .replay_interaction_events(thread_id)
+            .replay_interaction_events(job.thread_id)
             .await
             .ok()
-            .and_then(|events| {
-                events.iter().rev().find_map(|event| match event {
-                    ark_contract::RuntimeEvent::TurnFailed { message, .. } => Some(message.clone()),
-                    _ => None,
-                })
+            .map(|events| {
+                let mut turns = HashSet::new();
+                for event in events {
+                    match event {
+                        ark_contract::RuntimeEvent::TurnCompleted { turn_id, .. } => {
+                            turns.insert(turn_id);
+                        }
+                        ark_contract::RuntimeEvent::TurnFailed { message, .. } => {
+                            reason = Some(message)
+                        }
+                        _ => {}
+                    }
+                }
+                turns
             });
-        failed.unwrap_or_else(|| "previous model request failed".to_string())
-    }
-
-    /// Turn ids that reached `turn_completed`, for [`answered_after_last_user`].
-    ///
-    /// The interaction log is the only durable record of a turn's verdict: item
-    /// status cannot tell "finished answering" from "flushed on the failure
-    /// path", which is what made a mid-stream fragment look like an answer.
-    /// `None` when the log cannot be read, so the recovery falls back to the
-    /// status-only rule rather than dropping the user's text.
-    async fn completed_turns(&self, thread_id: ThreadId) -> Option<HashSet<TurnId>> {
-        let events = self.store.replay_interaction_events(thread_id).await.ok()?;
-        Some(
-            events
-                .iter()
-                .filter_map(|event| match event {
-                    ark_contract::RuntimeEvent::TurnCompleted { turn_id, .. } => Some(*turn_id),
-                    _ => None,
-                })
-                .collect(),
-        )
+        Some(Recovery {
+            attempt: *attempt,
+            reason: reason.unwrap_or_else(|| "previous model request failed".to_string()),
+            completed,
+        })
     }
 
     /// Resolve the turn's attachments and the durable `turn_started` event.
@@ -450,8 +433,7 @@ impl AgentTurnRunner {
     async fn parent_delivery(
         &self,
         job: &TurnJob,
-        provider_id: Option<&str>,
-        model: Option<&str>,
+        runtime: &ark_contract::ThreadRuntimeSettings,
         recovery: Option<u32>,
     ) -> Result<(
         crate::attachment_seed::AttachmentSeed,
@@ -462,7 +444,9 @@ impl AgentTurnRunner {
         let is_auto = matches!(&job.source, TurnSource::AutoContinuation);
         // Vision follows the effective model: a thread override reads the
         // inventory entry recorded for that model when there is one.
-        let vision = self.providers.resolve_vision(provider_id, model);
+        let vision = self
+            .providers
+            .resolve_vision(runtime.provider_id.as_deref(), runtime.model.as_deref());
         let budget = crate::attachment_seed::AttachmentBudget::new(
             crate::attachment_seed::IMAGE_BUDGET_BYTES,
         );
@@ -509,12 +493,16 @@ impl AgentTurnRunner {
         &self,
         workspace: &std::path::Path,
         history: Vec<ModelMessage>,
-        source_text: &str,
+        source: &TurnSource,
         inbox: &CompletionInbox,
         plan: &ark_contract::PlanView,
-        delegation: Option<ModelMessage>,
+        subagents: &ark_contract::SubagentSettings,
     ) -> (Vec<ModelMessage>, Vec<ModelMessage>) {
-        let resolution = self.skills.resolve_for_turn(source_text);
+        let resolution = self
+            .skills
+            .resolve_for_turn(turn_source_text(source).unwrap_or_default());
+        let delegation =
+            super::turn_common::delegation_policy_message(self.unattended, source, subagents);
         let mut seed_messages = super::turn_common::seed_prefix(workspace);
         super::turn_common::push_project_instructions(workspace, &mut seed_messages);
         seed_messages.extend(history);
@@ -535,18 +523,14 @@ impl AgentTurnRunner {
     }
 }
 
-/// Split the turn source into the skill-resolution text and the user message
-/// text (an auto-continuation has neither; an IM message behaves like explicit
-/// user input — requirements/im-channels.md). A recovery resends the failed
-/// request's text, so it behaves like explicit user input for skill resolution
-/// and for the model request; whether it also becomes a durable user row is
-/// decided by [`without_duplicate_recovery_text`].
-fn turn_source_texts(source: &TurnSource) -> (String, Option<String>) {
+/// An automatic continuation has no new prompt or skill activation text.
+fn turn_source_text(source: &TurnSource) -> Option<&str> {
     match source {
-        TurnSource::User(text) | TurnSource::Scheduled(text) => (text.clone(), Some(text.clone())),
-        TurnSource::Im { text, .. } => (text.clone(), Some(text.clone())),
-        TurnSource::AutoRecovery { text, .. } => (text.clone(), Some(text.clone())),
-        TurnSource::AutoContinuation => (String::new(), None),
+        TurnSource::User(text)
+        | TurnSource::Scheduled(text)
+        | TurnSource::Im { text, .. }
+        | TurnSource::AutoRecovery { text, .. } => Some(text),
+        TurnSource::AutoContinuation => None,
     }
 }
 
@@ -587,56 +571,40 @@ pub(super) fn answered_after_last_user(
     })
 }
 
-/// Drop a recovery turn's user text when the latest user request is already in
-/// the replayed history and no assistant completion follows it.
-///
-/// A recovery is a *resumption* of a request the thread already carries: the
-/// failed turn persisted the user message before its model call died, and
-/// `conversation_history` replays it. Re-pushing the same text as the new
-/// turn's opening row made every attempt add a second, identical user bubble
-/// to the transcript and a second identical `User` message to the model seed —
-/// one retyped request looked like N requests (a real thread showed the same
-/// question four times, once per attempt). The model-visible request is
-/// unchanged either way: the retry only ever needed the text once.
-///
-/// The suppression is deliberately narrow:
-/// * only a *recovery* is affected — a user, IM or scheduled turn always
-///   persists its message, because the user may legitimately repeat a text;
-/// * the latest `User` row must carry that text and no later `Assistant` row
-///   from a completed turn may answer it. Tool rows do not answer a request
-///   and therefore do not prevent suppression; an assistant row of a *failed*
-///   turn is a mid-stream fragment, not an answer, so it does not either;
-/// * attachment previews ride the message content but not the item text, so a
-///   row that equals the text or opens with `text\n` counts as present.
-///
-/// Anything else — a rewind that dropped the row, a fork cut mid-turn — still
-/// persists the text, keeping the recovery a true resumption.
-pub(super) fn without_duplicate_recovery_text(
+/// Only a new user message is pushed through the reactor's persistence path.
+/// Recovery may find the request already in history, including attachment
+/// previews that were appended after the original text.
+pub(super) fn prepare_user_message(
     source: &TurnSource,
-    history: &[ark_ports::ModelMessage],
+    history: &mut [ModelMessage],
     answered: bool,
-    user_text: Option<String>,
-) -> Option<String> {
-    let TurnSource::AutoRecovery { text, .. } = source else {
-        return user_text;
-    };
-    let Some(index) = history
-        .iter()
-        .rposition(|message| message.role == ark_ports::ModelRole::User)
-    else {
-        return user_text;
-    };
-    let message = &history[index];
-    let duplicated = message.content == *text
-        || message
-            .content
-            .strip_prefix(text.as_str())
-            .is_some_and(|rest| rest.starts_with('\n'));
-    if duplicated && !answered {
-        None
-    } else {
-        user_text
+    attachments: crate::attachment_seed::AttachmentSeed,
+) -> Option<ModelMessage> {
+    let text = turn_source_text(source)?;
+    let message = user_message_with_attachments(text.to_owned(), attachments);
+    if answered || !matches!(source, TurnSource::AutoRecovery { .. }) {
+        return Some(message);
     }
+    let Some(previous) = history
+        .iter_mut()
+        .rfind(|m| m.role == ark_ports::ModelRole::User)
+    else {
+        return Some(message);
+    };
+    if previous.content == text
+        || previous
+            .content
+            .strip_prefix(text)
+            .is_some_and(|rest| rest.starts_with('\n'))
+    {
+        // Replay supplies only text. Replace the model row with this attempt's
+        // authorized parts, including any newly degraded image preview.
+        if !message.images.is_empty() || message.content != text {
+            *previous = message;
+        }
+        return None;
+    }
+    Some(message)
 }
 
 /// Resolve the parent turn's provider from the live table, then apply the
@@ -681,7 +649,7 @@ fn resolve_thread_provider(
 /// and are seed-time only (they are not projected into later history).
 pub(super) fn user_message_with_attachments(
     text: String,
-    attachments: &crate::attachment_seed::AttachmentSeed,
+    attachments: crate::attachment_seed::AttachmentSeed,
 ) -> ModelMessage {
     let mut content = text;
     if !attachments.preview.is_empty() {
@@ -689,6 +657,6 @@ pub(super) fn user_message_with_attachments(
         content.push_str(&attachments.preview);
     }
     let mut message = ModelMessage::user(content);
-    message.images = attachments.images.clone();
+    message.images = attachments.images;
     message
 }

@@ -13,7 +13,9 @@
   回放或追加失败会保留 active registry entry，finish、完成计数和后续调度均不执行。shutdown drain
   在超时后仍有未收敛 turn/child 时返回 `runtime_unavailable`，由 serve 向上传播。
 - 当前已实现：模型失败自动恢复只对最近 `User` 文本做去重，且其后没有 `Assistant` 完成回复；末尾
-  `Tool` 结果不阻止抑制。恢复 Started/Failed 交替不清失败 streak，仅新用户生命周期或非模型终态重置。
+  `Tool` 结果和失败回合的助手片段不阻止抑制。带图请求中途断流时，恢复回合须将重新授权后解析的图片
+  和预览放回模型历史中的用户消息，投递与本次审计一致，且不重复落盘用户消息。
+  恢复 Started/Failed 交替不清失败 streak，仅新用户生命周期或非模型终态重置。
 
 ## 目标与非目标
 

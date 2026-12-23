@@ -4,8 +4,7 @@ use super::history::conversation_history;
 use super::tools::{build_child_tools, build_tools};
 use super::turns::{
     abort_interrupted_turns, answered_after_last_user, completion_inbox, finish_parent_turn,
-    gate_broker_for_turn, gates_for_turn, user_message_with_attachments,
-    without_duplicate_recovery_text,
+    gate_broker_for_turn, gates_for_turn, prepare_user_message, user_message_with_attachments,
 };
 use super::*;
 
@@ -774,7 +773,7 @@ fn user_message_carries_previews_in_content_and_images_in_parts() {
         preview: "[attachment: notes.txt]\nbody".into(),
         outcomes: Vec::new(),
     };
-    let message = user_message_with_attachments("look at this".into(), &seed);
+    let message = user_message_with_attachments("look at this".into(), seed);
     assert_eq!(
         message.content,
         "look at this\n[attachment: notes.txt]\nbody"
@@ -783,9 +782,43 @@ fn user_message_carries_previews_in_content_and_images_in_parts() {
     assert_eq!(message.images[0].mime_type, "image/png");
 
     // A turn without attachments keeps the text-only shape.
-    let plain = user_message_with_attachments("hello".into(), &Default::default());
+    let plain = user_message_with_attachments("hello".into(), Default::default());
     assert!(plain.images.is_empty());
     assert_eq!(plain.content, "hello");
+}
+
+#[test]
+fn recovery_keeps_the_image_on_the_existing_user_row_after_partial_output() {
+    let source = TurnSource::AutoRecovery {
+        text: "describe".into(),
+        attempt: 1,
+    };
+    let mut history = vec![
+        ModelMessage::user("earlier"),
+        ModelMessage::user("describe\n[attachment: notes.txt]\nbody"),
+        ModelMessage::assistant("partial answer"),
+    ];
+    let image = ark_ports::ModelImage {
+        mime_type: "image/png".into(),
+        data: "aGk=".into(),
+    };
+    let seed = crate::attachment_seed::AttachmentSeed {
+        images: vec![image.clone()],
+        preview: "[attachment: notes.txt]\nbody".into(),
+        outcomes: Vec::new(),
+    };
+    let pending = prepare_user_message(&source, &mut history, false, seed);
+    assert!(
+        pending.is_none(),
+        "no duplicate user item should be persisted"
+    );
+    assert!(history[0].images.is_empty());
+    assert_eq!(history[1].images, [image]);
+    assert_eq!(
+        history[1].content,
+        "describe\n[attachment: notes.txt]\nbody"
+    );
+    assert_eq!(history[2], ModelMessage::assistant("partial answer"));
 }
 
 /// A recovery turn must not re-persist a request the thread already carries.
@@ -802,10 +835,7 @@ fn recovery_skips_the_user_text_the_history_already_ends_with() {
     };
     let history = vec![ModelMessage::user("为什么同一条消息反复出现")];
 
-    assert_eq!(
-        without_duplicate_recovery_text(&source, &history, false, Some(source_text_for(&source))),
-        None
-    );
+    assert_eq!(pending_text(&source, &history, false), None);
     let mut tool_tail = history.clone();
     tool_tail.push(ModelMessage {
         role: ModelRole::Tool,
@@ -813,13 +843,13 @@ fn recovery_skips_the_user_text_the_history_already_ends_with() {
         ..ModelMessage::system("")
     });
     assert_eq!(
-        without_duplicate_recovery_text(&source, &tool_tail, false, Some(source_text_for(&source))),
+        pending_text(&source, &tool_tail, false),
         None,
         "a trailing tool row does not complete the user request"
     );
 }
 
-/// An attachment preview rides the message content but not the item text, so
+/// An attachment preview is persisted after the original request text, so
 /// the trailing row is `request\n[attachment ...]`. That is still the same
 /// request and must not be re-persisted as a second bubble.
 #[test]
@@ -830,10 +860,7 @@ fn recovery_treats_a_preview_suffixed_trailing_row_as_the_same_request() {
     };
     let history = vec![ModelMessage::user("look at this\n[attachment: a.png]")];
 
-    assert_eq!(
-        without_duplicate_recovery_text(&source, &history, false, Some("look at this".into())),
-        None
-    );
+    assert_eq!(pending_text(&source, &history, false), None);
 }
 
 /// Suppression stays narrow: completed or missing requests still persist.
@@ -849,7 +876,7 @@ fn recovery_still_persists_text_the_history_does_not_hold() {
         ModelMessage::assistant("an answer"),
     ];
     assert_eq!(
-        without_duplicate_recovery_text(&source, &answered, true, Some("same words".into())),
+        pending_text(&source, &answered, true),
         Some("same words".into())
     );
 
@@ -859,13 +886,13 @@ fn recovery_still_persists_text_the_history_does_not_hold() {
         ModelMessage::user("a different request"),
     ];
     assert_eq!(
-        without_duplicate_recovery_text(&source, &newer_request, true, Some("same words".into())),
+        pending_text(&source, &newer_request, true),
         Some("same words".into())
     );
 
     let empty: Vec<ModelMessage> = Vec::new();
     assert_eq!(
-        without_duplicate_recovery_text(&source, &empty, true, Some("same words".into())),
+        pending_text(&source, &empty, true),
         Some("same words".into())
     );
 }
@@ -887,21 +914,16 @@ fn explicit_turns_always_persist_their_user_text() {
     ];
     for (index, source) in sources.iter().enumerate() {
         assert_eq!(
-            without_duplicate_recovery_text(source, &history, true, Some("again".into())),
+            pending_text(source, &history, true),
             Some("again".into()),
             "explicit source #{index} must keep its user row"
         );
     }
 }
 
-fn source_text_for(source: &TurnSource) -> String {
-    match source {
-        TurnSource::AutoRecovery { text, .. }
-        | TurnSource::User(text)
-        | TurnSource::Scheduled(text)
-        | TurnSource::Im { text, .. } => text.clone(),
-        TurnSource::AutoContinuation => String::new(),
-    }
+fn pending_text(source: &TurnSource, history: &[ModelMessage], answered: bool) -> Option<String> {
+    prepare_user_message(source, &mut history.to_vec(), answered, Default::default())
+        .map(|message| message.content)
 }
 
 /// A failed turn still leaves a `completed` assistant row: the reactor flushes
