@@ -514,8 +514,16 @@ async fn completed_parent_turn_acknowledges_the_injected_completion_and_skips_it
         "the turn receives a system source"
     );
 
-    let end =
-        finish_parent_turn(TurnOutcome::Completed, &store, &store, thread, turn, &inbox).await;
+    let end = finish_parent_turn(
+        TurnOutcome::Completed,
+        &store,
+        &store,
+        thread,
+        turn,
+        &inbox,
+        &[],
+    )
+    .await;
 
     assert!(matches!(end, TurnEnd::Completed));
     assert!(completion_inbox(&store, thread)
@@ -561,6 +569,7 @@ async fn completed_parent_turn_reports_another_bounded_inbox_page() {
         thread,
         TurnId::new(),
         &first,
+        &[],
     )
     .await;
     assert!(matches!(
@@ -577,6 +586,7 @@ async fn completed_parent_turn_reports_another_bounded_inbox_page() {
         thread,
         TurnId::new(),
         &second,
+        &[],
     )
     .await;
     assert!(matches!(second_end, TurnEnd::Completed));
@@ -623,6 +633,7 @@ async fn failed_parent_turn_leaves_the_completion_for_redelivery() {
         thread,
         TurnId::new(),
         &inbox,
+        &[],
     )
     .await;
 

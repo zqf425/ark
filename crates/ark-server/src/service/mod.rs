@@ -21,7 +21,9 @@ pub use attachment_auth::{
     associated_attachment_ids, authorize_turn_attachments, thread_attachment_ids,
 };
 pub use compaction::{ensure_checkpoint, CompactionOutcome};
-pub use continuation::{schedule_auto_continuation, sync_auto_continue_policy};
+pub use continuation::{
+    deliver_child_notice_now, schedule_auto_continuation, sync_auto_continue_policy,
+};
 pub use im::ImService;
 pub use recovery::schedule_recovery;
 pub use scheduler::{SchedulerService, TICK_INTERVAL as SCHEDULE_TICK_INTERVAL};

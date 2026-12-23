@@ -98,7 +98,8 @@ source 注入 reactor。父回合成功后再追加 completion acknowledgement�
 结合回合启动事件排除已耗尽的通知。组合根的完成处理必须保持“注入 → 正常完成才确认 →
 下一回合不再注入；失败或中断不确认”的顺序。
 
-组合根在 delegation hydrate 前订阅 completion wakeup，随后把父 thread id 转发给 `ark-server` 的
+组合根在 delegation hydrate 前订阅 completion wakeup，listener 先调用 `ark_server::deliver_child_notice_now`
+尝试把结果注入当前活动父回合；成功则不排程自动续跑，失败才转发给 `ark-server` 的
 per-thread supervisor；lag 时扫描线程并由持久 inbox 去重恢复。启动和 `subagents.auto_continue` 热开启
 同样扫描未确认 inbox。启动扫描在策略关闭时本次不投递，但若确有未确认通知，会以
 `auto_continue_disabled`（或 `subagents_disabled` / `automatic_followups_disabled`）为原因记一条汇总

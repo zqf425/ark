@@ -123,6 +123,7 @@ async fn start_turn_as_inner(
         source,
         cancel,
         steering: registration.steering,
+        notice: registration.notice,
         attachment_ids,
     };
     spawn_turn(state.clone(), job);

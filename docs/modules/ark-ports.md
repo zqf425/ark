@@ -85,7 +85,11 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
   的具体类型（`exec.rs`），不是 trait：runtime 侧 abort/steer 与 reactor 侧 await/drain 必须是同一个
   对象，trait 化会迫使执行器在两个包装对象之间做桥接复制。队列条目是 `SteerEntry { text,
   attachment_ids }`（文本与附件 id 同条目进出，空 id 列表即纯文本 steer），`ark-agent` 根 re-export 它们，
-  `ark-delegation` 直接使用，后者不得为此依赖 `ark-agent`。
+  `ark-delegation` 直接使用，后者不得为此依赖 `ark-agent`。同文件的 `NoticeQueue` / `NoticeEntry`
+  是父回合内注入后台子代理结果的对应原语：条目是 `{ text, notification_ids }`，与 `SteerQueue`
+  一样有界并在轮次边界 drain/restore，但文本作为系统上下文而非用户消息进入请求；`notification_ids`
+  随条目一起流转，只有模型真正消费该轮后由组合根确认。`mark_seen` 记录该回合种子已携带的通知，
+  避免至少一次投递在回合内重复注入。
 
 ## 待审计划：缓存与工具输出边界
 

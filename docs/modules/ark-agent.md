@@ -70,6 +70,9 @@ HTTP 侧批准一条策略表明确拒绝的调用。
   动态行若夹在历史与本回合用户消息之间，下一回合的请求会在该位置与上一回合最后一次请求分叉，
   分叉之后的整段历史都要重新读取；放到最后则上一回合的请求几乎整体成为新请求的前缀。代价是
   动态尾部自身每轮都要重读一次，因此它必须保持小体量（会话常量级的大块内容留在 `messages` 里）。
+  后台子代理在父回合运行期间完成时，`NoticeQueue` 的条目也在轮次边界暂存并追加在 `staged steering`
+  之后、dynamic tail 之前，以 `ModelRole::System` 进入下一次请求；只有该轮被模型消费才写 `Notice`
+  item 并累计 `delivered_notifications` 供确认，取消/失败则整条 restore 回队列。
   `dynamic_tail` 不参与折叠，但计入压缩的固定预算（`fixed_request`）。
 - **工具结果只有一个模型可见投影**：`context::project_tool_output` 是纯函数，当前回合
   （`append_tool_history`）与跨回合重放（`context::replay::model_history`）都调用它，二者读同一份

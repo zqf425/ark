@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
-use ark_agent::{CancelToken, SteerQueue};
+use ark_agent::{CancelToken, NoticeQueue, SteerQueue};
 use ark_common::{Result, ThreadId, TurnId, Usage};
 use ark_config::{ConfigStore, TuningConfig};
 use ark_contract::{RuntimeEvent, TurnSummary, UsageResponse};
@@ -89,6 +89,10 @@ pub struct TurnJob {
     /// The active turn's bounded correction queue. The registry creates it
     /// before the worker starts, so `/steer` and the reactor share one handle.
     pub steering: Arc<SteerQueue>,
+    /// Mid-turn system notices for child completions. The registry creates it
+    /// with the turn slot so the completion listener and the reactor share one
+    /// handle.
+    pub notice: Arc<NoticeQueue>,
     /// Attachments this turn may reference, already authorized against the
     /// thread's association events by the route before the job is registered.
     ///
@@ -101,6 +105,7 @@ pub struct TurnJob {
 pub struct TurnRegistration {
     pub summary: TurnSummary,
     pub steering: Arc<SteerQueue>,
+    pub notice: Arc<NoticeQueue>,
 }
 
 /// Why an active turn could not accept a correction.

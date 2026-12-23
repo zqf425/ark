@@ -311,7 +311,7 @@ async fn a_cancelled_finish_does_not_rescue_the_steering() {
     reactor.cancel.cancel();
 
     let action = reactor
-        .rescue_pending_steering(TurnOutcome::Completed)
+        .rescue_pending_inputs(TurnOutcome::Completed)
         .await
         .unwrap();
 
@@ -354,7 +354,7 @@ async fn an_exhausted_budget_does_not_rescue_the_steering() {
     .with_steering(queue);
 
     let action = reactor
-        .rescue_pending_steering(TurnOutcome::Completed)
+        .rescue_pending_inputs(TurnOutcome::Completed)
         .await
         .unwrap();
 
@@ -871,3 +871,6 @@ fn assistant_tool_call_history_is_legal_hygiene() {
 
 #[path = "reactor_compaction_tests.rs"]
 mod compaction_tests;
+
+#[path = "reactor_notice_tests.rs"]
+mod notice_tests;

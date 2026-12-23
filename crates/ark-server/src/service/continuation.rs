@@ -146,6 +146,34 @@ impl ContinuationRegistry {
     }
 }
 
+/// Deliver a newly durable child completion into the currently running turn.
+///
+/// Returns `true` only when the running turn accepted the notice. A notice
+/// accepted here will be acknowledged when that turn completes normally, so
+/// the turn-boundary supervisor must not schedule a second delivery for it.
+/// Returns `false` when there is no active turn, the turn's notice queue is
+/// full, or the completion was already delivered to that turn; in all those
+/// cases the durable inbox keeps the notification for a later delivery.
+pub async fn deliver_child_notice_now(state: AppState, thread_id: ThreadId) -> bool {
+    let events = match state.store.replay_child_completion_events(thread_id).await {
+        Ok(events) => events,
+        Err(error) => {
+            tracing::warn!(thread = %thread_id, %error, "could not read child completion for mid-turn injection");
+            return false;
+        }
+    };
+    let Some(notice) = ark_agent::midturn_notice(&events) else {
+        return false;
+    };
+    if !state.turns.enqueue_child_notice(thread_id, notice) {
+        return false;
+    }
+    // The running turn now owns this notification: cancel any pending
+    // continuation so a duplicate wakeup cannot start an extra turn.
+    state.continuations.cancel(thread_id);
+    true
+}
+
 /// Schedule one debounced continuation wakeup when the live policy permits it.
 pub async fn schedule_auto_continuation(state: AppState, thread_id: ThreadId) {
     schedule_with_delay(state, thread_id, AUTO_CONTINUE_DEBOUNCE).await;
@@ -581,6 +609,7 @@ async fn start_if_eligible(
         source: TurnSource::AutoContinuation,
         cancel,
         steering: registration.steering,
+        notice: registration.notice,
         // A continuation is system-origin: it consumes a child-completion
         // inbox, not a user message, so it never references attachments.
         attachment_ids: Vec::new(),

@@ -697,7 +697,13 @@ fn spawn_completion_listener(
         loop {
             match notifications.recv().await {
                 Ok(thread_id) => {
-                    ark_server::schedule_auto_continuation(state.clone(), thread_id).await;
+                    // Mainstream-harness behaviour: a child that finishes while
+                    // the parent turn is still running is injected into that
+                    // turn's next model round, not into a follow-up turn after
+                    // the current one settles.
+                    if !ark_server::deliver_child_notice_now(state.clone(), thread_id).await {
+                        ark_server::schedule_auto_continuation(state.clone(), thread_id).await;
+                    }
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                     // Recover from the durable inbox through the same safe scan

@@ -64,6 +64,9 @@
   `AppHandle::serve` 向上传播，不能把未持久化终态报告为已收敛。HTTP 入口返回 202，表示停机已受理而非
   进程已退出；`service::serve::DRAIN_TIMEOUT` 当前为 10 秒。桌面宿主据此等待最多 12 秒；超时会强杀
   子进程及其专属进程组，子进程提前退出也会清理该组残余后代（见 [ark-desktop](ark-desktop.md)）。
+- 后台 child 的持久 `child_completed` 成功写入后先尝试 `deliver_child_notice_now`：若该线程正在运行
+  父回合，则把最新未确认结果注入该回合的 `NoticeQueue` 并取消待调度 continuation，使结果就近进入
+  当前回合的下一次模型调用；无活动回合或队列饱和时仍走下面的 continuation supervisor。
 - 后台 child 的持久 `child_completed` 成功写入后会唤醒 per-thread continuation supervisor。
   `subagents.auto_continue` 默认开启；仅当它与 `subagents.enabled` 同时开启时，同一父线程 250 ms 内的
   通知共享一个可取消 debounce，关闭任一开关会立即取消待调度 continuation。默认开启会使后台完成产生

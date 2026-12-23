@@ -10,8 +10,8 @@ pub mod tool_output;
 pub use checkpoint::ContextCheckpoint;
 pub use completion::{
     auto_delivery_attempts, consecutive_auto_model_request_failures,
-    consecutive_model_request_failures, CompletionInbox, MAX_AUTO_DELIVERY_ATTEMPTS,
-    RECOVERY_MODEL_FAILURE_STREAK_LIMIT,
+    consecutive_model_request_failures, midturn_notice, CompletionInbox,
+    MAX_AUTO_DELIVERY_ATTEMPTS, RECOVERY_MODEL_FAILURE_STREAK_LIMIT,
 };
 pub use hygiene::{HistoryHygiene, HygieneReport};
 pub use replay::model_history;

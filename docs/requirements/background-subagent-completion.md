@@ -1,6 +1,8 @@
 # 后台子代理完成通知设计
 
 > 状态：**当前实现，待真实交互验收**。默认后台委派、完成通知、completion inbox 与默认开启的自动续跑均已实现；真实浏览器和模型调用路径的最终验收由 [发布收尾与真实环境验收](release-readiness.md) 承接。
+> 父回合仍在运行时，完成通知优先注入该回合最近的下一次模型调用（span），不再等待回合结束另起 continuation；
+> 自动续跑只负责父回合已结束或注入队列饱和时的补投。
 > 派发默认已改为**不阻塞主会话**：`subagents.default_background`（Hot，默认 `true`）使 `delegate_task`
 > 在模型未显式传 `background` 时立即返回 queued（见 modules/ark-tool.md 与 modules/ark-delegation.md）。
 > 显式用户输入还会收到动态委派策略：实质编码、调查和多步骤执行默认拆给后台子代理，主会话负责计划、

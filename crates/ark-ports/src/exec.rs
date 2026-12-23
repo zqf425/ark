@@ -359,3 +359,193 @@ impl SteerQueue {
         self.len() == 0
     }
 }
+
+/// A bounded queue of mid-turn system notices for one turn.
+///
+/// Notices differ from [`SteerQueue`] entries in two ways: they are *system*
+/// context (never a user message), and each one carries the durable
+/// notification ids it delivers so the turn can acknowledge exactly what the
+/// model was shown. Bounded for the same reason as steering: an unbounded queue
+/// grows one turn's context without limit.
+#[derive(Debug)]
+pub struct NoticeQueue {
+    pending: Mutex<VecDeque<NoticeEntry>>,
+    /// Notification ids this turn already owns: the seed inbox plus everything
+    /// queued since. A completion that arrives twice (at-least-once delivery)
+    /// must not reach the model twice in one turn.
+    seen: Mutex<std::collections::HashSet<String>>,
+    capacity: usize,
+}
+
+/// One queued notice: the rendered system text plus the durable notification
+/// ids it delivers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoticeEntry {
+    pub text: String,
+    pub notification_ids: Vec<String>,
+}
+
+impl Default for NoticeQueue {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl NoticeQueue {
+    /// Default capacity: one turn cannot be handed more notices than a single
+    /// completion batch delivers.
+    pub const DEFAULT_CAPACITY: usize = 8;
+
+    pub fn new() -> Self {
+        Self::with_capacity(Self::DEFAULT_CAPACITY)
+    }
+
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            pending: Mutex::new(VecDeque::new()),
+            seen: Mutex::new(std::collections::HashSet::new()),
+            capacity: capacity.max(1),
+        }
+    }
+
+    /// Record notifications this turn already carries in its seed inbox.
+    ///
+    /// Without it a completion still unacknowledged at turn start would be
+    /// injected a second time mid-turn, because the durable inbox cannot tell
+    /// "delivered" from "acknowledged".
+    pub fn mark_seen(&self, notification_ids: &[String]) {
+        let Ok(mut seen) = self.seen.lock() else {
+            return;
+        };
+        seen.extend(notification_ids.iter().cloned());
+    }
+
+    /// Queue one notice. Returns `false` when it is blank, already owned by this
+    /// turn, or the queue is full, so the caller can fall back to the
+    /// turn-boundary delivery path instead of dropping the notification.
+    pub fn push(&self, entry: NoticeEntry) -> bool {
+        if entry.text.trim().is_empty() {
+            return false;
+        }
+        let Ok(mut pending) = self.pending.lock() else {
+            return false;
+        };
+        if pending.len() >= self.capacity {
+            return false;
+        }
+        let Ok(mut seen) = self.seen.lock() else {
+            return false;
+        };
+        if !entry.notification_ids.is_empty()
+            && entry
+                .notification_ids
+                .iter()
+                .all(|id| seen.contains(id.as_str()))
+        {
+            return false;
+        }
+        seen.extend(entry.notification_ids.iter().cloned());
+        pending.push_back(entry);
+        true
+    }
+
+    /// Take everything queued so far, in arrival order.
+    pub fn drain(&self) -> Vec<NoticeEntry> {
+        let Ok(mut pending) = self.pending.lock() else {
+            return Vec::new();
+        };
+        pending.drain(..).collect()
+    }
+
+    /// Put drained notices back at the front, preserving their order. Used when
+    /// a round ends without the model consuming them (abort or model-request
+    /// failure): they stay unacknowledged in the durable inbox.
+    pub fn restore(&self, entries: Vec<NoticeEntry>) {
+        let Ok(mut pending) = self.pending.lock() else {
+            return;
+        };
+        for (index, entry) in entries.into_iter().enumerate() {
+            let len = pending.len();
+            if len >= self.capacity {
+                break;
+            }
+            pending.insert(index.min(len), entry);
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.pending
+            .lock()
+            .map(|pending| pending.len())
+            .unwrap_or(0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+#[cfg(test)]
+mod notice_queue_tests {
+    use super::{NoticeEntry, NoticeQueue};
+
+    fn entry(text: &str, ids: &[&str]) -> NoticeEntry {
+        NoticeEntry {
+            text: text.to_string(),
+            notification_ids: ids.iter().map(|id| id.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn blank_notices_are_rejected() {
+        let queue = NoticeQueue::new();
+        assert!(!queue.push(entry("   ", &["n1"])));
+        assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn a_full_queue_reports_instead_of_dropping_silently() {
+        let queue = NoticeQueue::with_capacity(1);
+        assert!(queue.push(entry("first", &["n1"])));
+        assert!(!queue.push(entry("second", &["n2"])));
+        assert_eq!(queue.len(), 1);
+    }
+
+    #[test]
+    fn a_failed_round_restores_notices_ahead_of_newer_ones() {
+        let queue = NoticeQueue::new();
+        assert!(queue.push(entry("first", &["n1"])));
+        let drained = queue.drain();
+        assert!(queue.is_empty());
+        assert!(queue.push(entry("second", &["n2"])));
+        queue.restore(drained);
+        let texts: Vec<String> = queue.drain().into_iter().map(|item| item.text).collect();
+        assert_eq!(texts, vec!["first", "second"]);
+    }
+
+    #[test]
+    fn a_repeated_notification_is_not_queued_twice() {
+        let queue = NoticeQueue::new();
+        assert!(queue.push(entry("child finished", &["n1"])));
+        assert!(!queue.push(entry("child finished", &["n1"])));
+        assert_eq!(queue.len(), 1);
+    }
+
+    #[test]
+    fn a_seeded_notification_is_never_injected_again() {
+        let queue = NoticeQueue::new();
+        queue.mark_seen(&["n1".to_string()]);
+        assert!(!queue.push(entry("child finished", &["n1"])));
+        assert!(queue.push(entry("another child", &["n2"])));
+        assert_eq!(queue.len(), 1);
+    }
+
+    #[test]
+    fn notification_ids_ride_with_their_text() {
+        let queue = NoticeQueue::new();
+        assert!(queue.push(entry("child finished", &["n1", "n2"])));
+        let drained = queue.drain();
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].notification_ids, vec!["n1", "n2"]);
+    }
+}

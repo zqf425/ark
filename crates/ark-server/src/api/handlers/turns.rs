@@ -514,6 +514,7 @@ mod tests {
                 source: TurnSource::AutoContinuation,
                 cancel,
                 steering: registration.steering,
+                notice: registration.notice,
                 attachment_ids: Vec::new(),
             },
         );

@@ -36,10 +36,10 @@ pub mod exec;
 pub mod policy;
 pub mod service;
 
-pub use ark_ports::{CancelToken, SteerQueue};
+pub use ark_ports::{CancelToken, NoticeEntry, NoticeQueue, SteerQueue};
 pub use context::{
     auto_delivery_attempts, consecutive_auto_model_request_failures,
-    consecutive_model_request_failures, model_history, project_tool_output,
+    consecutive_model_request_failures, midturn_notice, model_history, project_tool_output,
     project_tool_output_with_ref, CompletionInbox, ContextCheckpoint, HistoryHygiene,
     HygieneReport, TokenEstimator, MAX_AUTO_DELIVERY_ATTEMPTS, RECOVERY_MODEL_FAILURE_STREAK_LIMIT,
     TOOL_OUTPUT_BUDGET_BYTES,

@@ -336,6 +336,8 @@ pub(crate) struct ReactorSpec {
     /// back to the builtin name list and every plugin tool would run alone.
     pub concurrency: ark_agent::ConcurrencyTable,
     pub steering: Arc<SteerQueue>,
+    /// Mid-turn child-completion notices for this parent turn.
+    pub notice: Arc<ark_agent::NoticeQueue>,
     /// Composition-root resolver for one steer entry's images and outcomes.
     /// `None` keeps steers text-only (child runs, runtimes without attachments).
     pub steer_attachment_resolver: Option<ark_agent::SteerAttachmentResolver>,
@@ -357,6 +359,7 @@ pub(crate) fn build_reactor(spec: ReactorSpec) -> Reactor {
         steer_attachment_resolver: spec.steer_attachment_resolver,
     })
     .with_steering(spec.steering)
+    .with_notices(spec.notice)
 }
 
 /// Who the child is, appended to the shared prefix before the skill tail.

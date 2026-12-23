@@ -386,6 +386,7 @@ impl ChildTurnExecutor for ChildTurnExecutorImpl {
             chunk_buffer: chunk_buffer_for_turn(&snapshot),
             concurrency: concurrency_table(&self.child_tools),
             steering: steer,
+            notice: Arc::new(ark_ports::NoticeQueue::new()),
             // Child runs keep text-only steers: children have no attachment
             // association surface and their seed carries no image resolver.
             steer_attachment_resolver: None,

@@ -6,7 +6,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ark_agent::{CancelToken, SteerQueue};
+use ark_agent::{CancelToken, NoticeEntry, NoticeQueue, SteerQueue};
 use ark_common::{ThreadId, TurnId};
 use ark_contract::TurnSummary;
 use chrono::Utc;
@@ -66,6 +66,7 @@ struct TurnSlot {
     summary: TurnSummary,
     cancel: CancelToken,
     steering: Arc<SteerQueue>,
+    notice: Arc<NoticeQueue>,
 }
 
 pub struct CompactionReservation {
@@ -136,19 +137,25 @@ impl TurnRegistry {
             error: None,
         };
         let steering = Arc::new(SteerQueue::new());
+        let notice = Arc::new(NoticeQueue::new());
         guard.slots.insert(
             turn_id,
             TurnSlot {
                 summary: summary.clone(),
                 cancel,
                 steering: Arc::clone(&steering),
+                notice: Arc::clone(&notice),
             },
         );
         self.latest_by_thread
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(thread_id, turn_id);
-        Some(TurnRegistration { summary, steering })
+        Some(TurnRegistration {
+            summary,
+            steering,
+            notice,
+        })
     }
 
     /// Close the registration gate under the same lock as slot insertion.
@@ -304,6 +311,23 @@ impl TurnRegistry {
             return Err(SteerError::QueueFull);
         }
         Ok(slot.summary.clone())
+    }
+
+    /// Inject a child-completion notice into the active turn of `thread_id`.
+    ///
+    /// Returns `true` when the running turn accepted it. `false` means there is
+    /// no active turn, the queue is full, or every id was already delivered to
+    /// that turn -- the caller then falls back to the turn-boundary inbox.
+    pub fn enqueue_child_notice(&self, thread_id: ThreadId, notice: NoticeEntry) -> bool {
+        let guard = self.lock();
+        let Some(slot) = guard
+            .slots
+            .values()
+            .find(|slot| slot.summary.thread_id == thread_id && slot.summary.ended_at.is_none())
+        else {
+            return false;
+        };
+        slot.notice.push(notice)
     }
 
     /// Trip the turn's cancel token, if the turn is still known.

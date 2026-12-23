@@ -19,8 +19,8 @@ use ark_common::{ArkError, AttachmentId, ItemId, Result};
 use ark_contract::{item::ItemKind, ContextUsage, ThreadItem, TurnAttachmentOutcome};
 use ark_ports::{
     CancelToken, ModelChunk, ModelClient, ModelImage, ModelMessage, ModelRequest, ModelResponse,
-    ModelRole, SandboxDecision, SandboxPolicy, SteerEntry, SteerQueue, ToolArgs, ToolCallRef,
-    ToolOutput,
+    ModelRole, NoticeEntry, NoticeQueue, SandboxDecision, SandboxPolicy, SteerEntry, SteerQueue,
+    ToolArgs, ToolCallRef, ToolOutput,
 };
 use tokio::sync::mpsc;
 
@@ -43,6 +43,7 @@ use crate::service::step::step;
 mod accumulator;
 mod compaction;
 mod gate;
+mod notice;
 mod stream_item;
 mod tool_batch;
 
@@ -180,6 +181,16 @@ pub struct Reactor {
     /// images and outcomes stay with their own entry; a cancel restores the
     /// original text and attachment ids together.
     staged_steering: Vec<StagedSteering>,
+    /// Mid-turn system notices (background child results). Drained at a round
+    /// boundary like steering, but delivered as system context and journaled as
+    /// `Notice` rows so the model can see a child result in the span it is
+    /// working in instead of waiting for a separate continuation turn.
+    notice: Option<Arc<NoticeQueue>>,
+    /// Notices drained for the in-flight round, not yet journaled.
+    staged_notices: Vec<NoticeEntry>,
+    /// Notification ids the model actually received this turn; the composition
+    /// root acknowledges exactly these after a completed turn.
+    delivered_notifications: Vec<String>,
     /// Composition-root resolver for one staged entry's attachments.
     steer_attachment_resolver: Option<SteerAttachmentResolver>,
     /// Guards against a second `turn_started` when `run()` is retried (AG-01).
@@ -283,6 +294,9 @@ impl Reactor {
             denied: Vec::new(),
             steer: None,
             staged_steering: Vec::new(),
+            notice: None,
+            staged_notices: Vec::new(),
+            delivered_notifications: Vec::new(),
             steer_attachment_resolver,
             turn_started_written: false,
             terminal_outcome: None,
@@ -401,18 +415,21 @@ impl Reactor {
         loop {
             let mut action = step(self.machine.state(), &input);
             if matches!(action, Action::CallModel { .. })
-                && (self.has_pending_steering() || !self.staged_steering.is_empty())
+                && (self.has_pending_steering()
+                    || !self.staged_steering.is_empty()
+                    || self.has_pending_notices())
             {
                 // Staging changes the next prompt. Re-run the pure gate with the
                 // new estimate before entering `AwaitingModel`; otherwise a late
                 // correction could bypass compaction or the context hard limit.
                 self.stage_steering();
+                self.stage_notices();
                 self.refresh_prompt_estimate();
                 input.progress = self.machine.progress();
                 action = step(self.machine.state(), &input);
             }
             let action = match action {
-                Action::Finish { outcome } => self.rescue_pending_steering(outcome).await?,
+                Action::Finish { outcome } => self.rescue_pending_inputs(outcome).await?,
                 other => other,
             };
             self.machine
@@ -516,6 +533,9 @@ impl Reactor {
     fn request_messages(&self) -> Vec<ModelMessage> {
         let mut messages = self.history.clone();
         messages.extend(self.staged_messages());
+        // Child results are system context: they ride the request but are never
+        // presented to the model as something the user said.
+        messages.extend(self.staged_notice_messages());
         messages.extend(self.dynamic_tail.iter().cloned());
         messages
     }
@@ -558,14 +578,17 @@ impl Reactor {
         match self.pump().await? {
             Round::Settled(response, duration_ms) => {
                 self.commit_steering().await?;
+                self.commit_notices().await?;
                 self.settle_model(response, duration_ms).await
             }
             Round::Failed(message) => {
                 self.commit_steering().await?;
+                self.commit_notices().await?;
                 Ok(self.failure_input(message))
             }
             Round::Aborted => {
                 self.restore_steering();
+                self.restore_notices();
                 let reason = self.cancellation_reason("turn interrupted");
                 Ok(self.interrupt_input(&reason))
             }
@@ -646,32 +669,6 @@ impl Reactor {
 
     fn has_pending_steering(&self) -> bool {
         self.steer.as_ref().is_some_and(|queue| !queue.is_empty())
-    }
-
-    /// A correction that lands during the *final* model round would otherwise be
-    /// lost: the queue only drains at round starts, and a tool-less settle ends
-    /// the turn without another round — while the server has already answered
-    /// 202 to the steer. Convert the finish into a zero-batch dispatch so the
-    /// correction is journaled and the next round consumes it, still bounded by
-    /// the round budget. A cancelled or budget-exhausted turn keeps its original
-    /// finish instead: journaling the correction there would claim a message
-    /// the model never sees, because the rescue round would abort at the next
-    /// cancel check or fail the budget check after `turn_steered` was written.
-    async fn rescue_pending_steering(&mut self, outcome: TurnOutcome) -> Result<Action> {
-        if outcome != TurnOutcome::Completed
-            || !self.has_pending_steering()
-            || self.cancel.is_cancelled()
-            || !matches!(
-                TurnBudget::new(self.machine.limits()).check(&self.machine.progress()),
-                BudgetVerdict::Allow
-            )
-        {
-            return Ok(Action::Finish { outcome });
-        }
-        // Leave the correction queued. The zero-batch dispatch routes the next
-        // decision through the normal staging + context gate; committing here
-        // would journal a message before knowing whether it can be delivered.
-        Ok(Action::Dispatch(DispatchPlan::default()))
     }
 
     /// Stream one model round, folding deltas into one response.
@@ -940,6 +937,9 @@ impl Reactor {
         // Staged corrections have not reached the model. Restore them before
         // every terminal or error finish so accepted steers are never dropped.
         self.restore_steering();
+        // Same for a child result that arrived after the last round: it stays
+        // unacknowledged in the durable inbox for the next delivery path.
+        self.restore_notices();
         // Rendering items are best-effort: their append must never cost the
         // turn its terminal event (the old ordering did exactly that, AG-01).
         let _ = self.complete_stream_items().await;

@@ -183,12 +183,16 @@ pub(super) async fn finish_parent_turn(
     thread_id: ThreadId,
     turn_id: TurnId,
     inbox: &CompletionInbox,
+    midturn_delivered: &[String],
 ) -> TurnEnd {
     match outcome {
         TurnOutcome::Completed => {
+            let mut delivered =
+                Vec::with_capacity(inbox.notification_ids().len() + midturn_delivered.len());
+            delivered.extend_from_slice(inbox.notification_ids());
+            delivered.extend_from_slice(midturn_delivered);
             let acknowledged =
-                acknowledge_completion_inbox(sink, thread_id, turn_id, inbox.notification_ids())
-                    .await;
+                acknowledge_completion_inbox(sink, thread_id, turn_id, &delivered).await;
             if acknowledged
                 && completion_inbox(store, thread_id)
                     .await
@@ -248,6 +252,7 @@ impl TurnRunner for AgentTurnRunner {
                 .note_auto_recovery(recovery.attempt, &recovery.reason)
                 .await;
         }
+        job.notice.mark_seen(inbox.notification_ids());
         let outcome = reactor.run().await?;
         Ok(finish_parent_turn(
             outcome,
@@ -256,6 +261,7 @@ impl TurnRunner for AgentTurnRunner {
             job.thread_id,
             job.turn_id,
             &inbox,
+            reactor.delivered_notifications(),
         )
         .await)
     }
@@ -332,6 +338,7 @@ impl AgentTurnRunner {
             chunk_buffer: super::turn_common::chunk_buffer_for_turn(&snapshot),
             concurrency: super::turn_common::concurrency_table(&self.tool_registry),
             steering: Arc::clone(&job.steering),
+            notice: Arc::clone(&job.notice),
             steer_attachment_resolver: Some(attachment_resolver),
         });
         if let Some(message) = message {
