@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ThreadItem, TurnId } from '../../../shared/contracts'
 import { emptyItemsState } from './items-reducer'
 import { formatElapsed, liveActivity, reasoningTrail, type ActivityView } from './live-activity'
@@ -81,6 +81,19 @@ describe('reasoningTrail', () => {
 
   it('全空白返回空串', () => {
     expect(reasoningTrail('   \n\t  ')).toBe('')
+  })
+
+  it('连续空白不会逐字符执行正则匹配', () => {
+    const whitespace = '\u3000 \t'.repeat(1000)
+    const test = vi.spyOn(RegExp.prototype, 'test')
+    try {
+      const trail = reasoningTrail('  thinking' + whitespace, 4)
+      const calls = test.mock.calls.length
+      expect(trail).toBe('king')
+      expect(calls).toBe(0)
+    } finally {
+      test.mockRestore()
+    }
   })
 
   it('长文本带尾随空白时保留非空白尾部', () => {

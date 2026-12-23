@@ -33,9 +33,10 @@
   只用强调色填充加静态 3px 环——它们的 `box-shadow` 脉冲、`opacity` 闪烁与旋转环实测占了空闲态
   绝大部分 CPU，且不得用 `@property` 角度动画每帧重绘渐变。真正随用户动作出现或消失的动效
   （回合运行中的能量线扫光等）不受此限。
-  reasoning delta 是回合事件的主体（长回合可达数万条），因此流式热路径不得按 delta 重扫全文：
+  reasoning delta 是回合事件的主体（长回合可达数万条），因此流式热路径不得在 JavaScript 中按 delta 逐字符扫描全文。
   `ReasoningBlock` 流式期间只从尾部倒序取末尾 3 行，整段行数只在结算时统计一次；`LiveActivity`
-  的最新流式行同样从 `itemOrder` 尾部倒序扫描，`reasoningTrail` 用索引裁剪而非整串 `trim()`。
+  的最新流式行同样从 `itemOrder` 尾部倒序扫描，`reasoningTrail` 用原生 `trim()` 去除首尾空白后
+  以 `slice()` 保留尾部，连续空白不再逐字符调用正则。
 - Plan、Changes、File、Terminal 面板订阅 `workbenchRevision` 而非 `lastSeq`。`lastSeq` 每个事件
   （含每个 text delta token）都递增，作为 effect 依赖会让每个 token 触发约 6 次 HTTP 全量重取；
   只有 `goal/todos` 与 `tool_call_started/finished` 这些会改变服务端投影的事件才递增 revision，

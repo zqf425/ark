@@ -43,33 +43,10 @@ export function liveActivity(view: ActivityView): LiveActivity | null {
   return latest ? { turnId: view.activeTurnId, item: latest } : null
 }
 
-/** First index that is not whitespace, or `text.length` when all is blank. */
-function firstNonSpace(text: string): number {
-  let start = 0
-  while (start < text.length && /\s/.test(text[start] as string)) start += 1
-  return start
-}
-
-/** One past the last non-whitespace index, or 0 when all is blank. */
-function lastNonSpaceEnd(text: string): number {
-  let end = text.length
-  while (end > 0 && /\s/.test(text[end - 1] as string)) end -= 1
-  return end
-}
-
-/**
- * Tail of a reasoning stream: keep the end, drop the settled prefix.
- *
- * Index arithmetic instead of `text.trim()`: a long reasoning item grows to
- * tens of thousands of characters and this runs on every streamed delta, so
- * trimming a copy of the whole string would make each token O(len(text)).
- */
+/** Native trim avoids a regexp call for every whitespace character on each delta. */
 export function reasoningTrail(text: string, maxChars = REASONING_TRAIL_CHARS): string {
-  const start = firstNonSpace(text)
-  const end = lastNonSpaceEnd(text)
-  if (end <= start) return ''
-  if (end - start <= maxChars) return text.slice(start, end)
-  return text.slice(end - maxChars, end)
+  const trimmed = text.trim()
+  return trimmed.length <= maxChars ? trimmed : trimmed.slice(trimmed.length - maxChars)
 }
 
 /** `m:ss` elapsed readout; an unparseable timestamp shows no clock at all. */
