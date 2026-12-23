@@ -169,7 +169,9 @@
 - `POST /v1/threads/{id}/fork` 以当前持久水位为切点物理复制前缀线程（不接受任意历史 seq：选择历史
   前缀需要明确的历史 UI，裸露数字会成为一个无法解释选中范围的半成品功能）。
 - `/v1/child-runs` 管理族（list/get/delete/abort/steer/resume/thread/events）只解包 HTTP 并转发
-  `SubagentRunner`/`SubagentRegistry` 端口；行为语义（预算、终态收敛、resume 继承）以
+  请求。单个子任务路由必须携带 `parent_thread_id` 查询参数，续跑还必须提交非空 `text`，
+  缺失或空白时返回 HTTP 400。MCP 发现目录明示续跑的路径、查询和请求体必填条件。执行交给
+  `SubagentRunner`/`SubagentRegistry` 端口。行为语义（预算、终态收敛、resume 继承）以
   [ark-delegation 模块设计](ark-delegation.md) 与 [background-subagent-completion 需求](../requirements/background-subagent-completion.md) 为准，handler 不复制规则。
 - provider model catalog 路由只转发 `ProviderService::models`，不读取、记录或回显 api key/header；具体
   限时、限体积和元数据规范化留在 `ark-llm` / `ark-provider`。

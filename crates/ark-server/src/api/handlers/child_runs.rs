@@ -410,8 +410,7 @@ fn required_resume_text(
     child: ChildId,
     body: Option<Json<ResumeChildRequest>>,
 ) -> Result<String, ApiError> {
-    body.and_then(|Json(request)| request.text)
-        .map(|text| text.trim().to_string())
+    body.map(|Json(request)| request.text.trim().to_string())
         .filter(|text| !text.is_empty())
         .ok_or_else(|| {
             ApiError::new(

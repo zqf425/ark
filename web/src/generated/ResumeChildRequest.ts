@@ -5,4 +5,4 @@
  * child's existing session; a resume without it is rejected rather than
  * replaying the original task.
  */
-export type ResumeChildRequest = { text?: string, };
+export type ResumeChildRequest = { text: string, };

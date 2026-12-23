@@ -3,6 +3,7 @@ import type {
   ChildRunActionResult,
   ChildRunEventsResponse,
   ChildRunListResponse,
+  ResumeChildRequest,
   ThreadDetail
 } from '../../../shared/contracts'
 import { get, post } from '../../../shared/api/client'
@@ -26,7 +27,8 @@ export function steerChildRun(threadId: string, childId: string, text: string): 
  * task a second time instead of letting the user redirect the child.
  */
 export function resumeChildRun(threadId: string, childId: string, text: string): Promise<ChildRunActionResult> {
-  return post<ChildRunActionResult>(`/v1/child-runs/${childId}/resume`, { text }, { query: { parent_thread_id: threadId } })
+  const body: ResumeChildRequest = { text }
+  return post<ChildRunActionResult>(`/v1/child-runs/${childId}/resume`, body, { query: { parent_thread_id: threadId } })
 }
 
 /**

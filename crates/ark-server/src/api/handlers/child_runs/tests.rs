@@ -218,10 +218,14 @@ fn a_resume_without_a_message_is_a_validation_error() {
         err.0.message
     );
 
+    let missing = serde_json::from_str::<ResumeChildRequest>("{}").unwrap();
+    let err = required_resume_text(child, Some(Json(missing))).unwrap_err();
+    assert_eq!(err.0.code, ArkErrorCode::ValidationError);
+
     let blank = required_resume_text(
         child,
         Some(Json(ResumeChildRequest {
-            text: Some("   ".to_string()),
+            text: "   ".to_string(),
         })),
     )
     .unwrap_err();
@@ -234,7 +238,7 @@ fn a_resume_message_is_trimmed_and_kept() {
     let text = required_resume_text(
         child,
         Some(Json(ResumeChildRequest {
-            text: Some("  only the parser  ".to_string()),
+            text: "  only the parser  ".to_string(),
         })),
     )
     .unwrap();

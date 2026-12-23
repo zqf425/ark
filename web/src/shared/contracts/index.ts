@@ -75,6 +75,7 @@ export type {
   PendingUserInputView,
   ResolveApprovalRequest,
   ResolveUserInputRequest,
+  ResumeChildRequest,
   CapabilitiesResponse,
   RuntimeConfigView,
   RuntimeEvent,

@@ -829,7 +829,7 @@ pub struct SteerChildRequest {
 #[ts(optional_fields)]
 pub struct ResumeChildRequest {
     #[serde(default)]
-    pub text: Option<String>,
+    pub text: String,
 }
 
 /// Accepted-result body for abort/steer/resume/delete, so a client never has to

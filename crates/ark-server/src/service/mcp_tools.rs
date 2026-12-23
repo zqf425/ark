@@ -576,6 +576,13 @@ fn attachments(tools: &mut Vec<McpToolDoc>) {
     ]);
 }
 
+fn resume_child_body() -> Value {
+    let mut resume_body = dto_body("ResumeChildRequest");
+    resume_body["required"] = json!(["text"]);
+    resume_body["properties"] = json!({ "text": { "type": "string", "pattern": r"\S" } });
+    resume_body
+}
+
 fn child_runs(tools: &mut Vec<McpToolDoc>) {
     let child_id = || json!({ "type": "string", "description": "Path parameter: child run id." });
     tools.extend([
@@ -626,8 +633,12 @@ fn child_runs(tools: &mut Vec<McpToolDoc>) {
             "Send the next message to an interrupted child run, continuing its own session on the recorded provider/model/autonomy. `text` is required: without it the call is rejected instead of replaying the original task.",
             "POST",
             "/v1/child-runs/{child_id}/resume",
-            json!({ "child_id": child_id(), "body": dto_body("ResumeChildRequest (text, required)") }),
-            &["child_id"],
+            json!({
+                "child_id": child_id(),
+                "parent_thread_id": { "type": "string", "description": "Query parameter: owning parent thread id." },
+                "body": resume_child_body()
+            }),
+            &["child_id", "parent_thread_id", "body"],
         ),
         tool(
             "child_run_thread",
@@ -672,6 +683,26 @@ mod tests {
         ] {
             assert!(names.contains(&expected), "missing tool: {expected}");
         }
+    }
+
+    #[test]
+    fn child_run_resume_requires_parent_and_message() {
+        let catalog = tools();
+        let schema = &catalog
+            .iter()
+            .find(|tool| tool.name == "child_run_resume")
+            .unwrap()
+            .input_schema;
+        for key in ["child_id", "parent_thread_id", "body"] {
+            assert!(schema["required"].as_array().unwrap().contains(&json!(key)));
+            assert!(schema["properties"][key].is_object());
+        }
+        let body = &schema["properties"]["body"];
+        assert_eq!(body["required"], json!(["text"]));
+        assert!(body["description"]
+            .as_str()
+            .unwrap()
+            .contains("ResumeChildRequest"));
     }
 
     #[test]

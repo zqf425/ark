@@ -54,7 +54,9 @@
 - workbench：plan/changes/files/terminal/goal/todos 读写；
 - 定时任务：list/create/update/delete/run；
 - memory、attachments（上传/读取/删除/内容/诊断/线程关联）；
-- child-runs 管理族（list/get/delete/abort/steer/resume/thread/events）；
+- child-runs 管理族（list/get/delete/abort/steer/resume/thread/events）。`child_run_resume`
+  要求路径参数 `child_id`、查询参数 `parent_thread_id` 和请求体 `body`，其中
+  `ResumeChildRequest.text` 必须包含非空白字符。旧客户端发送空对象会收到 HTTP 400。
 - 平台管理面（providers、skills、workspace、mcp servers、plugins、runtime info/tools/capabilities、
   config、subagents、sessions resume、debug llm-rounds、`usage_total`、shutdown）。
 

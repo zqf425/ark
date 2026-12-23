@@ -605,6 +605,9 @@ mod tests {
         let thread = std::fs::read_to_string(dir.join("ThreadSummary.ts")).unwrap();
         assert!(thread.contains("thread_id: ThreadId"), "{thread}");
 
+        let resume = std::fs::read_to_string(dir.join("ResumeChildRequest.ts")).unwrap();
+        assert!(resume.contains("text: string"), "{resume}");
+
         // Counters are `number`, never `bigint`: the wire format is JSON, and a
         // `bigint` would be unrepresentable in `JSON.parse`.
         let usage = std::fs::read_to_string(dir.join("Usage.ts")).unwrap();
