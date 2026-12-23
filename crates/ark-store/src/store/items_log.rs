@@ -151,12 +151,26 @@ pub fn rebuild_items_blocking(paths: &ThreadPaths) -> Result<Vec<ThreadItem>> {
 /// events are never replayed — the writer never skipped them, so their effect
 /// is already inside the rows.
 pub fn read_items_blocking(paths: &ThreadPaths) -> Result<Vec<ThreadItem>> {
-    let rows = read_item_rows_blocking(paths);
     let events = read_log_blocking(paths)?.events;
-    if events_are_authoritative(paths, &events) {
-        return Ok(project_items(&events));
+    read_items_from_events(paths, &events)
+}
+
+/// The same read for a caller that already holds this thread's events.
+///
+/// The writer actor keeps every durable event in memory, so re-reading and
+/// re-parsing `events.jsonl` here made every items read cost O(transcript) of
+/// JSON decoding for a log the caller already had. Passing the events in
+/// leaves every other step — the derived rows, the sidecar and marker gates,
+/// the checkpoint suffix — byte-for-byte the same as the disk read.
+pub fn read_items_from_events(
+    paths: &ThreadPaths,
+    events: &[RuntimeEvent],
+) -> Result<Vec<ThreadItem>> {
+    let rows = read_item_rows_blocking(paths);
+    if events_are_authoritative(paths, events) {
+        return Ok(project_items(events));
     }
-    let read = crate::store::derived_repair::checkpoint_read(paths, &events)?;
+    let read = crate::store::derived_repair::checkpoint_read(paths, events)?;
     Ok(cached_items_from_events(
         rows,
         read.suffix,
