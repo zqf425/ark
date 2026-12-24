@@ -24,7 +24,7 @@ import { useI18n } from '../../../shared/i18n'
 import { translateNow } from '../../../shared/i18n/current'
 import { describeError } from '../../../shared/api/error-describe'
 import { useCodeSessionStore } from '../state/store'
-import type { QueuedMessage } from '../state/runtime-slice'
+import { commandErrorKey, NEW_TASK_DRAFT_KEY, type QueuedMessage } from '../state/runtime-slice'
 import { useTurn } from '../hooks/use-turn'
 import { useRuntimeSkills, useThreadSkills } from '../hooks/use-thread-skills'
 import { associateAttachment, uploadAttachment } from '../api/attachments-api'
@@ -52,12 +52,7 @@ type PickedAttachment = { id: string; name: string; mime?: string }
 /** Where a draft goes while a turn is live: steer the current turn or hold it. */
 type RunningDeliveryMode = 'steer' | 'queue'
 
-/**
- * Store key holding the new-task page's unsent draft. It rides the same
- * `drafts` map (and its localStorage mirror) as per-thread drafts; the id
- * namespace is UUIDs, so this reserved key can never collide with a thread.
- */
-export const NEW_TASK_DRAFT_KEY = 'new-task'
+export { NEW_TASK_DRAFT_KEY } from '../state/runtime-slice'
 
 function toBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -249,7 +244,7 @@ export const Composer = memo(function Composer({
   // The unsent draft lives in the store keyed by thread, so switching sessions
   // (which remounts this component) restores each thread's own draft instead
   // of dropping it. `draft` below is the boolean send-in-flight flag.
-  const sendKey = threadId ?? NEW_TASK_DRAFT_KEY
+  const sendKey = commandErrorKey(threadId)
   const draft = useCodeSessionStore((s) => Boolean(s.sendingByThread[sendKey]))
   const draftText = useCodeSessionStore((s) => (threadId ? (s.drafts[threadId] ?? '') : (s.drafts[NEW_TASK_DRAFT_KEY] ?? '')))
   const setDraft = useCodeSessionStore((s) => s.setDraft)
@@ -259,10 +254,10 @@ export const Composer = memo(function Composer({
   const removeQueuedMessage = useCodeSessionStore((s) => s.removeQueuedMessage)
   const dequeueMessage = useCodeSessionStore((s) => s.dequeueMessage)
   const streamStatus = useCodeSessionStore((s) => s.streamStatus)
-  const commandError = useCodeSessionStore((s) => s.commandErrorByThread[threadId ?? NEW_TASK_DRAFT_KEY] ?? null)
+  const commandError = useCodeSessionStore((s) => s.commandErrorByThread[commandErrorKey(threadId)] ?? null)
   const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
   const reportError = (message: string | null): void => {
-    setThreadCommandError(threadId ?? NEW_TASK_DRAFT_KEY, message)
+    setThreadCommandError(commandErrorKey(threadId), message)
   }
   const { send, steer, interrupt, canInterrupt } = useTurn(threadId)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)

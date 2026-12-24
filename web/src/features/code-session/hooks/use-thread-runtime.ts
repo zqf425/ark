@@ -43,7 +43,7 @@ export type ThreadRuntimeState = {
 
 /**
  * `onError` receives reload failures; the caller maps them to its own surface
- * (the composer writes `setCommandError`). A failed reload leaves the entry
+ * (the composer writes `setThreadCommandError`). A failed reload leaves the entry
  * untouched, so a save still targets the values that were actually read.
  */
 export function useThreadRuntime(

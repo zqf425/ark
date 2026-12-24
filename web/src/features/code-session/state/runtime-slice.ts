@@ -5,6 +5,18 @@ declare const queuedMessageBrand: unique symbol
 export type QueuedMessageId = string & { readonly [queuedMessageBrand]: true }
 export type QueuedMessage = { id: QueuedMessageId; text: string }
 
+/**
+ * Store key holding the new-task page's unsent draft. It rides the same
+ * `drafts` map (and its localStorage mirror) as per-thread drafts; the id
+ * namespace is UUIDs, so this reserved key can never collide with a thread.
+ */
+export const NEW_TASK_DRAFT_KEY = 'new-task'
+
+/** Composer error banner key: the live thread, or the new-task reserved key. */
+export function commandErrorKey(threadId: string | null): string {
+  return threadId ?? NEW_TASK_DRAFT_KEY
+}
+
 let fallbackQueueId = 0
 function nextQueuedMessageId(): QueuedMessageId {
   const id = globalThis.crypto?.randomUUID?.() ??
@@ -20,9 +32,7 @@ export type RuntimeSlice = {
   threadCount: number | null
   checkedAt: number | null
   healthError: string | null
-  sending: boolean
   interrupting: boolean
-  commandError: string | null
   /** Per-thread send gate so one composer cannot block another thread. */
   sendingByThread: Record<string, boolean>
   commandErrorByThread: Record<string, string | null>
@@ -34,10 +44,8 @@ export type RuntimeSlice = {
   hydrateDrafts: () => void
   setHealth: (payload: { online: boolean; version?: string | null; error?: string | null }) => void
   setRuntimeInfo: (payload: { version: string | null; dataDir: string | null; threadCount: number | null }) => void
-  setSending: (sending: boolean) => void
   setThreadSending: (threadId: string, sending: boolean) => void
   setInterrupting: (interrupting: boolean) => void
-  setCommandError: (message: string | null) => void
   setThreadCommandError: (threadId: string, message: string | null) => void
   setDraft: (threadId: string, text: string) => void
   clearDraft: (threadId: string) => void
@@ -55,9 +63,7 @@ export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice
   threadCount: null,
   checkedAt: null,
   healthError: null,
-  sending: false,
   interrupting: false,
-  commandError: null,
   sendingByThread: {},
   commandErrorByThread: {},
   drafts: {},
@@ -81,13 +87,11 @@ export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice
   setRuntimeInfo: ({ version, dataDir, threadCount }) =>
     set({ runtimeVersion: version, dataDir, threadCount }),
 
-  setSending: (sending) => set({ sending }),
   setThreadSending: (threadId, sending) =>
     set((state) => ({
       sendingByThread: { ...state.sendingByThread, [threadId]: sending }
     })),
   setInterrupting: (interrupting) => set({ interrupting }),
-  setCommandError: (message) => set({ commandError: message }),
   setThreadCommandError: (threadId, message) =>
     set({
       commandErrorByThread: { ...get().commandErrorByThread, [threadId]: message }

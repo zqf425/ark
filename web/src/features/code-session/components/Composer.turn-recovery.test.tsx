@@ -38,7 +38,7 @@ describe('Composer turn delivery recovery', () => {
     vi.useFakeTimers()
     installBrowserStubs()
     useCodeSessionStore.setState({
-      drafts: {}, queuedMessages: {}, sending: false, sendingByThread: {}, commandErrorByThread: {}, streamStatus: 'open', activeTurnId: null
+      drafts: {}, queuedMessages: {}, sendingByThread: {}, commandErrorByThread: {}, streamStatus: 'open', activeTurnId: null
     })
     useCodeSessionStore.getState().queueMessage(THREAD_ID, 'only deliver once')
     vi.mocked(startTurn).mockRejectedValue(new TypeError('response connection lost'))
@@ -58,7 +58,7 @@ describe('Composer turn delivery recovery', () => {
     vi.useFakeTimers()
     installBrowserStubs()
     useCodeSessionStore.setState({
-      drafts: {}, queuedMessages: {}, sending: false, sendingByThread: {}, commandErrorByThread: {}, streamStatus: 'open', activeTurnId: null, commandError: null
+      drafts: {}, queuedMessages: {}, sendingByThread: {}, commandErrorByThread: {}, streamStatus: 'open', activeTurnId: null
     })
     useCodeSessionStore.getState().queueMessage(THREAD_ID, 'retry after conflict')
     vi.mocked(startTurn)
@@ -81,8 +81,8 @@ describe('Composer turn delivery recovery', () => {
   it('keeps the draft and reports an error when a manual send hits HTTP 409', async () => {
     installBrowserStubs()
     useCodeSessionStore.setState({
-      drafts: { [THREAD_ID]: 'keep me' }, queuedMessages: {}, sending: false, sendingByThread: {},
-      commandErrorByThread: {}, streamStatus: 'open', activeTurnId: null, commandError: null
+      drafts: { [THREAD_ID]: 'keep me' }, queuedMessages: {}, sendingByThread: {},
+      commandErrorByThread: {}, streamStatus: 'open', activeTurnId: null
     })
     vi.mocked(startTurn).mockRejectedValue(new ApiError({ code: 'conflict', status: 409, message: 'busy' }))
     harness = await mountWithProviders(<Composer threadId={THREAD_ID} />)
@@ -102,7 +102,7 @@ describe('Composer turn delivery recovery', () => {
     vi.useFakeTimers()
     installBrowserStubs()
     useCodeSessionStore.setState({
-      drafts: {}, queuedMessages: {}, sending: false, sendingByThread: {}, commandErrorByThread: {},
+      drafts: {}, queuedMessages: {}, sendingByThread: {}, commandErrorByThread: {},
       streamStatus: 'open', activeTurnId: null
     })
     useCodeSessionStore.getState().queueMessage(THREAD_ID, 'keep retrying')

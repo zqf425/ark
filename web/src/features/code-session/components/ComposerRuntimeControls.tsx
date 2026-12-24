@@ -27,6 +27,7 @@ import { pickWorkspaceFolder } from '../api/workspace-api'
 import { getWorkspaceView, validateWorkspace } from '../../settings/api/workspace-api'
 import { getRuntimeConfig } from '../../settings/api/settings-api'
 import { useProviders } from '../../settings/hooks/use-providers'
+import { commandErrorKey } from '../state/runtime-slice'
 import { useCodeSessionStore } from '../state/store'
 import { canSaveRuntime } from './session-runtime-guard'
 import { useContextLimit, type ContextReading } from '../hooks/use-context-limit'
@@ -134,11 +135,12 @@ export type RuntimePickerProps = {
 
 export function AutonomyPicker({ threadId, stagedRuntime, onStagedChange }: RuntimePickerProps): JSX.Element {
   const { t } = useI18n()
-  const setCommandError = useCodeSessionStore((s) => s.setCommandError)
+  const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
+  const errorKey = commandErrorKey(threadId)
   // The pill label is what the next turn would use, so it has to be this
   // thread's stored override — loaded on selection, not only on menu open.
   const persisted = useThreadRuntime(threadId, (error: unknown) =>
-    setCommandError(describeError(error, translateNow))
+    setThreadCommandError(errorKey, describeError(error, translateNow))
   )
   const [defaultAutonomy, setDefaultAutonomy] = useState(FALLBACK_AUTONOMY)
   const [open, setOpen] = useState(false)
@@ -172,7 +174,7 @@ export function AutonomyPicker({ threadId, stagedRuntime, onStagedChange }: Runt
       // re-read to show exactly what the server kept.
       await persisted.reload()
     } catch (error) {
-      setCommandError(describeError(error, translateNow))
+      setThreadCommandError(errorKey, describeError(error, translateNow))
     } finally {
       setBusy(false)
     }
@@ -241,7 +243,8 @@ export function AutonomyPicker({ threadId, stagedRuntime, onStagedChange }: Runt
 export function WorkspacePicker({ threadId, stagedRuntime, onStagedChange }: RuntimePickerProps): JSX.Element {
   const { t } = useI18n()
   const toast = useToast()
-  const setCommandError = useCodeSessionStore((s) => s.setCommandError)
+  const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
+  const errorKey = commandErrorKey(threadId)
   const activeTurnId = useCodeSessionStore((s) => s.activeTurnId)
   const persisted = useThreadRuntime(threadId)
   const [view, setView] = useState<WorkspaceView | null>(null)
@@ -330,7 +333,7 @@ export function WorkspacePicker({ threadId, stagedRuntime, onStagedChange }: Run
       await commitWorkspace(path, 'canvas.workspace.selected')
     } catch (error) {
       const detail = describeError(error, translateNow)
-      setCommandError(detail)
+      setThreadCommandError(errorKey, detail)
       toast.push('error', t('canvas.workspace.switchFailed'), detail)
     } finally {
       setBusy(false)
@@ -347,7 +350,7 @@ export function WorkspacePicker({ threadId, stagedRuntime, onStagedChange }: Run
       await commitWorkspace(validated.path, 'canvas.workspace.added')
     } catch (error) {
       const detail = describeError(error, translateNow)
-      setCommandError(detail)
+      setThreadCommandError(errorKey, detail)
       toast.push('error', t('canvas.workspace.addFailed'), detail)
     } finally {
       setBusy(false)
@@ -697,12 +700,13 @@ export function ContextRing({
 export function ModelPicker({ threadId, stagedRuntime, onStagedChange }: RuntimePickerProps): JSX.Element {
   const { t } = useI18n()
   const providers = useProviders()
-  const setCommandError = useCodeSessionStore((s) => s.setCommandError)
+  const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
+  const errorKey = commandErrorKey(threadId)
   // Switching sessions remounts the composer (and this pill with it), so the
   // stored override MUST be reloaded per selection: reading it only when the
   // menu opens left the label showing the runtime default after every switch.
   const persisted = useThreadRuntime(threadId, (error: unknown) =>
-    setCommandError(describeError(error, translateNow))
+    setThreadCommandError(errorKey, describeError(error, translateNow))
   )
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -720,7 +724,7 @@ export function ModelPicker({ threadId, stagedRuntime, onStagedChange }: Runtime
       await updateThread(threadId, { runtime: patch })
       await persisted.reload()
     } catch (error) {
-      setCommandError(describeError(error, translateNow))
+      setThreadCommandError(errorKey, describeError(error, translateNow))
     } finally {
       setBusy(false)
     }

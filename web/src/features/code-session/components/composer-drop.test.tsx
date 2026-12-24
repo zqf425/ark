@@ -96,7 +96,7 @@ describe('Composer box-wide drop target', () => {
   beforeEach(() => {
     installBrowserStubs()
     vi.mocked(uploadAttachment).mockReset()
-    useCodeSessionStore.setState({ drafts: {}, sending: false, sendingByThread: {}, streamStatus: 'open', activeTurnId: null })
+    useCodeSessionStore.setState({ drafts: {}, sendingByThread: {}, streamStatus: 'open', activeTurnId: null })
   })
 
   afterEach(async () => {

@@ -26,7 +26,7 @@ describe('useTurn failure classification', () => {
 
   beforeEach(() => {
     installBrowserStubs()
-    useCodeSessionStore.setState({ sending: false, sendingByThread: {}, interrupting: false, streamStatus: 'open', activeTurnId: null })
+    useCodeSessionStore.setState({ sendingByThread: {}, interrupting: false, streamStatus: 'open', activeTurnId: null })
     vi.mocked(startTurn).mockReset()
   })
 
@@ -94,7 +94,6 @@ describe('useTurn per-thread sending gate', () => {
   it('does not block thread B while thread A is sending', async () => {
     installBrowserStubs()
     useCodeSessionStore.setState({
-      sending: false,
       sendingByThread: { [THREAD_ID]: true },
       interrupting: false,
       streamStatus: 'open',
