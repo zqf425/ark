@@ -7,7 +7,7 @@
 //! projection ([`project_tool_output`]) and the assistant-row grouping (calls
 //! that share a model round were declared by one assistant message).
 
-use ark_common::TurnId;
+use ark_common::{ItemId, TurnId};
 use ark_contract::item::{ItemKind, ItemStatus};
 use ark_contract::ThreadItem;
 use ark_ports::{ModelMessage, ModelRole, ToolCallRef};
@@ -19,6 +19,17 @@ use super::tool_output::project_tool_output_with_ref;
 /// Project the newest checkpoint boundary and its suffix into provider-legal
 /// model history. Only structurally marked notices become system checkpoints.
 pub fn model_history(items: &[ThreadItem]) -> Vec<ModelMessage> {
+    model_history_with_user_index(items, None).0
+}
+
+/// Project &[ThreadItem] and locate an optional user ItemId in the same pass.
+/// Returns (Vec<ModelMessage>, Option<usize>). Compacted or empty rows have
+/// no index, even if a later user message repeats their text.
+pub fn model_history_with_user_index(
+    items: &[ThreadItem],
+    user: Option<ItemId>,
+) -> (Vec<ModelMessage>, Option<usize>) {
+    let mut position = None;
     let start = items
         .iter()
         .rposition(ThreadItem::is_context_checkpoint)
@@ -29,7 +40,11 @@ pub fn model_history(items: &[ThreadItem]) -> Vec<ModelMessage> {
         match item.kind {
             ItemKind::UserMessage => {
                 rows.flush(&mut history);
+                let index = history.len();
                 push_text(&mut history, ModelRole::User, item.text.as_deref());
+                if Some(item.item_id) == user && history.len() > index {
+                    position = Some(index);
+                }
             }
             ItemKind::AssistantMessage => {
                 rows.flush(&mut history);
@@ -76,7 +91,7 @@ pub fn model_history(items: &[ThreadItem]) -> Vec<ModelMessage> {
         }
     }
     rows.flush(&mut history);
-    history
+    (history, position)
 }
 
 fn is_terminal(status: ItemStatus) -> bool {

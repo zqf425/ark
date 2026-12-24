@@ -2,7 +2,8 @@ use super::*;
 
 /// A folded tool item as the store projects it: one `ToolCall` entry whose
 /// payload embeds the result (see `apply_tool_finished`).
-fn tool_item(
+/// Make a folded ThreadItem from the call id, tool name, optional output and ItemStatus.
+pub(super) fn tool_item(
     call_id: &str,
     tool: &str,
     output: Option<&str>,

@@ -107,8 +107,8 @@
   注册临界区内再次核对；期间任何新回合都会使旧恢复以 `conflict` 失效，不能越过用户的新输入继续执行。失败回合已授权的附件 id
   随恢复作业保留，并在注册前重新经过 `authorize_turn_attachments`，不能凭旧授权直接复用。
   尝试号写入 `turn_started.auto_recovery`，恢复回合先写一条 Notice 说明自动重试原因。恢复是**续跑**
-  而非新请求：失败回合已把用户消息落盘并在重放历史中出现，`arkd` 组合从尾部找最近 User，文本相同
-  且其后没有 Assistant 完成回复时不再重复 `push_user_message`（Tool 行不阻止抑制，见 [arkd](arkd.md)），
+  而非新请求：`arkd` 从恢复链的起始回合定位第一条用户消息，按条目 ID 投影。
+  原消息仍在持久历史且其后没有 Assistant 完成回复时不再重复 `push_user_message`（Tool 行不阻止抑制，见 [arkd](arkd.md)），
   因此一个用户请求在会话流里只有一条用户气泡，恢复只追加 Notice 与 Error 行。连续模型失败达
   `MAX_CONSECUTIVE_MODEL_FAILURES = RECOVERY_DELAYS.len() + 1`（恢复侧自有阈值，**不**复用
   continuation 的 `RECOVERY_MODEL_FAILURE_STREAK_LIMIT = 2`）即暂停该线程恢复；该阈值必须严格大于

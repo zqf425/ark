@@ -200,6 +200,8 @@ HTTP 侧批准一条策略表明确拒绝的调用。
   resolver 只解析一次，同时返回 `ModelImage` 与 `TurnAttachmentOutcome`，结果随补写的 `UserMessage` item
   持久化。同一回合的初始种子与所有 steer 共享 20 MiB 图片预算，后到的 steer 不能重置预算，也不能串用
   前一条 steer 的图片。取消一轮时整条目 restore，附件与文本不拆散。agent 自身不接触文件系统。
+- `model_history_with_user_index` 在重放时按用户条目 ID 定位原请求，返回其模型消息下标。
+  空文本和最新检查点之前的条目无下标，恢复附件不能改写后续同文 steer。
 - 回合内注入的子任务结果在成功模型轮持久化为 Notice，并进入当前回合的 system 历史。
   调用工具后的模型轮保留结果，失败或中断的轮次归还暂存通知。普通 Notice 不跨回合重放。
 - 子代理完成 inbox 从父线程权威事件投影为带标记的 system source，而非用户消息；按稳定通知 ID 去重，

@@ -40,9 +40,9 @@ pub use ark_ports::{CancelToken, NoticeEntry, NoticeQueue, SteerQueue};
 pub use context::{
     auto_delivery_attempts, consecutive_auto_model_request_failures,
     consecutive_model_request_failures, midturn_notice, midturn_notice_skipping, model_history,
-    project_tool_output, project_tool_output_with_ref, CompletionInbox, ContextCheckpoint,
-    HistoryHygiene, HygieneReport, TokenEstimator, MAX_AUTO_DELIVERY_ATTEMPTS,
-    RECOVERY_MODEL_FAILURE_STREAK_LIMIT, TOOL_OUTPUT_BUDGET_BYTES,
+    model_history_with_user_index, project_tool_output, project_tool_output_with_ref,
+    CompletionInbox, ContextCheckpoint, HistoryHygiene, HygieneReport, TokenEstimator,
+    MAX_AUTO_DELIVERY_ATTEMPTS, RECOVERY_MODEL_FAILURE_STREAK_LIMIT, TOOL_OUTPUT_BUDGET_BYTES,
 };
 pub use domain::{
     Action, ApprovalAsk, DispatchPlan, InputKind, Progress, StormNote, SyntheticResult,

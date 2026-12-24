@@ -111,20 +111,15 @@ per-thread supervisor；lag 时扫描线程并由持久 inbox 去重恢复。`Ag
 不调用 `push_user`，因此不会伪造用户消息；其 provider、workspace、预算、sandbox 和 gates 与普通父回合
 走同一路径。
 
-自动恢复（`TurnSource::AutoRecovery`）同样复用 `AgentTurnRunner`，但它重发的是**线程里已有的请求**：
-失败回合在模型调用死掉前已经把用户消息落盘，`conversation_history` 会把它重放。因此组合根在
-`prepare_parent_turn` 里先经 `answered_after_last_user` 与 `prepare_user_message`
-从尾部找最近一条与恢复文本匹配的 `User`（跳过其后的 steer 行）。文本完全相等或以 `文本\n` 开头（用户条目可能带有附件预览），
-且其后没有**成功终结回合**的 `Assistant` 回复时，就**不再** `push_user_message`，
-恢复回合只写 Notice 与 `turn_started.auto_recovery`。其后的 `Tool` 行不视为完成回复，不阻止
-抑制。判定必须按回合终态而不是 item 状态：reactor 在失败路径也把流式项收尾成 `Completed`，
-所以"后面有 Assistant 行"只是中途片段，不是回答——按状态判定曾让一条线程的 14 个恢复回合
-全部误判为已回答，同一条用户消息被重复落盘（实测同一问题出现 4 次，即 1 次原始 + 3 次恢复），
-模型种子也多出一条重复 `User` 消息。`turn_completed` 集合从 interaction log 读出；日志不可读
-时退回状态规则（宁可多一条气泡，也不吞掉用户输入）。抑制只作用于恢复；历史里没有该文本
-（rewind/fork 截断）时仍落盘，保证恢复是真续跑。
-只有自动恢复会额外读取一次交互事件，失败原因和成功终态共用这一份快照。历史重建只保留文字，
-所以去重命中时会用本轮重新解析的图片和预览更新模型历史里的同一条用户消息，不改已落盘的条目。
+自动恢复（`TurnSource::AutoRecovery`）复用 `AgentTurnRunner`。组合根从同一份交互事件快照
+获取失败原因、已完成回合集合和当前恢复链的起始回合。恢复尝试沿用该起点，新的显式回合替换起点。
+在起始回合取第一条 `UserMessage`，由 `ark_agent::model_history_with_user_index` 按条目 ID
+定位投影位置。仅在该位置更新本次授权解析出的图片与预览，原始持久条目及后续 steer 均保留，
+即使 steer 文字完全相同或含原请求前缀。
+`answered_after_last_user` 只认成功终结回合的助手回复，失败片段和工具结果不算回复。
+原请求存在且未回答时，恢复不重复落盘用户消息。若检查点已将原条目折叠，仅在本次模型上下文
+中将请求补在检查点之后、后续更正之前。日志不可读、原条目缺失或请求已回答时，保留本次输入
+并走新消息落盘路径。
 用户、IM、Scheduled 回合永不去重。恢复作业同时保留失败回合已授权的附件 id，并在回合注册前重新授权；
 退避期间出现的新回合会改变 lifecycle epoch，使旧恢复在注册门内失效。
 

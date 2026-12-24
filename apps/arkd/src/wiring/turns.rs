@@ -36,7 +36,8 @@ pub(super) struct AgentTurnRunner {
     pub(super) hooks: Arc<dyn ark_ports::HookBroker>,
 }
 
-struct Recovery {
+pub(super) struct Recovery {
+    origin: Option<TurnId>,
     attempt: u32,
     reason: String,
     completed: Option<HashSet<TurnId>>,
@@ -285,7 +286,6 @@ impl AgentTurnRunner {
         recovery: Option<&Recovery>,
     ) -> Result<Reactor> {
         let items = self.store.read_items(job.thread_id).await?;
-        let mut history = conversation_history(&items);
         let plan_events = self
             .store
             .replay_events_of_kinds(job.thread_id, ark_server::PLAN_EVENT_KINDS)
@@ -293,8 +293,6 @@ impl AgentTurnRunner {
             .events;
         let plan = ark_server::plan(&plan_events);
         let thread = self.store.get_thread(job.thread_id).await?;
-        let answered =
-            recovery.is_some_and(|r| answered_after_last_user(&items, r.completed.as_ref()));
         let workspace = self.workspace_for_runtime(&thread.runtime)?;
         let snapshot = self.config.snapshot();
         let gates = gate_broker_for_turn(
@@ -305,7 +303,7 @@ impl AgentTurnRunner {
         let (attachments, events, writer, attachment_resolver) = self
             .parent_delivery(job, &thread.runtime, recovery.map(|r| r.attempt))
             .await?;
-        let message = prepare_user_message(&job.source, &mut history, answered, attachments);
+        let (history, message) = prepare_user_message(&job.source, &items, recovery, attachments);
         let sandbox = self.sandbox_for_runtime(&thread.runtime, &snapshot)?;
         let tools = self.tools_for_job(job, &workspace);
         let (seed_messages, dynamic_tail) = self.parent_seed(
@@ -410,32 +408,12 @@ impl AgentTurnRunner {
         let TurnSource::AutoRecovery { attempt, .. } = &job.source else {
             return None;
         };
-        let mut reason = None;
-        let completed = self
+        let events = self
             .store
             .replay_interaction_events(job.thread_id)
             .await
-            .ok()
-            .map(|events| {
-                let mut turns = HashSet::new();
-                for event in events {
-                    match event {
-                        ark_contract::RuntimeEvent::TurnCompleted { turn_id, .. } => {
-                            turns.insert(turn_id);
-                        }
-                        ark_contract::RuntimeEvent::TurnFailed { message, .. } => {
-                            reason = Some(message)
-                        }
-                        _ => {}
-                    }
-                }
-                turns
-            });
-        Some(Recovery {
-            attempt: *attempt,
-            reason: reason.unwrap_or_else(|| "previous model request failed".to_string()),
-            completed,
-        })
+            .ok();
+        Some(Recovery::from_events(*attempt, events))
     }
 
     /// Resolve the turn's attachments and the durable `turn_started` event.
@@ -588,45 +566,91 @@ pub(super) fn answered_after_last_user(
     })
 }
 
-/// Only a new user message is pushed through the reactor's persistence path.
-/// Recovery may find the request already in history, including attachment
-/// previews that were appended after the original text.
+impl Recovery {
+    /// Resolve one retry chain from the attempt number and optional lifecycle
+    /// events. Returns Recovery, with no origin if the log is unavailable.
+    pub(super) fn from_events(
+        attempt: u32,
+        events: Option<Vec<ark_contract::RuntimeEvent>>,
+    ) -> Self {
+        let mut reason = None;
+        let mut origin = None;
+        let completed = events.map(|events| {
+            let mut turns = HashSet::new();
+            for event in events {
+                match event {
+                    ark_contract::RuntimeEvent::TurnStarted {
+                        turn_id,
+                        auto_recovery: 0,
+                        auto_continuation,
+                        ..
+                    } => {
+                        origin = (!auto_continuation).then_some(turn_id);
+                    }
+                    ark_contract::RuntimeEvent::TurnCompleted { turn_id, .. } => {
+                        turns.insert(turn_id);
+                    }
+                    ark_contract::RuntimeEvent::TurnFailed { message, .. } => {
+                        reason = Some(message)
+                    }
+                    _ => {}
+                }
+            }
+            turns
+        });
+        Self {
+            origin,
+            attempt,
+            completed,
+            reason: reason.unwrap_or_else(|| "previous model request failed".to_string()),
+        }
+    }
+
+    fn opening_item(&self, items: &[ark_contract::ThreadItem]) -> Option<ark_common::ItemId> {
+        let turn = self.origin?;
+        if answered_after_last_user(items, self.completed.as_ref()) {
+            return None;
+        }
+        // The reactor persists the opening request before any steered rows.
+        items
+            .iter()
+            .find(|item| item.turn_id == turn && item.kind == ark_contract::ItemKind::UserMessage)
+            .map(|item| item.item_id)
+    }
+}
+
+/// Project the item slice for a TurnSource and optional Recovery, applying
+/// this attempt's AttachmentSeed. Returns history and an optional new user
+/// ModelMessage to persist. A steered row never owns the opening attachments.
 pub(super) fn prepare_user_message(
     source: &TurnSource,
-    history: &mut [ModelMessage],
-    answered: bool,
+    items: &[ark_contract::ThreadItem],
+    recovery: Option<&Recovery>,
     attachments: crate::attachment_seed::AttachmentSeed,
-) -> Option<ModelMessage> {
-    let text = turn_source_text(source)?;
-    let message = user_message_with_attachments(text.to_owned(), attachments);
-    if answered || !matches!(source, TurnSource::AutoRecovery { .. }) {
-        return Some(message);
-    }
-    // A steer is also a User row. Matching only the trailing User made recovery
-    // re-persist the original request after `user, steer` histories.
-    let Some(previous) = history.iter_mut().rev().find(|m| {
-        m.role == ark_ports::ModelRole::User
-            && (m.content == text
-                || m.content
-                    .strip_prefix(text)
-                    .is_some_and(|rest| rest.starts_with('\n')))
-    }) else {
-        return Some(message);
+) -> (Vec<ModelMessage>, Option<ModelMessage>) {
+    let Some(text) = turn_source_text(source) else {
+        return (conversation_history(items), None);
     };
-    if previous.content == text
-        || previous
-            .content
-            .strip_prefix(text)
-            .is_some_and(|rest| rest.starts_with('\n'))
-    {
-        // Replay supplies only text. Replace the model row with this attempt's
-        // authorized parts, including any newly degraded image preview.
+    let message = user_message_with_attachments(text.to_owned(), attachments);
+    let Some(item_id) = recovery.and_then(|r| r.opening_item(items)) else {
+        return (conversation_history(items), Some(message));
+    };
+    let (mut history, position) = ark_agent::model_history_with_user_index(items, Some(item_id));
+    if let Some(index) = position {
         if !message.images.is_empty() || message.content != text {
-            *previous = message;
+            history[index] = message;
         }
-        return None;
+    } else {
+        // A checkpoint can hide the original item while later corrections
+        // remain visible. Restore only in memory, ahead of those corrections.
+        let after_checkpoint = usize::from(
+            history
+                .first()
+                .is_some_and(|row| row.role == ark_ports::ModelRole::System),
+        );
+        history.insert(after_checkpoint, message);
     }
-    Some(message)
+    (history, None)
 }
 
 /// Resolve the parent turn's provider from the live table, then apply the
