@@ -16,6 +16,7 @@ import { translateNow } from '../../../shared/i18n/current'
 import { Button, useToast } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import { rewindThread } from '../api/rewind-api'
+import { commandErrorKey } from '../state/runtime-slice'
 import { useCodeSessionStore } from '../state/store'
 import { executeRewind, type RewindAvailability } from './rewind-flow'
 
@@ -47,14 +48,15 @@ export function RewindControl({
   const [pending, setPending] = useState(false)
 
   const requestStreamReload = useCodeSessionStore((s) => s.requestStreamReload)
-  const setCommandError = useCodeSessionStore((s) => s.setCommandError)
+  const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
+  const errorKey = commandErrorKey(threadId)
 
   if (availability === 'hidden') return null
 
   const busy = availability !== 'ready'
   const run = async (): Promise<void> => {
     setPending(true)
-    setCommandError(null)
+    setThreadCommandError(errorKey, null)
     const ok = await executeRewind(
       { threadId, turnId, availability },
       {
@@ -65,7 +67,7 @@ export function RewindControl({
         },
         onError: (error) => {
           const text = describe(error)
-          setCommandError(`${t('session.rewind.failed')}：${text}`)
+          setThreadCommandError(errorKey, `${t('session.rewind.failed')}：${text}`)
           push('error', t('session.rewind.failed'), text)
         }
       }

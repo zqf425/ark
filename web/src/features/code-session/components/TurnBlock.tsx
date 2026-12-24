@@ -49,6 +49,7 @@ import { rewindThread } from '../api/rewind-api'
 import { RewindControl } from './RewindControl'
 import { executeEditResend, userTextOfTurn } from './rewind-flow'
 import type { RewindAvailability } from './rewind-flow'
+import { commandErrorKey } from '../state/runtime-slice'
 import { useCodeSessionStore } from '../state/store'
 import { gatePendingSince, liveActiveMs, turnActiveMs, turnDurationMs } from './session-stats'
 import { useClockTick } from './use-clock-tick'
@@ -156,14 +157,15 @@ function EditResendControl({
 
   const setDraft = useCodeSessionStore((s) => s.setDraft)
   const requestStreamReload = useCodeSessionStore((s) => s.requestStreamReload)
-  const setCommandError = useCodeSessionStore((s) => s.setCommandError)
+  const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
+  const errorKey = commandErrorKey(threadId)
 
   if (availability === 'hidden') return null
 
   const busy = availability !== 'ready'
   const run = async (): Promise<void> => {
     setPending(true)
-    setCommandError(null)
+    setThreadCommandError(errorKey, null)
     await executeEditResend({ threadId, turnId, availability }, userText, {
       rewind: rewindThread,
       onRewound: (_response, draft) => {
@@ -173,7 +175,7 @@ function EditResendControl({
       },
       onError: (error) => {
         const text = describe(error)
-        setCommandError(`${t('session.editResend.failed')}：${text}`)
+        setThreadCommandError(errorKey, `${t('session.editResend.failed')}：${text}`)
         push('error', t('session.editResend.failed'), text)
       }
     })

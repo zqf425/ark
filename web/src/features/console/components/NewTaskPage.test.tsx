@@ -105,7 +105,7 @@ describe('NewTaskPage composer delivery', () => {
 
   beforeEach(() => {
     installBrowserStubs()
-    useCodeSessionStore.setState({ drafts: {}, sending: false, streamStatus: 'closed', activeTurnId: null })
+    useCodeSessionStore.setState({ drafts: {}, sendingByThread: {}, streamStatus: 'closed', activeTurnId: null })
     useViewStore.setState({ view: 'new' })
     vi.mocked(createThread).mockReset()
     vi.mocked(updateThread).mockReset()

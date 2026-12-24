@@ -36,4 +36,17 @@ describe('PlanPanel visibility', () => {
     await settle()
     expect(getPlan).not.toHaveBeenCalled()
   })
+
+  it('refetches when the panel becomes active even if workbenchRevision is unchanged', async () => {
+    installBrowserStubs()
+    vi.mocked(getPlan).mockResolvedValue({ todos: [] })
+    useCodeSessionStore.setState({ activeThreadId: THREAD_ID, workbenchRevision: 1 })
+    harness = await mountWithProviders(<PlanPanel active={false} />)
+    await settle()
+    expect(getPlan).not.toHaveBeenCalled()
+    await harness.render(<PlanPanel active />)
+    await settle()
+    expect(getPlan).toHaveBeenCalledTimes(1)
+    expect(getPlan).toHaveBeenCalledWith(THREAD_ID, expect.any(AbortSignal))
+  })
 })

@@ -227,9 +227,7 @@ export type RuntimeSnapshot = {
   threadCount: number | null
   checkedAt: number | null
   healthError: string | null
-  sending: boolean
   interrupting: boolean
-  commandError: string | null
   sendingByThread: Record<string, boolean>
   commandErrorByThread: Record<string, string | null>
 }
