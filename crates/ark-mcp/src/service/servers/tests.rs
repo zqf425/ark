@@ -449,6 +449,13 @@ async fn test_and_connect_all_reach_a_live_server() {
     assert!(result.tools.iter().all(|name| name.starts_with("mock.")));
     assert!(result.message.contains("2 tool(s)"), "{}", result.message);
 
+    // `test` is a probe: it must not publish a live session or leak a child.
+    let probed = registry.list().servers;
+    assert!(!probed[0].connected);
+    assert_eq!(probed[0].tool_count, 0);
+
+    let tools = registry.connect_all().await;
+    assert_eq!(tools.len(), 2);
     let connected = registry.list().servers;
     assert!(connected[0].connected);
     assert_eq!(connected[0].tool_count, 2);

@@ -20,34 +20,47 @@ pub async fn rewind(
     let mut observed_epoch = state.turns.latest_for(thread_id);
     let mut selected_target = target(&state, thread_id, &request).await?;
     loop {
-        let _lifecycle_guard = state.workspace_gate.lock().await;
-        if state.turns.active_for(thread_id).is_some() {
-            return Err(ApiError::new(
-                ArkErrorCode::Conflict,
-                "cannot rewind a thread with a running turn",
-            ));
-        }
-        if state.turns.latest_for(thread_id) != observed_epoch {
-            drop(_lifecycle_guard);
-            observed_epoch = state.turns.latest_for(thread_id);
-            selected_target = target(&state, thread_id, &request).await?;
-            continue;
-        }
+        let reservation = {
+            let _lifecycle_guard = state.workspace_gate.lock().await;
+            if state.turns.active_for(thread_id).is_some() {
+                return Err(ApiError::new(
+                    ArkErrorCode::Conflict,
+                    "cannot rewind a thread with a running turn",
+                ));
+            }
+            if state.turns.latest_for(thread_id) != observed_epoch {
+                drop(_lifecycle_guard);
+                observed_epoch = state.turns.latest_for(thread_id);
+                selected_target = target(&state, thread_id, &request).await?;
+                continue;
+            }
+            let Some(reservation) = state.turns.reserve_rewind(thread_id) else {
+                return Err(ApiError::new(
+                    ArkErrorCode::Conflict,
+                    "cannot rewind a thread with a running turn",
+                ));
+            };
+            reservation
+        };
         if state.store.highest_seq(thread_id).await? != selected_target.expected_seq() {
-            drop(_lifecycle_guard);
+            drop(reservation);
             selected_target = target(&state, thread_id, &request).await?;
             continue;
         }
-        return match selected_target {
-            Target::New { seq, turn_id, .. } => Ok(Json(
-                state.store.rewind_thread(thread_id, seq, turn_id).await?,
-            )),
+        let result = match selected_target {
+            Target::New { seq, turn_id, .. } => state
+                .store
+                .rewind_thread(thread_id, seq, turn_id)
+                .await
+                .map(Json),
             Target::Existing { seq, last_seq, .. } => Ok(Json(RewindResponse {
                 last_seq,
                 rewind_from_seq: seq,
                 already_rewound: true,
             })),
         };
+        drop(reservation);
+        return result.map_err(ApiError::from);
     }
 }
 

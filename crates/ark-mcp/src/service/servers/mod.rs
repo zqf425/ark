@@ -182,49 +182,59 @@ impl McpServerRegistry {
         Ok(views(&state))
     }
 
-    /// Connect to one server, list its tools, and keep the session.
+    /// Probe one server and report its tools.
     ///
-    /// Disabled servers may still be tested: the user is validating a
-    /// configuration before turning it on.
+    /// A live session is reused so a test cannot replace the connection the
+    /// registered adapters still hold. A server that is not connected is probed
+    /// with a temporary session that is closed before return: `test` must not
+    /// leave a second child process or publish tools. Disabled servers may
+    /// still be tested: the user is validating a configuration before turning
+    /// it on.
     pub async fn test(&self, id: &str) -> McpServerTestResponse {
         let entry = match self.entry(id) {
             Some(entry) => entry,
             None => return missing(id),
         };
         let started = Instant::now();
+        if let Some(session) = self.live_session(id) {
+            let outcome = tokio::time::timeout(
+                Duration::from_millis(CONNECT_TIMEOUT_MS),
+                session.list_tools(),
+            )
+            .await;
+            let latency_ms = elapsed_ms(started);
+            return match outcome {
+                Ok(Ok(tools)) => test_ok(&entry, tools, latency_ms),
+                Ok(Err(err)) => test_err(describe(&err), latency_ms),
+                Err(_) => test_err(
+                    format!("mcp server {} test timed out", entry.id),
+                    latency_ms,
+                ),
+            };
+        }
         let outcome = connect_entry(&entry, &self.bus).await;
         let latency_ms = elapsed_ms(started);
         match outcome {
             Ok(connected) => {
-                let tools: Vec<String> = connected
-                    .tools
-                    .iter()
-                    .filter(|tool| allowed(&entry, &tool.name))
-                    .map(|tool| qualified(&entry.id, &tool.name))
-                    .collect();
-                self.commit_connected(&entry.id, &connected, tools.len() as u64);
-                McpServerTestResponse {
-                    message: format!(
-                        "connected to {} and found {} tool(s)",
-                        entry.id,
-                        tools.len()
-                    ),
-                    ok: true,
-                    tools,
-                    latency_ms,
-                }
+                let tools = connected.tools.clone();
+                let _ = connected.session.close().await;
+                test_ok(&entry, tools, latency_ms)
             }
             Err(err) => {
                 let message = describe(&err);
                 self.record_error(&entry.id, message.clone());
-                McpServerTestResponse {
-                    ok: false,
-                    tools: Vec::new(),
-                    latency_ms,
-                    message,
-                }
+                test_err(message, latency_ms)
             }
         }
+    }
+
+    fn live_session(&self, id: &str) -> Option<Arc<ServerSession>> {
+        self.state.lock().ok().and_then(|state| {
+            state
+                .runtime
+                .get(id)
+                .and_then(|runtime| runtime.session.clone())
+        })
     }
 
     /// Connect every enabled server and return the adapters that came up.
@@ -392,6 +402,37 @@ fn missing(id: &str) -> McpServerTestResponse {
         tools: Vec::new(),
         latency_ms: 0,
         message: format!("mcp server {} is not configured", id.trim()),
+    }
+}
+
+fn test_ok(
+    entry: &McpServerEntry,
+    tools: Vec<crate::domain::jsonrpc::ToolDescriptor>,
+    latency_ms: u64,
+) -> McpServerTestResponse {
+    let tools: Vec<String> = tools
+        .iter()
+        .filter(|tool| allowed(entry, &tool.name))
+        .map(|tool| qualified(&entry.id, &tool.name))
+        .collect();
+    McpServerTestResponse {
+        message: format!(
+            "connected to {} and found {} tool(s)",
+            entry.id,
+            tools.len()
+        ),
+        ok: true,
+        tools,
+        latency_ms,
+    }
+}
+
+fn test_err(message: String, latency_ms: u64) -> McpServerTestResponse {
+    McpServerTestResponse {
+        ok: false,
+        tools: Vec::new(),
+        latency_ms,
+        message,
     }
 }
 

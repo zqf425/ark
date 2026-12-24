@@ -277,8 +277,14 @@ pub fn spawn_turn(state: AppState, job: TurnJob) {
     let supervisor = TurnSupervisor::from_job(&job);
     let runner = Arc::clone(&state.runner);
     tokio::spawn(async move {
+        let steering = Arc::clone(&job.steering);
         let end = run_worker(runner, job).await;
+        // The reactor is gone, so a late `/steer` must not 202 into a queue
+        // nobody will drain. The slot itself stays open until hooks finish.
+        state.turns.stop_accepting_input(supervisor.turn_id);
+        persist_undelivered_steers(&state, &supervisor, &steering).await;
         if let Err(error) = observe_turn_end(&state, &supervisor, &end).await {
+            persist_missing_user_message(&state, &supervisor).await;
             // The worker has returned, so nothing is live on this thread any
             // more. Holding the slot would answer 409 to every later start and
             // delete until the process restarts, and it cannot repair the log:
@@ -296,9 +302,108 @@ pub fn spawn_turn(state: AppState, job: TurnJob) {
             );
             return;
         }
+        persist_missing_user_message(&state, &supervisor).await;
         state.turns.finish(supervisor.turn_id, &end);
         schedule_after_turn(state, supervisor, end).await;
     });
+}
+
+/// Keep a 202-accepted correction visible after the reactor has stopped.
+///
+/// Cancel and budget exhaustion deliberately do not journal `turn_steered`,
+/// because that event claims the model saw the text. The queue would otherwise
+/// be dropped with the turn slot, so the leftover text is written as a Notice
+/// the transcript can show without pretending it was delivered.
+async fn persist_undelivered_steers(
+    state: &AppState,
+    supervisor: &TurnSupervisor,
+    steering: &Arc<ark_agent::SteerQueue>,
+) {
+    let leftover = steering.drain();
+    if leftover.is_empty() {
+        return;
+    }
+    for entry in leftover {
+        let item =
+            ark_contract::ThreadItem::new(supervisor.turn_id, ark_contract::ItemKind::Notice)
+                .with_text(format!("undelivered steering: {}", entry.text))
+                .completed();
+        if let Err(error) = state
+            .store
+            .append_event(
+                supervisor.thread_id,
+                ark_contract::RuntimeEvent::ItemCreated {
+                    seq: 0,
+                    thread_id: supervisor.thread_id,
+                    turn_id: supervisor.turn_id,
+                    timestamp: chrono::Utc::now(),
+                    item,
+                },
+            )
+            .await
+        {
+            tracing::warn!(
+                thread = %supervisor.thread_id,
+                turn = %supervisor.turn_id,
+                %error,
+                "could not persist an undelivered steering notice"
+            );
+        }
+    }
+}
+
+/// A 202 is returned before the reactor journals the opening user item. If the
+/// runner fails in that window, compensation must still leave the user's text
+/// on the transcript so clearing the composer draft cannot erase the request.
+async fn persist_missing_user_message(state: &AppState, supervisor: &TurnSupervisor) {
+    let Some((text, attempt, _)) = supervisor.recovery.as_ref() else {
+        return;
+    };
+    if *attempt != 0 {
+        return;
+    }
+    let items = match state.store.read_items(supervisor.thread_id).await {
+        Ok(items) => items,
+        Err(error) => {
+            tracing::warn!(
+                thread = %supervisor.thread_id,
+                turn = %supervisor.turn_id,
+                %error,
+                "could not inspect items before compensating a missing user message"
+            );
+            return;
+        }
+    };
+    if items.iter().any(|item| {
+        item.turn_id == supervisor.turn_id && item.kind == ark_contract::ItemKind::UserMessage
+    }) {
+        return;
+    }
+    let item =
+        ark_contract::ThreadItem::new(supervisor.turn_id, ark_contract::ItemKind::UserMessage)
+            .with_text(text.clone())
+            .completed();
+    if let Err(error) = state
+        .store
+        .append_event(
+            supervisor.thread_id,
+            ark_contract::RuntimeEvent::ItemCreated {
+                seq: 0,
+                thread_id: supervisor.thread_id,
+                turn_id: supervisor.turn_id,
+                timestamp: chrono::Utc::now(),
+                item,
+            },
+        )
+        .await
+    {
+        tracing::warn!(
+            thread = %supervisor.thread_id,
+            turn = %supervisor.turn_id,
+            %error,
+            "could not persist the user message for a turn that failed before prepare"
+        );
+    }
 }
 
 async fn run_worker(runner: Arc<dyn crate::state::TurnRunner>, job: TurnJob) -> TurnEnd {

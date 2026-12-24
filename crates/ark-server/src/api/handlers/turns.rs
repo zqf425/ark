@@ -94,6 +94,7 @@ pub async fn interrupt(
     // Trip the active turn immediately; do not make user cancellation wait for
     // an unrelated workspace operation that currently owns the lifecycle gate.
     let cancelled = state.turns.cancel_active(thread_id, turn_id);
+    abort_turn_children(&state, thread_id, turn_id);
     let _workspace_guard = state.workspace_gate.lock().await;
     // Suppress only while this is still the newest epoch. A newer explicit turn
     // may have registered while we waited for the gate and must take precedence.
@@ -108,6 +109,23 @@ pub async fn interrupt(
                 "active turn is not known",
             )
         })
+}
+
+/// Parent interrupt must not leave this turn's children running unattended.
+///
+/// Background children from earlier turns stay alive: ending a later parent
+/// turn is not a cancel. Only children launched by the interrupted turn are
+/// stopped, matching the delegation rule that an interrupted parent turn
+/// explicitly cancels the children it started.
+fn abort_turn_children(state: &AppState, thread_id: ThreadId, turn_id: TurnId) {
+    let Some(registry) = state.subagents.registry.as_ref() else {
+        return;
+    };
+    for record in registry.list(Some(thread_id)) {
+        if record.parent_turn_id == turn_id && record.is_active() {
+            registry.abort(record.child_id);
+        }
+    }
 }
 
 /// `POST /v1/threads/{id}/compact`.

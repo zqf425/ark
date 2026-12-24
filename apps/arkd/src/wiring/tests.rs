@@ -860,6 +860,21 @@ fn recovery_skips_the_user_text_the_history_already_ends_with() {
     );
 }
 
+/// A steer is persisted as its own user row. Recovery must still recognise the
+/// original request behind that later row, or the retry writes a second bubble.
+#[test]
+fn recovery_skips_the_original_request_when_a_steer_is_the_trailing_user_row() {
+    let source = TurnSource::AutoRecovery {
+        text: "fix the bug".into(),
+        attempt: 1,
+    };
+    let history = vec![
+        ModelMessage::user("fix the bug"),
+        ModelMessage::user("also add tests"),
+    ];
+    assert_eq!(pending_text(&source, &history, false), None);
+}
+
 /// An attachment preview is persisted after the original request text, so
 /// the trailing row is `request\n[attachment ...]`. That is still the same
 /// request and must not be re-persisted as a second bubble.

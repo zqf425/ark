@@ -39,7 +39,11 @@
   不一致按 404 处理（与 steer、child-run 单路由的归属校验一致）；turn id 不是跨线程可读的全局句柄。
 - steer 与回合起点共用同一 `TurnRequest` 信封与同一附件授权裁决：`enqueue_steering` 前先
   `authorize_turn_attachments`（按本线程关联事件，未关联统一 404），id 随文本进入同一条
-  `SteerEntry`，不存在第二条附件通道。
+  `SteerEntry`，不存在第二条附件通道。reactor 返回后立刻停止接受 steer/notice，此后
+  `/steer` 返回 409，不再 202 入队；槽位仍保留到 hooks 结束才写 `ended_at`。队列里尚未被模型消费的更正写成 Notice
+  （`undelivered steering: …`），不写 `turn_steered`，避免 journal 声称模型已看到。
+  runner 在 `prepare` 之前失败时，监督器在补 `turn_started`/终态之外，若该回合还没有
+  `UserMessage`，按启动时的用户文本补写一条，避免 202 清草稿后原文从画布消失。
 - `workspace_gate` 是全进程串行启动与线程删除提交门，锁内只做注册表变更、单线程元数据读写与
   删除提交，不得 await 模型/工具等长耗时动作或全量事件回放。附件授权
   （`authorize_turn_attachments`，回放整段事件日志）在取锁前完成。回合注册的存在性检查已移出锁外：
@@ -71,7 +75,9 @@
   `subagents.auto_continue` 默认开启；仅当它与 `subagents.enabled` 同时开启时，同一父线程 250 ms 内的
   通知共享一个可取消 debounce，关闭任一开关会立即取消待调度 continuation。默认开启会使后台完成产生
   额外父模型调用用于汇总，显式关闭才回到仅通知模式。
-  自动续跑按 `replay_auto_delivery_events` 判断待投递项。活动回合与手动压缩共用注册忙碌判断，
+  自动续跑按 `replay_auto_delivery_events` 判断待投递项。reactor 返回后槽位停止接受
+  notice 注入，迟到的 `child_completed` 改走 continuation，不再 202 进无人消费的队列。
+  活动回合与手动压缩共用注册忙碌判断，
   压缩期间保留待处理的唤醒，在门内复查遇到占用时延迟重试。
   `turn.pre_start` 钩子在取 `workspace_gate` 之前调用（回调可能回打受保护路由，持 gate await 会自死锁）；
   钩子拒绝则该自动续跑不排程。取 gate 后复核 active turn、归档/删除、shutdown、配置和未确认 inbox。中断、删除、
@@ -192,7 +198,9 @@
   和 `accept`、`authorization`、`content-type` headers；禁止将其放宽为 `*`。
 - `POST /v1/threads/{id}/rewind` 仅在没有活动回合时接受 `turn_id` 或 `seq` 之一；目标 turn 从其
   `turn_started` 处开始物理删除。目标扫描与历史回放在 `workspace_gate` 外完成；提交前在锁内复核
-  active turn、lifecycle epoch 与扫描时的日志水位，过期即释放锁并重新求值，不能依据旧快照截断新回合。
+  active turn、lifecycle epoch，并通过 `TurnRegistry::reserve_rewind` 取得与压缩相同的线程预留后立即释放
+  gate。磁盘截断在 gate 外执行，预留期间阻止新回合与第二次 rewind。水位过期则释放预留并重新求值，
+  不能依据旧快照截断新回合。
   成功响应含新的 `last_seq`，重复请求同一已记录目标幂等返回；SSE 的 `thread_rewound` 事件要求客户端
   重新读取线程详情。
 - `POST /v1/subagents/config` 是子代理开关和并发上限的专用热更新入口，内部复用

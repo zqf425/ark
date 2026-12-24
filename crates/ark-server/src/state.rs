@@ -33,7 +33,7 @@ use crate::service::ImService;
 pub const SHUTDOWN_CANCEL_REASON: &str = ark_common::CancelReason::Shutdown.as_durable_str();
 
 mod turn_registry;
-pub use turn_registry::{CompactionReservation, TurnRegistry};
+pub use turn_registry::{CompactionReservation, RewindReservation, TurnRegistry};
 
 /// Terminal outcome a turn run reported (design §7.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
