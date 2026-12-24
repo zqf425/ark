@@ -206,7 +206,7 @@ HTTP 侧批准一条策略表明确拒绝的调用。
   重复 `child_completed` 不重置已有 attempts，自动恢复也不开启新生命周期。模型请求连续失败达到熔断阈值时暂停自动续跑，避免在 provider 故障时烧空预算。
 - 每个实际启动的回合（含自动续跑）必须在父线程事件日志中留下 `turn_started` 与一条终态记录。
   reactor 覆盖不到的退出路径（panic、任务被丢弃、`prepare()` 之前的 runner 错误）由 server supervisor
-  补齐：缺起始记录则先补写（保留 `auto_continuation` 标记），已有终态则不再重复写入。
+  补齐：缺起始记录则先补写（保留 `auto_continuation`、`auto_recovery` 及附件 ID），已有终态则不再重复写入。
 
 ## 待审计划：token 归因与输出投影
 

@@ -621,9 +621,16 @@ mod tests {
     async fn completed_continuation_records_started_and_completed_once() {
         let dir = test_dir();
         let temp = dir.path().to_path_buf();
-        let (state, thread) = lifecycle_state(&temp, Worker::ReactorCompleted).await;
+        let (mut state, thread) = lifecycle_state(&temp, Worker::ReactorCompleted).await;
+        let store = crate::api::handlers::test_support::GatedStore::new(Arc::clone(&state.store));
+        state.store = store.clone();
 
         let turn = run_auto_turn(&state, thread).await;
+        assert_eq!(
+            store.interaction_calls(),
+            1,
+            "a closed turn needs only one replay"
+        );
 
         // A late supervisor close must not append a second terminal record for a
         // turn the reactor already closed.

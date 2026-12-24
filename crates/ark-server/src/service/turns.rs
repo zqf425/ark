@@ -360,45 +360,25 @@ async fn persist_undelivered_steers(
 async fn compensate_missing_prefix(
     state: &AppState,
     supervisor: &TurnSupervisor,
-) -> ark_common::Result<()> {
-    let events = state
-        .store
-        .replay_interaction_events(supervisor.thread_id)
+) -> ark_common::Result<bool> {
+    let (attempt, attachments) = supervisor
+        .recovery
+        .as_ref()
+        .map(|(_, attempt, ids)| (*attempt, ids.as_slice()))
+        .unwrap_or_default();
+    let open = state
+        .ensure_turn_open(
+            supervisor.thread_id,
+            supervisor.turn_id,
+            supervisor.is_auto_continuation,
+            attempt,
+            attachments,
+        )
         .await?;
-    if events
-        .iter()
-        .any(|event| crate::state::closes_turn(event, supervisor.turn_id))
-    {
-        return Ok(());
+    if open {
+        persist_missing_user_message(state, supervisor).await;
     }
-    if !events
-        .iter()
-        .any(|event| crate::state::starts_turn(event, supervisor.turn_id))
-    {
-        let attachment_ids = supervisor
-            .recovery
-            .as_ref()
-            .map(|(_, _, ids)| ids.clone())
-            .unwrap_or_default();
-        state
-            .store
-            .append_event(
-                supervisor.thread_id,
-                ark_contract::RuntimeEvent::TurnStarted {
-                    seq: 0,
-                    thread_id: supervisor.thread_id,
-                    turn_id: supervisor.turn_id,
-                    timestamp: chrono::Utc::now(),
-                    auto_continuation: supervisor.is_auto_continuation,
-                    auto_recovery: 0,
-                    attachment_ids,
-                    attachment_outcomes: Vec::new(),
-                },
-            )
-            .await?;
-    }
-    persist_missing_user_message(state, supervisor).await;
-    Ok(())
+    Ok(open)
 }
 
 async fn persist_missing_user_message(state: &AppState, supervisor: &TurnSupervisor) {
@@ -504,7 +484,7 @@ async fn observe_turn_end(
 ) -> ark_common::Result<()> {
     // Compensate the opening records before hooks so observers see
     // TurnStarted → UserMessage → terminal, not a user item after the close.
-    compensate_missing_prefix(state, supervisor).await?;
+    let open = compensate_missing_prefix(state, supervisor).await?;
     let fact = match end {
         TurnEnd::Completed | TurnEnd::CompletedWithPendingCompletions => TurnOutcomeFact::Completed,
         TurnEnd::Failed { message, .. } => TurnOutcomeFact::Failed {
@@ -524,14 +504,13 @@ async fn observe_turn_end(
             &fact,
         )
         .await;
-    state
-        .record_turn_terminal(
-            supervisor.thread_id,
-            supervisor.turn_id,
-            supervisor.is_auto_continuation,
-            end,
-        )
-        .await?;
+    // The worker has exited, the supervisor still owns the turn slot and
+    // hooks only observe the outcome. No second interaction replay is needed.
+    if open {
+        state
+            .append_turn_terminal(supervisor.thread_id, supervisor.turn_id, end)
+            .await?;
+    }
     Ok(())
 }
 

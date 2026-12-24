@@ -415,34 +415,54 @@ impl AppState {
         auto_continuation: bool,
         end: &TurnEnd,
     ) -> ark_common::Result<()> {
-        // Narrow query: only turn and gate lifecycle entries are needed, so a
-        // long transcript is never cloned just to close one turn.
-        let events = self.store.replay_interaction_events(thread_id).await?;
-        if events.iter().any(|event| closes_turn(event, turn_id)) {
-            return Ok(());
+        if self
+            .ensure_turn_open(thread_id, turn_id, auto_continuation, 0, &[])
+            .await?
+        {
+            self.append_turn_terminal(thread_id, turn_id, end).await?;
         }
-        if !events.iter().any(|event| starts_turn(event, turn_id)) {
-            // The runner failed before the reactor journaled its start. Record it
-            // now, so the terminal record below always has a counterpart and the
-            // automatic delivery accounting still sees this attempt.
+        Ok(())
+    }
+
+    /// Check the lifecycle once and compensate a missing start. Takes the
+    /// thread/turn ids, continuation flag, recovery attempt and attachment ids.
+    /// Returns Result<bool>: false if the reactor already closed this turn.
+    pub(crate) async fn ensure_turn_open(
+        &self,
+        thread_id: ThreadId,
+        turn_id: TurnId,
+        auto_continuation: bool,
+        auto_recovery: u32,
+        attachment_ids: &[ark_common::AttachmentId],
+    ) -> ark_common::Result<bool> {
+        let events = self.store.replay_interaction_events(thread_id).await?;
+        if events.iter().rev().any(|event| closes_turn(event, turn_id)) {
+            return Ok(false);
+        }
+        if !events.iter().rev().any(|event| starts_turn(event, turn_id)) {
             let started = RuntimeEvent::TurnStarted {
                 seq: 0,
                 thread_id,
                 turn_id,
                 timestamp: Utc::now(),
                 auto_continuation,
-                // The supervisor only synthesizes starts for panic/runner-error
-                // closes, never for the recovery path (which re-registers a
-                // fresh turn), so the recovery counter stays at 0 here.
-                auto_recovery: 0,
-                // The runner failed before it could journal its own start, so no
-                // attachment list was ever recorded for this turn. Reporting an
-                // empty set is honest: this turn referenced nothing.
-                attachment_ids: Vec::new(),
+                auto_recovery,
+                attachment_ids: attachment_ids.to_vec(),
                 attachment_outcomes: Vec::new(),
             };
             self.store.append_event(thread_id, started).await?;
         }
+        Ok(true)
+    }
+
+    /// Append the supervisor outcome for a verified open turn.
+    /// Takes ThreadId, TurnId and &TurnEnd and returns Result<()>.
+    pub(crate) async fn append_turn_terminal(
+        &self,
+        thread_id: ThreadId,
+        turn_id: TurnId,
+        end: &TurnEnd,
+    ) -> ark_common::Result<()> {
         tracing::warn!(
             thread = %thread_id,
             turn = %turn_id,

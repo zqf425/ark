@@ -956,3 +956,41 @@ async fn closing_input_before_inbox_recheck_rejects_late_notices() {
     release.notify_one();
     wait_until_settled(&state, summary.turn_id).await;
 }
+
+#[tokio::test]
+async fn a_failed_recovery_start_preserves_the_attempt() {
+    let d = tempfile::tempdir().unwrap();
+    let s = state_with_runner(d.path(), Arc::new(FailingRunner));
+    let thread = s.store.create_thread("recovery").await.unwrap().thread_id;
+    let turn = ark_common::TurnId::new();
+    let cancel = ark_agent::CancelToken::new();
+    let reg = s.turns.try_register(thread, turn, cancel.clone()).unwrap();
+    spawn_turn(
+        s.clone(),
+        TurnJob {
+            thread_id: thread,
+            turn_id: turn,
+            cancel,
+            source: TurnSource::AutoRecovery {
+                text: "retry".into(),
+                attempt: 2,
+            },
+            steering: reg.steering,
+            notice: reg.notice,
+            input_open: reg.input_open,
+            attachment_ids: vec![],
+        },
+    );
+    wait_until_settled(&s, turn).await;
+    let ev = s.store.replay_interaction_events(thread).await.unwrap();
+    assert!(
+        matches!(
+            ev[0],
+            ark_contract::RuntimeEvent::TurnStarted {
+                auto_recovery: 2,
+                ..
+            }
+        ),
+        "{ev:?}"
+    );
+}

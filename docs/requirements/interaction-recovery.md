@@ -9,8 +9,9 @@
   web 在 detail 水位建立 SSE 前恢复 active turn 与待处理 gate。
 - 当前已实现：arkd 启动时扫描每个 thread 的 turn 生命周期，对遗留非终态 parent turn 幂等追加
   `TurnAborted`，reason 固定为 `runtime restarted before turn could finish`。
-- 当前已实现：supervisor 的终态补偿先回放窄生命周期事件，再按需补 `turn_started` 并追加终态；
-  回放或追加失败会保留 active registry entry，finish、完成计数和后续调度均不执行。shutdown drain
+- 当前已实现：supervisor 收尾只回放一次窄生命周期事件，缺失起点时按原恢复尝试号、附件 ID
+  和自动续跑标记补写 `turn_started`。已有终态仍通知观察钩子，不重复补写终态。
+  回放或追加失败时跳过后续调度，正常运行中释放回合槽位，关机期间保留未收敛记录。shutdown drain
   在超时后仍有未收敛 turn/child 时返回 `runtime_unavailable`，由 serve 向上传播。
 - 当前已实现：模型失败自动恢复从尾部找最近一条与恢复文本匹配的 `User`（跳过其后的 steer 行）做去重，且其后没有 `Assistant` 完成回复；末尾
   `Tool` 结果和失败回合的助手片段不阻止抑制。带图请求中途断流时，恢复回合须将重新授权后解析的图片
