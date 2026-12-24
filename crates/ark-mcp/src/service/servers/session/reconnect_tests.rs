@@ -14,6 +14,9 @@ enum CallMode {
     Ok,
     Closed,
     RemoteError,
+    StalledInitialize,
+    RefusedInitialize,
+    FailedNotification,
 }
 
 struct ScriptedTransport {
@@ -50,6 +53,15 @@ impl McpTransport for ScriptedTransport {
         match req.method.as_str() {
             METHOD_INITIALIZE => {
                 self.initialize_count.fetch_add(1, Ordering::SeqCst);
+                if matches!(self.mode, CallMode::StalledInitialize) {
+                    return std::future::pending().await;
+                }
+                if matches!(self.mode, CallMode::RefusedInitialize) {
+                    return Ok(JsonRpcResponse::err(
+                        req.id,
+                        crate::domain::jsonrpc::JsonRpcError::new(-32603, "refused"),
+                    ));
+                }
                 Ok(JsonRpcResponse::ok(
                     req.id,
                     json!({
@@ -60,7 +72,10 @@ impl McpTransport for ScriptedTransport {
                 ))
             }
             METHOD_TOOLS_CALL => match self.mode {
-                CallMode::Ok => Ok(JsonRpcResponse::ok(
+                CallMode::Ok
+                | CallMode::StalledInitialize
+                | CallMode::RefusedInitialize
+                | CallMode::FailedNotification => Ok(JsonRpcResponse::ok(
                     req.id,
                     json!({ "content": [{ "type": "text", "text": "ok" }], "isError": false }),
                 )),
@@ -79,6 +94,12 @@ impl McpTransport for ScriptedTransport {
     }
 
     async fn notify(&self, _note: JsonRpcNotification) -> Result<()> {
+        if matches!(self.mode, CallMode::FailedNotification) {
+            return Err(ArkError::new(
+                ArkErrorCode::RuntimeUnavailable,
+                "write failed",
+            ));
+        }
         Ok(())
     }
 
@@ -138,6 +159,48 @@ async fn transport_closed_degrades_and_the_next_call_reconnects_without_deadlock
     assert!(recovered.ok, "{}", recovered.content);
     assert!(!session.is_degraded());
     assert_eq!(next.initialize_count.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn probe_timeout_discards_uninitialized_transport_and_retries_handshake() {
+    let session = ServerSession::for_test(test_entry(), ScriptedTransport::new(CallMode::Ok));
+    session.degrade().await;
+    let stalled = ScriptedTransport::new(CallMode::StalledInitialize);
+    session.set_reconnect_transport(stalled.clone()).await;
+    {
+        let _gate = session.lock_gate().await;
+        tokio::time::timeout(Duration::from_millis(40), session.list_tools_holding_gate())
+            .await
+            .expect_err("probe must time out in initialize");
+    }
+    assert_eq!(stalled.initialize_count.load(Ordering::SeqCst), 1);
+    assert!(session.is_degraded());
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !stalled.closed.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("cancelled candidate must be closed");
+
+    let next = ScriptedTransport::new(CallMode::Ok);
+    session.set_reconnect_transport(next.clone()).await;
+    session.call_tool("echo", json!({})).await.unwrap();
+    assert_eq!(next.initialize_count.load(Ordering::SeqCst), 1);
+    assert!(!session.is_degraded());
+}
+
+#[tokio::test]
+async fn failed_handshake_closes_candidate_and_keeps_session_degraded() {
+    let session = ServerSession::for_test(test_entry(), ScriptedTransport::new(CallMode::Ok));
+    session.degrade().await;
+    for mode in [CallMode::RefusedInitialize, CallMode::FailedNotification] {
+        let failed = ScriptedTransport::new(mode);
+        session.set_reconnect_transport(failed.clone()).await;
+        session.list_tools().await.unwrap_err();
+        assert!(session.is_degraded());
+        assert_eq!(failed.close_count.load(Ordering::SeqCst), 1);
+    }
 }
 
 #[tokio::test]

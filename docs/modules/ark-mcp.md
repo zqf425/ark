@@ -17,7 +17,9 @@
   `gate`（上限 15s，忙则报 busy），拿到锁后在同一次持锁内完成 reopen 与 `tools/list`（再单独 15s），
   避免放锁后再抢锁的缝隙。工具调用超时或传输断开（`mcp_transport_closed`）会关闭并标记 session
   degraded；远端业务错误（`mcp_remote_error`）不降级。stdio 把未读完的半行留在 transport 上，
-  下次请求先重连再握手。
+  下次请求先重连再握手。重连期间 session 保持 degraded，候选 transport 仅在收到成功的
+  `initialize` 响应且 `notifications/initialized` 发送成功后才替换共享连接并清除降级标记。
+  握手失败关闭候选连接，超时或取消时由清理守卫异步关闭候选连接。后续探测或工具调用重新握手。
 - cross-plugin 调用必须由 caller 的 `mcp.consume` 显式声明；调用链携带 trace，限制深度为 3，
   并拒绝循环和等待图死锁。
 - `service/host_tool.rs` 的 `PluginTool` 是模型侧适配器：它把总线已发布的 `<plugin_id>.<tool>` 变成

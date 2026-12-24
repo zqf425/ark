@@ -50,6 +50,22 @@ pub(crate) struct Connected {
     pub(crate) tools: Vec<ToolDescriptor>,
 }
 
+/// A timeout can drop the handshake future at any await, bypassing its error
+/// branch. Only the unpublished transport belongs to this cleanup task.
+struct CloseOnCancel(Option<Arc<dyn McpTransport>>);
+
+impl Drop for CloseOnCancel {
+    fn drop(&mut self) {
+        if let Some(transport) = self.0.take() {
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                runtime.spawn(async move {
+                    let _ = transport.close().await;
+                });
+            }
+        }
+    }
+}
+
 impl std::fmt::Debug for ServerSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ServerSession")
@@ -71,7 +87,7 @@ pub(crate) async fn connect(entry: &McpServerEntry, bus: &BusSlot) -> Result<Con
     let transport = build_transport(entry, bus).await?;
     let session = Arc::new(ServerSession {
         server: entry.id.clone(),
-        transport: Mutex::new(transport),
+        transport: Mutex::new(transport.clone()),
         gate: Mutex::new(()),
         next_id: AtomicI64::new(1),
         degraded: std::sync::atomic::AtomicBool::new(false),
@@ -80,7 +96,7 @@ pub(crate) async fn connect(entry: &McpServerEntry, bus: &BusSlot) -> Result<Con
         #[cfg(test)]
         reconnect_with: Mutex::new(None),
     });
-    session.handshake(entry).await?;
+    session.handshake_unlocked(transport.as_ref()).await?;
     let tools = session.list_tools().await?;
     Ok(Connected { session, tools })
 }
@@ -128,11 +144,6 @@ async fn spawn_stdio(entry: &McpServerEntry) -> Result<Arc<dyn McpTransport>> {
 }
 
 impl ServerSession {
-    async fn handshake(&self, entry: &McpServerEntry) -> Result<()> {
-        let _gate = self.gate.lock().await;
-        self.handshake_unlocked(entry).await
-    }
-
     /// Send one request; ids are unique per session and the gate keeps the
     /// request/response pairs aligned on single-stream transports.
     pub(crate) async fn request(
@@ -142,10 +153,8 @@ impl ServerSession {
     ) -> Result<JsonRpcResponse> {
         let _gate = self.gate.lock().await;
         self.reopen_if_degraded().await?;
-        let id = JsonRpcId::Number(self.next_id.fetch_add(1, Ordering::SeqCst));
         let transport = self.transport.lock().await.clone();
-        transport
-            .request(JsonRpcRequest::new(id, method, params))
+        self.request_unlocked(transport.as_ref(), method, params)
             .await
     }
 
@@ -167,50 +176,50 @@ impl ServerSession {
                 build_transport(&self.entry, &self.bus).await?
             }
         };
-        *self.transport.lock().await = transport;
-        self.degraded
-            .store(false, std::sync::atomic::Ordering::SeqCst);
-        if let Err(error) = self.handshake_unlocked(&self.entry).await {
-            self.degraded
-                .store(true, std::sync::atomic::Ordering::SeqCst);
-            return Err(error);
+        let mut cleanup = CloseOnCancel(Some(transport.clone()));
+        let result = self.handshake_unlocked(transport.as_ref()).await;
+        if result.is_ok() {
+            let mut active = self.transport.lock().await;
+            *active = transport;
+            self.degraded.store(false, Ordering::SeqCst);
+        } else {
+            let _ = transport.close().await;
         }
-        Ok(())
+        cleanup.0 = None;
+        result
     }
 
-    async fn handshake_unlocked(&self, entry: &McpServerEntry) -> Result<()> {
+    async fn handshake_unlocked(&self, transport: &dyn McpTransport) -> Result<()> {
         let params = json!({
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {},
             "clientInfo": { "name": CLIENT_NAME, "version": env!("CARGO_PKG_VERSION") },
         });
         let response = self
-            .request_unlocked(METHOD_INITIALIZE, Some(params))
+            .request_unlocked(transport, METHOD_INITIALIZE, Some(params))
             .await?;
         response.into_result().map_err(|err| {
             ArkError::new(
                 err.code,
                 format!(
                     "mcp server {} refused initialize: {}",
-                    entry.id, err.message
+                    self.server, err.message
                 ),
             )
             .with_detail("mcp_handshake_failed")
         })?;
-        let transport = self.transport.lock().await.clone();
-        let _ = transport
+        transport
             .notify(JsonRpcNotification::new("notifications/initialized", None))
-            .await;
-        Ok(())
+            .await
     }
 
     async fn request_unlocked(
         &self,
+        transport: &dyn McpTransport,
         method: &str,
         params: Option<serde_json::Value>,
     ) -> Result<JsonRpcResponse> {
         let id = JsonRpcId::Number(self.next_id.fetch_add(1, Ordering::SeqCst));
-        let transport = self.transport.lock().await.clone();
         transport
             .request(JsonRpcRequest::new(id, method, params))
             .await
@@ -231,11 +240,14 @@ impl ServerSession {
     /// Probe tools while the caller already holds [`Self::lock_gate`].
     pub(crate) async fn list_tools_holding_gate(&self) -> Result<Vec<ToolDescriptor>> {
         self.reopen_if_degraded().await?;
+        let transport = self.transport.lock().await.clone();
         let mut tools = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_TOOL_PAGES {
             let params = cursor.as_ref().map(|value| json!({ "cursor": value }));
-            let response = self.request_unlocked(METHOD_TOOLS_LIST, params).await?;
+            let response = self
+                .request_unlocked(transport.as_ref(), METHOD_TOOLS_LIST, params)
+                .await?;
             let page: ListToolsResult = decode(response, "tools/list")?;
             tools.extend(page.tools);
             match page.next_cursor {
@@ -275,9 +287,11 @@ impl ServerSession {
     /// Release the transport. Safe to call twice.
     #[allow(dead_code)]
     pub(crate) async fn close(&self) -> Result<()> {
-        self.degraded
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        let transport = self.transport.lock().await.clone();
+        let transport = {
+            let active = self.transport.lock().await;
+            self.degraded.store(true, Ordering::SeqCst);
+            active.clone()
+        };
         transport.close().await
     }
 
