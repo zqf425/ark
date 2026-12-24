@@ -86,8 +86,9 @@ checkpoint 的 `last_turn_id` 初始化 `current_turn`；有合法版本化 mark
   部分写或 fsync 失败先按原长度回滚；新建日志还必须 fsync 父目录，失败时删除新文件并再次同步
   父目录。回滚本身不确定时 writer 进入失败态，禁止继续追加。
   child JSONL 的无换行合法尾记录在追加前先分隔，撕裂尾截断，避免两条记录粘行。
-- 删除与 writer 生命周期共用父级锁：删除先关闭并排空已注册 writer，再在父级临界区内移除权威
-  child 记录和目录；删除中的 child 创建、记录追加与事件打开均被 registry 拒绝，取消删除则保留记录。
+- 删除先在 registry 内封锁目标目录及其所有子目录，关闭已注册 writer，并在锁外异步等待这些目录
+  正在进行的冷启动结束，再在父级临界区内移除权威 child 记录和目录。删除中的 child 创建、
+  记录追加与事件打开均被 registry 拒绝，取消删除则保留记录。
   fork 水位超过源日志最大 seq 或源存在 compaction sidecar 时拒绝，child 元数据始终解析到 inlined child 目录。
 - `subscribe` 必须在同一 actor 临界区完成“定水位、读取 backlog、注册 live channel”；慢订阅者
   断开后用 `since_seq` 重连，绝不反压 writer。
@@ -226,8 +227,10 @@ autonomy/reasoning_effort，即 `ThreadRuntimeSettings` 的逐字段平铺；全
 面板与诊断路由按 kind 声明词汇做有界回放（`SessionStore::replay_events_of_kinds`）：只克隆该投影真正
 折叠的事件种类，并在同一条 writer 命令里带回水位，因此响应可以报告与样本同一序列化点的 `last_seq`，
 不必为取一个序号再回放整份日志。`get_thread` 读取 `thread.json`（以及索引缺行时的日志兜底）是阻塞
-I/O，facade 把它放进 `spawn_blocking`，不在异步工作线程上执行。`writer_for` 缓存未命中时先释放
-全局 registry 锁再 `WriterState::open`，避免冷线程解析整份日志时堵住其它 writer 获取。
+I/O，facade 把它放进 `spawn_blocking`，不在异步工作线程上执行。`writer_for` 缓存未命中时先在
+registry 内登记该目录的打开操作，再释放全局锁执行 `WriterState::open`。同目录调用等待并重新
+检查缓存，避免重复执行事务恢复和日志截尾。不同目录可并行打开。注册 actor 前再次检查删除中、
+已删除标记和 `thread.json` 是否存在。成功、失败或异常退出均释放登记并唤醒等待者。
 
 ## 索引现状
 
