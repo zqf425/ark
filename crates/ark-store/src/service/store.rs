@@ -48,24 +48,57 @@ pub(crate) struct ChildDeleteTestGate {
     pub(crate) release: tokio::sync::Notify,
 }
 
+/// How long a streaming delta may leave `index.json` behind the in-memory watermark.
+///
+/// Delta appends already skip `events.jsonl` fsync. Rewriting the pretty index
+/// on every chunk undid that saving: each token paid a temp-file sync, rename
+/// and parent-directory sync. The snapshot is a rebuildable projection, so a
+/// short lag is recovered by startup reconciliation.
+const INDEX_DELTA_SNAPSHOT_INTERVAL: Duration = Duration::from_millis(300);
+
 struct IndexObserver {
     index: Arc<Mutex<ThreadIndex>>,
     snapshot: PathBuf,
+    last_persist: Mutex<std::time::Instant>,
 }
 
 impl WriterObserver for IndexObserver {
     fn appended(&self, event: &ark_contract::RuntimeEvent) {
+        let persist = if crate::domain::items::is_delta_event(event) {
+            self.last_persist
+                .lock()
+                .map(|last| last.elapsed() >= INDEX_DELTA_SNAPSHOT_INTERVAL)
+                .unwrap_or(true)
+        } else {
+            true
+        };
         advance_index(
             &self.index,
             &self.snapshot,
             event.thread_id(),
             event.seq(),
             Some(event.timestamp()),
+            persist,
         );
+        if persist {
+            if let Ok(mut last) = self.last_persist.lock() {
+                *last = std::time::Instant::now();
+            }
+        }
     }
 
     fn rewound(&self, thread: ThreadId, last_seq: u64, last_event_at: Option<DateTime<Utc>>) {
-        advance_index(&self.index, &self.snapshot, thread, last_seq, last_event_at);
+        advance_index(
+            &self.index,
+            &self.snapshot,
+            thread,
+            last_seq,
+            last_event_at,
+            true,
+        );
+        if let Ok(mut last) = self.last_persist.lock() {
+            *last = std::time::Instant::now();
+        }
     }
 }
 
@@ -75,6 +108,7 @@ fn advance_index(
     thread: ThreadId,
     seq: u64,
     at: Option<DateTime<Utc>>,
+    persist: bool,
 ) {
     match index.lock() {
         Ok(mut index) => {
@@ -82,8 +116,10 @@ fn advance_index(
             if let Some(at) = at {
                 index.set_last_event_at(&thread, at);
             }
-            if let Err(error) = save_snapshot(&mut index, snapshot) {
-                tracing::warn!(thread = %thread, %error, "failed to persist the index snapshot");
+            if persist {
+                if let Err(error) = save_snapshot(&mut index, snapshot) {
+                    tracing::warn!(thread = %thread, %error, "failed to persist the index snapshot");
+                }
             }
         }
         Err(error) => tracing::error!(thread = %thread, %error, "index lock poisoned"),
@@ -345,6 +381,7 @@ impl FileSessionStore {
         let observer = Arc::new(IndexObserver {
             index: Arc::clone(&index),
             snapshot: paths.index_file(),
+            last_persist: Mutex::new(std::time::Instant::now()),
         });
         let registry = WriterRegistry::new(config.limits().clone(), diagnostics.clone(), observer);
         Ok(Self {

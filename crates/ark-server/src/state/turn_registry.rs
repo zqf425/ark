@@ -40,12 +40,16 @@ struct TurnRegistryState {
     /// Threads whose manual checkpoint snapshot is in progress. Turn
     /// registration checks this under the same lock as active-slot lookup.
     compactions: std::collections::HashSet<ThreadId>,
+    /// Threads whose rewind rewrite is in progress. Same exclusion as compaction:
+    /// registration stays blocked while the disk transaction runs outside the gate.
+    rewinds: std::collections::HashSet<ThreadId>,
     shutting_down: bool,
 }
 
 impl TurnRegistryState {
     fn registration_busy(&self, thread_id: ThreadId) -> bool {
         self.compactions.contains(&thread_id)
+            || self.rewinds.contains(&thread_id)
             || self
                 .slots
                 .values()
@@ -57,6 +61,7 @@ impl TurnRegistryState {
             slots: HashMap::new(),
             finished: VecDeque::new(),
             compactions: std::collections::HashSet::new(),
+            rewinds: std::collections::HashSet::new(),
             shutting_down: false,
         }
     }
@@ -67,6 +72,9 @@ struct TurnSlot {
     cancel: CancelToken,
     steering: Arc<SteerQueue>,
     notice: Arc<NoticeQueue>,
+    /// False once the reactor has returned. The slot stays registered until
+    /// hooks finish, but steer/notice injection must stop accepting work.
+    accepting_input: bool,
 }
 
 pub struct CompactionReservation {
@@ -77,6 +85,17 @@ pub struct CompactionReservation {
 impl Drop for CompactionReservation {
     fn drop(&mut self) {
         self.registry.lock().compactions.remove(&self.thread_id);
+    }
+}
+
+pub struct RewindReservation {
+    registry: Arc<TurnRegistry>,
+    thread_id: ThreadId,
+}
+
+impl Drop for RewindReservation {
+    fn drop(&mut self) {
+        self.registry.lock().rewinds.remove(&self.thread_id);
     }
 }
 
@@ -145,6 +164,7 @@ impl TurnRegistry {
                 cancel,
                 steering: Arc::clone(&steering),
                 notice: Arc::clone(&notice),
+                accepting_input: true,
             },
         );
         self.latest_by_thread
@@ -194,6 +214,21 @@ impl TurnRegistry {
         }
         guard.compactions.insert(thread_id);
         Some(CompactionReservation {
+            registry: Arc::clone(self),
+            thread_id,
+        })
+    }
+
+    /// Reserve one thread for a rewind rewrite. Same lease pattern as
+    /// [`Self::reserve_compaction`]: the gate is held only while taking the
+    /// reservation, then disk I/O runs without blocking other threads' turns.
+    pub fn reserve_rewind(self: &Arc<Self>, thread_id: ThreadId) -> Option<RewindReservation> {
+        let mut guard = self.lock();
+        if guard.registration_busy(thread_id) {
+            return None;
+        }
+        guard.rewinds.insert(thread_id);
+        Some(RewindReservation {
             registry: Arc::clone(self),
             thread_id,
         })
@@ -304,7 +339,7 @@ impl TurnRegistry {
         if slot.summary.thread_id != thread_id {
             return Err(SteerError::NotFound);
         }
-        if slot.summary.ended_at.is_some() {
+        if slot.summary.ended_at.is_some() || !slot.accepting_input {
             return Err(SteerError::Finished);
         }
         if !slot.steering.push_with_attachments(text, attachment_ids) {
@@ -320,14 +355,24 @@ impl TurnRegistry {
     /// that turn -- the caller then falls back to the turn-boundary inbox.
     pub fn enqueue_child_notice(&self, thread_id: ThreadId, notice: NoticeEntry) -> bool {
         let guard = self.lock();
-        let Some(slot) = guard
-            .slots
-            .values()
-            .find(|slot| slot.summary.thread_id == thread_id && slot.summary.ended_at.is_none())
-        else {
+        let Some(slot) = guard.slots.values().find(|slot| {
+            slot.summary.thread_id == thread_id
+                && slot.summary.ended_at.is_none()
+                && slot.accepting_input
+        }) else {
             return false;
         };
         slot.notice.push(notice)
+    }
+
+    /// Stop steer and notice injection after the reactor has returned.
+    ///
+    /// The slot remains registered until [`Self::finish`] so hooks still observe
+    /// an in-flight turn, but a 202 here would queue work nobody will consume.
+    pub fn stop_accepting_input(&self, turn_id: TurnId) {
+        if let Some(slot) = self.lock().slots.get_mut(&turn_id) {
+            slot.accepting_input = false;
+        }
     }
 
     /// Trip the turn's cancel token, if the turn is still known.

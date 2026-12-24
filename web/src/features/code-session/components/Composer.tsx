@@ -267,6 +267,7 @@ export function Composer({
   // Per-thread queued drafts: filled by 「排队」 during a live turn, flushed in
   // order while idle. Transient failures retry after a short delay; permanent
   // rejections stay queued until the user edits or removes them.
+  const submitting = useRef(false)
   const [deliveryMode, setDeliveryMode] = useState<RunningDeliveryMode>('steer')
   const [attachments, setAttachments] = useState<PickedAttachment[]>([])
   const [uploading, setUploading] = useState(false)
@@ -383,8 +384,9 @@ export function Composer({
     void send(queuedHead.text, []).then((result) => {
       if (draining.current === request) {
         draining.current = null
-        if (result === 'retry') retryAt.current = { ...request, at: Date.now() + QUEUE_RETRY_MS }
-        else retryAt.current = null
+        if (result === 'retry' || result === 'conflict') {
+          retryAt.current = { ...request, at: Date.now() + QUEUE_RETRY_MS }
+        } else retryAt.current = null
         if (result === 'permanent') pausedHead.current = request
         setQueueRetryVersion((version) => version + 1)
       }
@@ -431,6 +433,7 @@ export function Composer({
    */
   const submit = async (): Promise<void> => {
     if (!canSendToThread(threadId, draft, streamStatus, pendingStart)) return
+    if (submitting.current) return
     const raw = draftText
     if (!raw.trim()) return
     if (live && deliveryMode === 'queue') {
@@ -438,43 +441,48 @@ export function Composer({
       return
     }
     const text = composeWithSkills(selectedSkills, raw)
-    // The new-task page has no thread yet: the picked attachments ride the
-    // create+start delivery below (associated after the thread exists).
-    if (!pendingStart) {
-      const ids = attachments.map((picked) => picked.id)
-      // The runtime rejects turn starts and steers that carry unassociated
-      // attachment ids, so every picked id is linked to the thread right before
-      // the delivery — same flow for a fresh turn and a live steer.
-      if (ids.length > 0 && threadId) {
-        try {
-          for (const id of ids) await associateAttachment(threadId, id)
-        } catch (error) {
-          setCommandError(describeError(error, translateNow))
-          return
+    submitting.current = true
+    try {
+      // The new-task page has no thread yet: the picked attachments ride the
+      // create+start delivery below (associated after the thread exists).
+      if (!pendingStart) {
+        const ids = attachments.map((picked) => picked.id)
+        // The runtime rejects turn starts and steers that carry unassociated
+        // attachment ids, so every picked id is linked to the thread right before
+        // the delivery — same flow for a fresh turn and a live steer.
+        if (ids.length > 0 && threadId) {
+          try {
+            for (const id of ids) await associateAttachment(threadId, id)
+          } catch (error) {
+            setCommandError(describeError(error, translateNow))
+            return
+          }
         }
+        const result = live ? await steer(text, ids) : await send(text, ids)
+        if (result === 'accepted') {
+          // Clear only the text that was actually sent; anything typed during the
+          // request stays in the draft and a failure keeps everything.
+          if (threadId && useCodeSessionStore.getState().drafts[threadId] === raw) clearDraft(threadId)
+          setAttachments([])
+          setSelectedSkills([])
+          setCommandError(null)
+          set(false)
+        }
+        return
       }
-      const result = live ? await steer(text, ids) : await send(text, ids)
-      if (result === 'accepted') {
-        // Clear only the text that was actually sent; anything typed during the
-        // request stays in the draft and a failure keeps everything.
-        if (threadId && useCodeSessionStore.getState().drafts[threadId] === raw) clearDraft(threadId)
+      if (!onPendingStart) return
+      const ok = await onPendingStart(text, attachments.map((picked) => picked.id))
+      if (ok) {
+        // Same failure rule as the thread path: only a delivered draft is
+        // dropped, so a failed create keeps the text for the next attempt.
+        if (useCodeSessionStore.getState().drafts[NEW_TASK_DRAFT_KEY] === raw) clearDraft(NEW_TASK_DRAFT_KEY)
         setAttachments([])
         setSelectedSkills([])
         setCommandError(null)
         set(false)
       }
-      return
-    }
-    if (!onPendingStart) return
-    const ok = await onPendingStart(text, attachments.map((picked) => picked.id))
-    if (ok) {
-      // Same failure rule as the thread path: only a delivered draft is
-      // dropped, so a failed create keeps the text for the next attempt.
-      if (useCodeSessionStore.getState().drafts[NEW_TASK_DRAFT_KEY] === raw) clearDraft(NEW_TASK_DRAFT_KEY)
-      setAttachments([])
-      setSelectedSkills([])
-      setCommandError(null)
-      set(false)
+    } finally {
+      submitting.current = false
     }
   }
 

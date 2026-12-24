@@ -26,7 +26,7 @@
  * point), and the row that is streaming right now is by construction the newest
  * activity row, so it always stays visible.
  */
-import { memo, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import type { ThreadItem } from '../../../shared/contracts'
 import { useI18n } from '../../../shared/i18n'
 import type { TurnGroup } from '../state/selectors'
@@ -73,12 +73,12 @@ function useOpenWrittenFile(writtenPaths: readonly string[]): (path: string) => 
   const selectFile = useCodeSessionStore((s) => s.selectFile)
   const pathsRef = useRef(writtenPaths)
   pathsRef.current = writtenPaths
-  return (path: string) => {
+  return useCallback((path: string) => {
     // Belt and suspenders: only files this turn actually wrote open. The
     // renderer already gates on the same whitelist; this keeps the store
     // write honest even if a chip slips through with a stale prop.
     if (pathsRef.current.includes(path)) selectFile(path)
-  }
+  }, [selectFile])
 }
 
 /**

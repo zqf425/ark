@@ -47,6 +47,10 @@ function backoffMs(attempt: number): number {
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve()
+      return
+    }
     const timer = setTimeout(finish, ms)
     function finish(): void {
       clearTimeout(timer)

@@ -110,7 +110,7 @@ per-thread supervisor；lag 时扫描线程并由持久 inbox 去重恢复。启
 自动恢复（`TurnSource::AutoRecovery`）同样复用 `AgentTurnRunner`，但它重发的是**线程里已有的请求**：
 失败回合在模型调用死掉前已经把用户消息落盘，`conversation_history` 会把它重放。因此组合根在
 `prepare_parent_turn` 里先经 `answered_after_last_user` 与 `prepare_user_message`
-从尾部找最近 `User`。文本完全相等或以 `文本\n` 开头（用户条目可能带有附件预览），
+从尾部找最近一条与恢复文本匹配的 `User`（跳过其后的 steer 行）。文本完全相等或以 `文本\n` 开头（用户条目可能带有附件预览），
 且其后没有**成功终结回合**的 `Assistant` 回复时，就**不再** `push_user_message`，
 恢复回合只写 Notice 与 `turn_started.auto_recovery`。其后的 `Tool` 行不视为完成回复，不阻止
 抑制。判定必须按回合终态而不是 item 状态：reactor 在失败路径也把流式项收尾成 `Completed`，

@@ -152,7 +152,7 @@ impl ServerSession {
     }
 
     /// Read every page of `tools/list`.
-    async fn list_tools(&self) -> Result<Vec<ToolDescriptor>> {
+    pub(crate) async fn list_tools(&self) -> Result<Vec<ToolDescriptor>> {
         let mut tools = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_TOOL_PAGES {

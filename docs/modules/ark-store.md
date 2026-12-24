@@ -236,7 +236,9 @@ I/O，facade 把它放进 `spawn_blocking`，不在异步工作线程上执行�
 
 索引行除 `indexed_seq` 水位外还投影 `last_event_at`（最新权威事件的时间戳）。`append_event`
 在推进水位的同时写入它，rewind 用截断后日志的尾部事件时间重算，启动 reconcile 用同一次日志解析的
-尾部回填——三条路径都取事件自身时间，不取写入时的墙钟，列表排序由此跨重启稳定。`ThreadIndex::sorted`
+尾部回填——三条路径都取事件自身时间，不取写入时的墙钟，列表排序由此跨重启稳定。
+内存水位对每条 append（含流式 delta）立即更新；`index.json` 快照对非 delta 与 rewind 立即落盘，
+对流式 delta 按 300ms 节流。索引是可重建投影，节流窗口内的崩溃由启动 reconcile 按权威日志补齐。`ThreadIndex::sorted`
 按（archived、`last_event_at ?? updated_at` 降序、thread_id）排序；重命名等只触碰 `updated_at` 的
 元数据操作不会把一个没有新事件的线程顶到正在流式输出的线程前面。
 重命名、归档和运行时设置刷新索引时只更新元数据字段；`indexed_seq`、`last_event_at`、状态与

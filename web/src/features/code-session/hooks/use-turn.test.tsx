@@ -50,7 +50,7 @@ describe('useTurn failure classification', () => {
     ['validation_error', 400, 'permanent'],
     ['not_found', 404, 'permanent'],
     ['unknown', 401, 'permanent'],
-    ['conflict', 409, 'permanent']
+    ['conflict', 409, 'conflict']
   ] as const)('classifies %s HTTP %i as %s', async (code, status, expected) => {
     const result = await deliverAfter(new ApiError({ code, status, message: 'rejected' }))
     expect(result).toBe(expected)

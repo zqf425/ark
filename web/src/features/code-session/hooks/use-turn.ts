@@ -16,12 +16,13 @@ function describe(error: unknown): string {
   return describeError(error, translateNow)
 }
 
-export type TurnSendResult = 'accepted' | 'retry' | 'permanent'
+export type TurnSendResult = 'accepted' | 'retry' | 'conflict' | 'permanent'
 
 function failureResult(error: unknown): TurnSendResult {
   // A transport failure can happen after arkd accepted the turn. Resending
   // would duplicate user work without an explicit idempotency contract.
   if (!(error instanceof ApiError)) return 'permanent'
+  if (error.status === 409) return 'conflict'
   return error.status >= 500 || error.status === 408 || error.status === 425 || error.status === 429
     ? 'retry'
     : 'permanent'

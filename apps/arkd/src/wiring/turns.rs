@@ -592,10 +592,15 @@ pub(super) fn prepare_user_message(
     if answered || !matches!(source, TurnSource::AutoRecovery { .. }) {
         return Some(message);
     }
-    let Some(previous) = history
-        .iter_mut()
-        .rfind(|m| m.role == ark_ports::ModelRole::User)
-    else {
+    // A steer is also a User row. Matching only the trailing User made recovery
+    // re-persist the original request after `user, steer` histories.
+    let Some(previous) = history.iter_mut().rev().find(|m| {
+        m.role == ark_ports::ModelRole::User
+            && (m.content == text
+                || m.content
+                    .strip_prefix(text)
+                    .is_some_and(|rest| rest.starts_with('\n')))
+    }) else {
         return Some(message);
     };
     if previous.content == text
