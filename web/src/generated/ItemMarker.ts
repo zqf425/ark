@@ -7,4 +7,4 @@
  * masquerade as generated state (or hide real checkpoints after a render-format
  * change).
  */
-export type ItemMarker = "context_checkpoint";
+export type ItemMarker = "context_checkpoint" | "undelivered_steering";

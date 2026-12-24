@@ -9,6 +9,8 @@ pub mod delegation;
 #[cfg(test)]
 mod derived_recovery_tests;
 pub mod im;
+#[cfg(test)]
+mod index_throttle_tests;
 pub mod memory;
 #[cfg(test)]
 mod recovery_blocker_tests;

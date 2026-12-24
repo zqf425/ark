@@ -610,6 +610,7 @@ async fn start_if_eligible(
         cancel,
         steering: registration.steering,
         notice: registration.notice,
+        input_open: registration.input_open,
         // A continuation is system-origin: it consumes a child-completion
         // inbox, not a user message, so it never references attachments.
         attachment_ids: Vec::new(),

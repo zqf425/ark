@@ -495,4 +495,71 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::CONFLICT);
     }
+
+    #[tokio::test]
+    async fn rewind_disk_truncate_does_not_block_other_thread_registration() {
+        let dir = TempDir::new();
+        let sessions = Arc::new(
+            FileSessionStore::open(
+                StoreConfig::new(dir.path()).with_limits(StoreLimits::for_tests()),
+            )
+            .expect("open test store"),
+        );
+        let (thread, discarded_turn, _) = thread_with_two_turns(&sessions).await;
+        let other = sessions
+            .create_thread("other")
+            .await
+            .expect("other thread")
+            .thread_id;
+        let gated = crate::api::handlers::test_support::GatedStore::new(
+            sessions.clone() as Arc<dyn SessionStore>
+        );
+        gated.rewind.enable();
+        let state = AppState::new(
+            gated.clone(),
+            Arc::new(EmptyTools),
+            Arc::new(ConfigStore::new(RuntimeConfig::default())),
+            Arc::new(UsageRecorder::new()),
+            Arc::new(PendingRunner),
+            dir.path().to_path_buf(),
+            "test",
+        );
+        let entered = gated.rewind.entered.notified();
+        let rewind_task = tokio::spawn(rewind(
+            State(state.clone()),
+            Path(thread.to_string()),
+            Json(ark_contract::RewindRequest {
+                turn_id: Some(discarded_turn),
+                seq: None,
+            }),
+        ));
+        tokio::time::timeout(std::time::Duration::from_secs(1), entered)
+            .await
+            .expect("rewind reaches the disk truncate");
+
+        let other_start = tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            crate::service::start_turn(&state, other, "new work".into(), Vec::new()),
+        )
+        .await;
+        let same_start =
+            crate::service::start_turn(&state, thread, "blocked".into(), Vec::new()).await;
+        gated.rewind.resume();
+        assert!(
+            other_start.is_ok(),
+            "rewind disk work must not hold the global registration gate"
+        );
+        assert!(
+            other_start.expect("other thread start finished").is_ok(),
+            "another thread must still register while rewind truncates"
+        );
+        assert_eq!(
+            same_start.expect_err("same thread stays reserved").code,
+            ArkErrorCode::Conflict
+        );
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(1), rewind_task)
+            .await
+            .expect("rewind settles");
+        state.begin_shutdown();
+    }
 }

@@ -39,11 +39,14 @@
   不一致按 404 处理（与 steer、child-run 单路由的归属校验一致）；turn id 不是跨线程可读的全局句柄。
 - steer 与回合起点共用同一 `TurnRequest` 信封与同一附件授权裁决：`enqueue_steering` 前先
   `authorize_turn_attachments`（按本线程关联事件，未关联统一 404），id 随文本进入同一条
-  `SteerEntry`，不存在第二条附件通道。reactor 返回后立刻停止接受 steer/notice，此后
-  `/steer` 返回 409，不再 202 入队；槽位仍保留到 hooks 结束才写 `ended_at`。队列里尚未被模型消费的更正写成 Notice
-  （`undelivered steering: …`），不写 `turn_steered`，避免 journal 声称模型已看到。
-  runner 在 `prepare` 之前失败时，监督器在补 `turn_started`/终态之外，若该回合还没有
-  `UserMessage`，按启动时的用户文本补写一条，避免 202 清草稿后原文从画布消失。
+  `SteerEntry`，不存在第二条附件通道。reactor 停止 stage 之后、`finish_parent_turn` 复查
+  durable inbox 之前立刻停止接受 steer/notice，此后 `/steer` 返回 409，不再 202 入队；
+  晚到的 `child_completed` 因此走持久 inbox 与自动续跑，而不会注入已结束的回合。槽位仍保留到
+  hooks 结束才写 `ended_at`。队列里尚未被模型消费的更正写成 Notice
+  （`ItemMarker::UndeliveredSteering`，正文为原文），不写 `turn_steered`，避免 journal 声称模型已看到。
+  runner 在 `prepare` 之前失败时，监督器在 hooks 与终态落盘之前先补 `turn_started`，再按启动时的
+  用户文本补写缺失的 `UserMessage`（含附件 outcomes），保证持久顺序为
+  `TurnStarted` → `UserMessage` → 终态，避免 202 清草稿后原文从画布消失。
 - `workspace_gate` 是全进程串行启动与线程删除提交门，锁内只做注册表变更、单线程元数据读写与
   删除提交，不得 await 模型/工具等长耗时动作或全量事件回放。附件授权
   （`authorize_turn_attachments`，回放整段事件日志）在取锁前完成。回合注册的存在性检查已移出锁外：

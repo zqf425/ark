@@ -14,9 +14,9 @@ child-runs 系列曾有的 camelCase 例外已随生成类型管线移除；子�
 `ResumeChildRequest.text` 是必填字符串，生成类型与 Web 调用均要求传入。缺失字段在反序列化时
 默认成空串，便于 HTTP 边界对缺失、空白消息统一返回 `validation_error`。
 
-`ThreadItem.marker`（`ItemMarker::ContextCheckpoint`）是系统生成条目的结构化标识，取代按文本
+`ThreadItem.marker`（`ItemMarker::ContextCheckpoint`、`ItemMarker::UndeliveredSteering`）是系统生成条目的结构化标识，取代按文本
 前缀识别；判定入口是 `ThreadItem::is_context_checkpoint`（对历史无 marker 条目按前缀兜底，且
-gated 在 `Notice` kind 上）。取消原因词表与自治权词表不在本 crate：它们是纯共享词汇，宿主为
+gated 在 `Notice` kind 上）。`UndeliveredSteering` 的 Notice 正文是未被模型消费的 steer 原文，渲染层按 i18n 加标签。取消原因词表与自治权词表不在本 crate：它们是纯共享词汇，宿主为
 `ark-common`（`CancelReason`、`Autonomy`，见其模块文档）。
 
 `TurnRequest.text` 的 UTF-8 字节数上限由 `MAX_TURN_TEXT_BYTES` 定义为 1 MiB；HTTP 边界在创建回合前执行该校验。

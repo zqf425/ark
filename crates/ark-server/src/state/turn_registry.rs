@@ -72,9 +72,9 @@ struct TurnSlot {
     cancel: CancelToken,
     steering: Arc<SteerQueue>,
     notice: Arc<NoticeQueue>,
-    /// False once the reactor has returned. The slot stays registered until
-    /// hooks finish, but steer/notice injection must stop accepting work.
-    accepting_input: bool,
+    /// False once the reactor has stopped staging. The slot stays registered
+    /// until hooks finish, but steer/notice injection must stop accepting work.
+    accepting_input: Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub struct CompactionReservation {
@@ -157,6 +157,7 @@ impl TurnRegistry {
         };
         let steering = Arc::new(SteerQueue::new());
         let notice = Arc::new(NoticeQueue::new());
+        let accepting_input = Arc::new(std::sync::atomic::AtomicBool::new(true));
         guard.slots.insert(
             turn_id,
             TurnSlot {
@@ -164,7 +165,7 @@ impl TurnRegistry {
                 cancel,
                 steering: Arc::clone(&steering),
                 notice: Arc::clone(&notice),
-                accepting_input: true,
+                accepting_input: Arc::clone(&accepting_input),
             },
         );
         self.latest_by_thread
@@ -175,6 +176,7 @@ impl TurnRegistry {
             summary,
             steering,
             notice,
+            input_open: accepting_input,
         })
     }
 
@@ -339,7 +341,11 @@ impl TurnRegistry {
         if slot.summary.thread_id != thread_id {
             return Err(SteerError::NotFound);
         }
-        if slot.summary.ended_at.is_some() || !slot.accepting_input {
+        if slot.summary.ended_at.is_some()
+            || !slot
+                .accepting_input
+                .load(std::sync::atomic::Ordering::SeqCst)
+        {
             return Err(SteerError::Finished);
         }
         if !slot.steering.push_with_attachments(text, attachment_ids) {
@@ -358,20 +364,23 @@ impl TurnRegistry {
         let Some(slot) = guard.slots.values().find(|slot| {
             slot.summary.thread_id == thread_id
                 && slot.summary.ended_at.is_none()
-                && slot.accepting_input
+                && slot
+                    .accepting_input
+                    .load(std::sync::atomic::Ordering::SeqCst)
         }) else {
             return false;
         };
         slot.notice.push(notice)
     }
 
-    /// Stop steer and notice injection after the reactor has returned.
+    /// Stop steer and notice injection after the reactor has stopped staging.
     ///
     /// The slot remains registered until [`Self::finish`] so hooks still observe
     /// an in-flight turn, but a 202 here would queue work nobody will consume.
     pub fn stop_accepting_input(&self, turn_id: TurnId) {
-        if let Some(slot) = self.lock().slots.get_mut(&turn_id) {
-            slot.accepting_input = false;
+        if let Some(slot) = self.lock().slots.get(&turn_id) {
+            slot.accepting_input
+                .store(false, std::sync::atomic::Ordering::SeqCst);
         }
     }
 

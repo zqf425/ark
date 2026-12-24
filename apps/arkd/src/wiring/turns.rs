@@ -253,7 +253,13 @@ impl TurnRunner for AgentTurnRunner {
                 .await;
         }
         job.notice.mark_seen(inbox.notification_ids());
-        let outcome = reactor.run().await?;
+        let outcome = reactor.run().await;
+        // Close steer/notice injection before the inbox recheck. A completion
+        // that lands after this point must miss the queue and fall back to
+        // the durable continuation path.
+        job.input_open
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        let outcome = outcome?;
         Ok(finish_parent_turn(
             outcome,
             self.store.as_ref(),

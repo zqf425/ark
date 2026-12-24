@@ -3,6 +3,7 @@ import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import { useCodeSessionStore } from '../state/store'
+import { ApiError } from '../../../shared/api/client'
 import { startTurn } from '../api/turns-api'
 import { Composer } from './Composer'
 
@@ -51,5 +52,49 @@ describe('Composer turn delivery recovery', () => {
     })
     expect(startTurn).toHaveBeenCalledTimes(1)
     expect(useCodeSessionStore.getState().queuedMessages[THREAD_ID]).toHaveLength(1)
+  })
+
+  it('retries a queued drain after HTTP 409 and does not pause the head', async () => {
+    vi.useFakeTimers()
+    installBrowserStubs()
+    useCodeSessionStore.setState({
+      drafts: {}, queuedMessages: {}, sending: false, streamStatus: 'open', activeTurnId: null, commandError: null
+    })
+    useCodeSessionStore.getState().queueMessage(THREAD_ID, 'retry after conflict')
+    vi.mocked(startTurn)
+      .mockRejectedValueOnce(new ApiError({ code: 'conflict', status: 409, message: 'busy' }))
+      .mockResolvedValueOnce({ turn_id: 't1', thread_id: THREAD_ID, state: 'running', started_at: '2026-01-01T00:00:00Z' })
+    harness = await mountWithProviders(<Composer threadId={THREAD_ID} />)
+    await settle()
+    expect(startTurn).toHaveBeenCalledTimes(1)
+    expect(useCodeSessionStore.getState().queuedMessages[THREAD_ID]).toHaveLength(1)
+    await act(async () => {
+      vi.advanceTimersByTime(500)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await settle()
+    expect(startTurn).toHaveBeenCalledTimes(2)
+    expect(useCodeSessionStore.getState().queuedMessages[THREAD_ID] ?? []).toHaveLength(0)
+  })
+
+  it('keeps the draft and reports an error when a manual send hits HTTP 409', async () => {
+    installBrowserStubs()
+    useCodeSessionStore.setState({
+      drafts: { [THREAD_ID]: 'keep me' }, queuedMessages: {}, sending: false, streamStatus: 'open',
+      activeTurnId: null, commandError: null
+    })
+    vi.mocked(startTurn).mockRejectedValue(new ApiError({ code: 'conflict', status: 409, message: 'busy' }))
+    harness = await mountWithProviders(<Composer threadId={THREAD_ID} />)
+    await settle()
+    const input = harness.host.querySelector<HTMLTextAreaElement>('.ark-composer__input')
+    if (!input) throw new Error('composer textarea not mounted')
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await Promise.resolve()
+    })
+    await settle()
+    expect(useCodeSessionStore.getState().drafts[THREAD_ID]).toBe('keep me')
+    expect(useCodeSessionStore.getState().commandError).toBeTruthy()
   })
 })

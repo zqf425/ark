@@ -36,6 +36,9 @@ pub enum ItemKind {
 pub enum ItemMarker {
     /// Rendered context checkpoint produced by compaction (`ark-agent`).
     ContextCheckpoint,
+    /// A steer accepted with 202 that the reactor never consumed. The item
+    /// text is the original correction; the renderer localizes the label.
+    UndeliveredSteering,
 }
 
 /// Lifecycle of an item. Streaming text keeps `Streaming` until the turn or the

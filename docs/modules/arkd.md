@@ -100,7 +100,9 @@ source 注入 reactor。父回合成功后再追加 completion acknowledgement�
 
 组合根在 delegation hydrate 前订阅 completion wakeup，listener 先调用 `ark_server::deliver_child_notice_now`
 尝试把结果注入当前活动父回合；成功则不排程自动续跑，失败才转发给 `ark-server` 的
-per-thread supervisor；lag 时扫描线程并由持久 inbox 去重恢复。启动和 `subagents.auto_continue` 热开启
+per-thread supervisor；lag 时扫描线程并由持久 inbox 去重恢复。`AgentTurnRunner::run_turn` 在
+`reactor.run` 返回后、`finish_parent_turn` 复查 durable inbox 之前关闭该回合的 steer/notice 接收，
+使复查之后到达的完成通知注入失败并走持久 inbox 兜底。启动和 `subagents.auto_continue` 热开启
 同样扫描未确认 inbox。启动扫描在策略关闭时本次不投递，但若确有未确认通知，会以
 `auto_continue_disabled`（或 `subagents_disabled` / `automatic_followups_disabled`）为原因记一条汇总
 `INFO`，避免"开关关着"和"唤醒丢失"在日志上无法区分（见 [ark-server](ark-server.md)）。自动 continuation 复用 `AgentTurnRunner`，以独立 system-source 作业类型启动，
