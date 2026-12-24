@@ -37,11 +37,11 @@ export type TurnApi = {
 }
 
 export function useTurn(threadId: string | null): TurnApi {
-  const sending = useCodeSessionStore((s) => s.sending)
+  const sending = useCodeSessionStore((s) => (threadId ? Boolean(s.sendingByThread[threadId]) : s.sending))
   const interrupting = useCodeSessionStore((s) => s.interrupting)
-  const setSending = useCodeSessionStore((s) => s.setSending)
+  const setThreadSending = useCodeSessionStore((s) => s.setThreadSending)
   const setInterrupting = useCodeSessionStore((s) => s.setInterrupting)
-  const setCommandError = useCodeSessionStore((s) => s.setCommandError)
+  const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
   const streamStatus = useCodeSessionStore((s) => s.streamStatus)
   const activeTurnId = useCodeSessionStore((s) => s.activeTurnId)
 
@@ -50,51 +50,51 @@ export function useTurn(threadId: string | null): TurnApi {
       const trimmed = text.trim()
       if (!threadId || !trimmed || sending) return 'permanent'
 
-      setSending(true)
-      setCommandError(null)
+      setThreadSending(threadId, true)
+      setThreadCommandError(threadId, null)
       try {
         await startTurn(threadId, { text: trimmed, attachment_ids: attachmentIds })
         return 'accepted'
       } catch (error) {
-        setCommandError(describe(error))
+        setThreadCommandError(threadId, describe(error))
         return failureResult(error)
       } finally {
-        setSending(false)
+        setThreadSending(threadId, false)
       }
     },
-    [sending, setCommandError, setSending, threadId]
+    [sending, setThreadCommandError, setThreadSending, threadId]
   )
 
   const interrupt = useCallback(async (): Promise<void> => {
     if (!threadId || !activeTurnId || interrupting) return
     setInterrupting(true)
-    setCommandError(null)
+    setThreadCommandError(threadId, null)
     try {
       await interruptTurn(threadId, activeTurnId)
     } catch (error) {
-      setCommandError(describe(error))
+      setThreadCommandError(threadId, describe(error))
     } finally {
       setInterrupting(false)
     }
-  }, [activeTurnId, interrupting, setCommandError, setInterrupting, threadId])
+  }, [activeTurnId, interrupting, setThreadCommandError, setInterrupting, threadId])
 
   const steer = useCallback(
     async (text: string, attachmentIds: string[] = []): Promise<TurnSendResult> => {
       const trimmed = text.trim()
       if (!threadId || !activeTurnId || !trimmed || sending) return 'permanent'
-      setSending(true)
-      setCommandError(null)
+      setThreadSending(threadId, true)
+      setThreadCommandError(threadId, null)
       try {
         await steerTurn(threadId, activeTurnId, { text: trimmed, attachment_ids: attachmentIds })
         return 'accepted'
       } catch (error) {
-        setCommandError(describe(error))
+        setThreadCommandError(threadId, describe(error))
         return failureResult(error)
       } finally {
-        setSending(false)
+        setThreadSending(threadId, false)
       }
     },
-    [activeTurnId, sending, setCommandError, setSending, threadId]
+    [activeTurnId, sending, setThreadCommandError, setThreadSending, threadId]
   )
 
   return {

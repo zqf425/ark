@@ -449,6 +449,14 @@ impl NoticeQueue {
         true
     }
 
+    /// Notification ids this turn already owns, including seed inbox entries.
+    pub fn seen_ids(&self) -> std::collections::HashSet<String> {
+        self.seen
+            .lock()
+            .map(|seen| seen.clone())
+            .unwrap_or_default()
+    }
+
     /// Take everything queued so far, in arrival order.
     pub fn drain(&self) -> Vec<NoticeEntry> {
         let Ok(mut pending) = self.pending.lock() else {

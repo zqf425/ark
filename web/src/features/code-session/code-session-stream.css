@@ -85,6 +85,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
 }
 
 .ark-stream__hint {

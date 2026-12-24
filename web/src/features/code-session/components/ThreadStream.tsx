@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, EmptyState, Icon } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import { useCodeSessionStore } from '../state/store'
@@ -104,7 +104,7 @@ function useStickToBottom(threadId: string | null, detailReady: boolean): {
   return { scrollRef, contentRef, atBottom, scrollToBottom }
 }
 
-export function ThreadStream({
+export const ThreadStream = memo(function ThreadStream({
   threadId,
   onCreateThread
 }: {
@@ -142,7 +142,7 @@ export function ThreadStream({
   const foldedCount = Math.min(inheritedCount, itemOrder.length)
   const visibleItemView = useMemo<ItemView>(
     () => (showInherited || foldedCount === 0 ? itemView : splitInheritedPrefix(itemView, foldedCount).visible),
-    [itemView, foldedCount, showInherited]
+    [itemView.itemOrder, itemView.itemsById, foldedCount, showInherited]
   )
   const turnView = useMemo<TurnView>(
     () => ({
@@ -384,4 +384,4 @@ export function ThreadStream({
       </div>
     </section>
   )
-}
+})

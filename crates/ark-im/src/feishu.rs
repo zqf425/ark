@@ -40,6 +40,11 @@ use crate::domain::{chunk_text, truncate_inbound, InboundMessage};
 use crate::InboundSender;
 
 const EVENT_CHUNK_TTL: Duration = Duration::from_secs(10);
+/// Upper bound on one chunked event's part count. A larger `sum` is dropped
+/// instead of preallocating an unbounded vector.
+const MAX_EVENT_CHUNKS: usize = 256;
+/// Upper bound on in-flight chunked messages kept by one connection.
+const MAX_CHUNK_MESSAGES: usize = 64;
 /// Per-request client deadline for the REST calls (config pull, token, send).
 const REST_TIMEOUT: Duration = Duration::from_secs(15);
 /// Reconnect floor; the ceiling comes from the gateway's own config.
@@ -190,12 +195,18 @@ struct ChunkCache {
 
 impl ChunkCache {
     fn merge(&mut self, message_id: &str, sum: usize, seq: usize, data: &[u8]) -> Option<Vec<u8>> {
+        if sum == 0 || sum > MAX_EVENT_CHUNKS {
+            return None;
+        }
+        if !self.parts.contains_key(message_id) && self.parts.len() >= MAX_CHUNK_MESSAGES {
+            return None;
+        }
         let entry = self
             .parts
             .entry(message_id.to_string())
-            .or_insert_with(|| (vec![None; sum.max(1)], Instant::now()));
-        if entry.0.len() != sum.max(1) {
-            entry.0.resize(sum.max(1), None);
+            .or_insert_with(|| (vec![None; sum], Instant::now()));
+        if entry.0.len() != sum {
+            entry.0.resize(sum, None);
         }
         let slot = seq.min(entry.0.len() - 1);
         entry.0[slot] = Some(data.to_vec());

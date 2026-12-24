@@ -162,7 +162,8 @@ pub async fn deliver_child_notice_now(state: AppState, thread_id: ThreadId) -> b
             return false;
         }
     };
-    let Some(notice) = ark_agent::midturn_notice(&events) else {
+    let seen = state.turns.active_notice_ids(thread_id);
+    let Some(notice) = ark_agent::midturn_notice_skipping(&events, &seen) else {
         return false;
     };
     if !state.turns.enqueue_child_notice(thread_id, notice) {
@@ -523,7 +524,8 @@ async fn wait_until_idle(
         && policy_allows_auto_continue(state)
     {
         tokio::select! {
-            _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+            _ = state.turns.idle_notify().notified() => {}
+            _ = tokio::time::sleep(Duration::from_millis(250)) => {}
             _ = cancel.cancelled() => break,
         }
     }

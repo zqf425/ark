@@ -158,6 +158,18 @@ pub fn consecutive_auto_model_request_failures(events: &[RuntimeEvent]) -> usize
 /// [`ark_ports::NoticeQueue::push`] deduplicate against notifications the turn
 /// already carries avoids re-injecting older pending inbox entries.
 pub fn midturn_notice(events: &[RuntimeEvent]) -> Option<NoticeEntry> {
+    midturn_notice_skipping(events, &HashSet::new())
+}
+
+/// Same as [`midturn_notice`], but skip ids this turn already owns.
+///
+/// A second wakeup must not keep selecting the newest unacked completion after
+/// that id is already in the turn's `seen` set: the older sibling would then
+/// wait until the parent turn ends.
+pub fn midturn_notice_skipping(
+    events: &[RuntimeEvent],
+    seen: &HashSet<String>,
+) -> Option<NoticeEntry> {
     let acknowledged: HashSet<&str> = events
         .iter()
         .filter_map(|event| match event {
@@ -175,7 +187,9 @@ pub fn midturn_notice(events: &[RuntimeEvent]) -> Option<NoticeEntry> {
             summary,
             error,
             ..
-        } if !acknowledged.contains(notification_id.as_str()) => {
+        } if !acknowledged.contains(notification_id.as_str())
+            && !seen.contains(notification_id) =>
+        {
             Some((notification_id, label, status, summary, error))
         }
         _ => None,

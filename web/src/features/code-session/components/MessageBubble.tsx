@@ -190,7 +190,7 @@ export const AssistantBubble = memo(function AssistantBubble({
         ) : null}
       </header>
       <div className="ark-msg__body ark-msg__body--prose">
-        <Markdown text={text} onFileChip={onFileChip} writablePaths={writablePaths} />
+        <Markdown text={text} onFileChip={onFileChip} writablePaths={writablePaths} streaming={streaming} />
         {streaming ? <span className="ark-caret" aria-label={t('canvas.generating')} /> : null}
       </div>
       {item.detail ? <p className="ark-msg__detail">{item.detail}</p> : null}
@@ -253,7 +253,7 @@ export const FinalReplyCard = memo(function FinalReplyCard({
         {failed ? <span className="ark-chip ark-chip--error">{t('canvas.failed')}</span> : null}
       </header>
       <div className="ark-reply__body">
-        <Markdown text={text} onFileChip={onFileChip} writablePaths={writablePaths} />
+        <Markdown text={text} onFileChip={onFileChip} writablePaths={writablePaths} streaming={streaming} />
         {streaming ? <span className="ark-caret" aria-label={t('canvas.generating')} /> : null}
       </div>
       {item.detail ? <p className="ark-msg__detail">{item.detail}</p> : null}

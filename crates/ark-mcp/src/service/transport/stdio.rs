@@ -36,6 +36,9 @@ pub struct StdioTransport {
     child: Mutex<Option<ManagedChild>>,
     next_id: Mutex<i64>,
     closed: Mutex<bool>,
+    /// Incomplete stdout line kept across a cancelled read, so a tool timeout
+    /// cannot drop the prefix that `read_line` had already consumed.
+    pending_line: Mutex<String>,
 }
 
 impl std::fmt::Debug for StdioTransport {
@@ -85,6 +88,7 @@ impl StdioTransport {
             child: Mutex::new(Some(ManagedChild { child, tree })),
             next_id: Mutex::new(1),
             closed: Mutex::new(false),
+            pending_line: Mutex::new(String::new()),
         })
     }
 
@@ -125,22 +129,28 @@ impl StdioTransport {
     /// so mismatched ids are skipped rather than treated as errors.
     async fn read_response_for(&self, id: &JsonRpcId) -> Result<JsonRpcResponse> {
         let mut stdout = self.stdout.lock().await;
-        let mut line = String::new();
+        let mut pending = self.pending_line.lock().await;
         loop {
-            line.clear();
-            let read = stdout.read_line(&mut line).await.map_err(|err| {
-                ArkError::new(
-                    ArkErrorCode::RuntimeUnavailable,
-                    format!("mcp stdio read failed: {err}"),
-                )
-            })?;
-            if read == 0 {
-                return Err(ArkError::new(
-                    ArkErrorCode::RuntimeUnavailable,
-                    "mcp server closed stdout",
-                )
-                .with_detail("mcp_transport_closed"));
+            if !pending.ends_with('\n') {
+                let read = stdout.read_line(&mut pending).await.map_err(|err| {
+                    ArkError::new(
+                        ArkErrorCode::RuntimeUnavailable,
+                        format!("mcp stdio read failed: {err}"),
+                    )
+                })?;
+                if read == 0 {
+                    pending.clear();
+                    return Err(ArkError::new(
+                        ArkErrorCode::RuntimeUnavailable,
+                        "mcp server closed stdout",
+                    )
+                    .with_detail("mcp_transport_closed"));
+                }
+                if !pending.ends_with('\n') {
+                    continue;
+                }
             }
+            let line = std::mem::take(&mut *pending);
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;

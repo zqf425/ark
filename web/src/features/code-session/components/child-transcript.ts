@@ -32,10 +32,43 @@ export type ChildTranscript = {
  * Deltas append to the item the runtime already created (or materialize a
  * streaming row when a delta wins the race — same rule as the parent reducer).
  */
+export function foldChildEvents(state: ChildTranscript, events: RuntimeEvent[]): ChildTranscript {
+  let next = state
+  let copied = false
+  const ensureCopy = (): void => {
+    if (copied) return
+    next = { ...next, itemsById: { ...next.itemsById }, itemOrder: [...next.itemOrder] }
+    copied = true
+  }
+  for (const event of events) {
+    if (event.seq <= next.lastSeq) continue
+    if (!carriesRow(event)) {
+      next = { ...next, lastSeq: event.seq }
+      continue
+    }
+    ensureCopy()
+    next = foldCopiedEvent(next, event)
+  }
+  return next
+}
+
+function carriesRow(event: RuntimeEvent): boolean {
+  return event.kind === 'item_created'
+    || event.kind === 'item_updated'
+    || event.kind === 'item_completed'
+    || event.kind === 'assistant_text_delta'
+    || event.kind === 'assistant_reasoning_delta'
+    || event.kind === 'tool_call_started'
+    || event.kind === 'tool_call_finished'
+}
+
 export function foldChildEvent(state: ChildTranscript, event: RuntimeEvent): ChildTranscript {
-  if (event.seq <= state.lastSeq) return state
-  const itemsById = { ...state.itemsById }
-  const itemOrder = [...state.itemOrder]
+  return foldChildEvents(state, [event])
+}
+
+function foldCopiedEvent(state: ChildTranscript, event: RuntimeEvent): ChildTranscript {
+  const itemsById = state.itemsById
+  const itemOrder = state.itemOrder
   const upsert = (item: ThreadItem): void => {
     if (!itemsById[item.item_id]) itemOrder.push(item.item_id)
     itemsById[item.item_id] = item

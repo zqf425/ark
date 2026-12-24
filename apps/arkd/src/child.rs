@@ -434,8 +434,15 @@ impl ChildTurnExecutorImpl {
     ) -> (Usage, u64) {
         let events = self
             .store
-            .replay_events(thread_id, 0)
+            .replay_events_of_kinds(
+                thread_id,
+                &[
+                    ark_contract::EventKind::Usage,
+                    ark_contract::EventKind::ToolCallStarted,
+                ],
+            )
             .await
+            .map(|replay| replay.events)
             .unwrap_or_default();
         let mut usage = Usage::default();
         let mut tools = 0u64;

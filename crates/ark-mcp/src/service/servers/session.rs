@@ -34,9 +34,12 @@ pub(crate) type BusSlot = std::result::Result<Arc<HttpBus>, String>;
 /// A connected server.
 pub(crate) struct ServerSession {
     pub(crate) server: String,
-    transport: Arc<dyn McpTransport>,
+    transport: Mutex<Arc<dyn McpTransport>>,
     gate: Mutex<()>,
     next_id: AtomicI64,
+    degraded: std::sync::atomic::AtomicBool,
+    entry: McpServerEntry,
+    bus: BusSlot,
 }
 
 /// Open session plus the tool catalogue read during connect.
@@ -49,7 +52,14 @@ impl std::fmt::Debug for ServerSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ServerSession")
             .field("server", &self.server)
-            .field("transport", &self.transport.kind().as_str())
+            .field(
+                "transport",
+                &self
+                    .transport
+                    .try_lock()
+                    .map(|guard| guard.kind().as_str())
+                    .unwrap_or("busy"),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -59,9 +69,12 @@ pub(crate) async fn connect(entry: &McpServerEntry, bus: &BusSlot) -> Result<Con
     let transport = build_transport(entry, bus).await?;
     let session = Arc::new(ServerSession {
         server: entry.id.clone(),
-        transport,
+        transport: Mutex::new(transport),
         gate: Mutex::new(()),
         next_id: AtomicI64::new(1),
+        degraded: std::sync::atomic::AtomicBool::new(false),
+        entry: entry.clone(),
+        bus: bus.clone(),
     });
     session.handshake(entry).await?;
     let tools = session.list_tools().await?;
@@ -130,8 +143,8 @@ impl ServerSession {
         })?;
         // Best effort: servers that do not implement the notification ignore it,
         // and a write failure surfaces on the first real request anyway.
-        let _ = self
-            .transport
+        let transport = self.transport.lock().await.clone();
+        let _ = transport
             .notify(JsonRpcNotification::new("notifications/initialized", None))
             .await;
         Ok(())
@@ -145,10 +158,71 @@ impl ServerSession {
         params: Option<serde_json::Value>,
     ) -> Result<JsonRpcResponse> {
         let _gate = self.gate.lock().await;
+        self.reopen_if_degraded().await?;
         let id = JsonRpcId::Number(self.next_id.fetch_add(1, Ordering::SeqCst));
-        self.transport
+        let transport = self.transport.lock().await.clone();
+        transport
             .request(JsonRpcRequest::new(id, method, params))
             .await
+    }
+
+    async fn reopen_if_degraded(&self) -> Result<()> {
+        if !self.is_degraded() {
+            return Ok(());
+        }
+        let transport = build_transport(&self.entry, &self.bus).await?;
+        *self.transport.lock().await = transport;
+        self.degraded
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        if let Err(error) = self.handshake_unlocked(&self.entry).await {
+            self.degraded
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    async fn handshake_unlocked(&self, entry: &McpServerEntry) -> Result<()> {
+        let params = json!({
+            "protocolVersion": PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": { "name": CLIENT_NAME, "version": env!("CARGO_PKG_VERSION") },
+        });
+        let response = self
+            .request_unlocked(METHOD_INITIALIZE, Some(params))
+            .await?;
+        response.into_result().map_err(|err| {
+            ArkError::new(
+                err.code,
+                format!(
+                    "mcp server {} refused initialize: {}",
+                    entry.id, err.message
+                ),
+            )
+            .with_detail("mcp_handshake_failed")
+        })?;
+        let transport = self.transport.lock().await.clone();
+        let _ = transport
+            .notify(JsonRpcNotification::new("notifications/initialized", None))
+            .await;
+        Ok(())
+    }
+
+    async fn request_unlocked(
+        &self,
+        method: &str,
+        params: Option<serde_json::Value>,
+    ) -> Result<JsonRpcResponse> {
+        let id = JsonRpcId::Number(self.next_id.fetch_add(1, Ordering::SeqCst));
+        let transport = self.transport.lock().await.clone();
+        transport
+            .request(JsonRpcRequest::new(id, method, params))
+            .await
+    }
+
+    /// Wait until no request currently holds the session gate.
+    pub(crate) async fn wait_until_idle(&self) {
+        let _gate = self.gate.lock().await;
     }
 
     /// Read every page of `tools/list`.
@@ -197,7 +271,20 @@ impl ServerSession {
     /// Release the transport. Safe to call twice.
     #[allow(dead_code)]
     pub(crate) async fn close(&self) -> Result<()> {
-        self.transport.close().await
+        self.degraded
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let transport = self.transport.lock().await.clone();
+        transport.close().await
+    }
+
+    pub(crate) fn is_degraded(&self) -> bool {
+        self.degraded.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Close a session whose in-flight call was cancelled, so the next tool
+    /// use cannot reuse a stdout stream that may hold a late response.
+    pub(crate) async fn degrade(&self) {
+        let _ = self.close().await;
     }
 }
 

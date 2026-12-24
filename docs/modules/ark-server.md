@@ -72,7 +72,7 @@
   进程已退出；`service::serve::DRAIN_TIMEOUT` 当前为 10 秒。桌面宿主据此等待最多 12 秒；超时会强杀
   子进程及其专属进程组，子进程提前退出也会清理该组残余后代（见 [ark-desktop](ark-desktop.md)）。
 - 后台 child 的持久 `child_completed` 成功写入后先尝试 `deliver_child_notice_now`：若该线程正在运行
-  父回合，则把最新未确认结果注入该回合的 `NoticeQueue` 并取消待调度 continuation，使结果就近进入
+  父回合，则把最新一条尚未被该回合 `seen` 的未确认结果注入 `NoticeQueue` 并取消待调度 continuation，使结果就近进入
   当前回合的下一次模型调用；无活动回合或队列饱和时仍走下面的 continuation supervisor。
 - 后台 child 的持久 `child_completed` 成功写入后会唤醒 per-thread continuation supervisor。
   `subagents.auto_continue` 默认开启；仅当它与 `subagents.enabled` 同时开启时，同一父线程 250 ms 内的
@@ -177,7 +177,8 @@
   500 个 Unicode 字符）与
   `todo_marker`（`[ ]`/`[~]`/`[x]` 渲染）作为
   共享纯函数宿主在 `service/workbench.rs`：HTTP 路由与组合根的 `todo_write` 工具（见 arkd 设计）是
-  仅有的两个调用方，保证持久计划不会因写入路径不同而形状漂移。
+  仅有的两个调用方，保证持久计划不会因写入路径不同而形状漂移。`todo_write` 写完后用
+  `PLAN_EVENT_KINDS` 窄回放构造回执，不再克隆整条含 delta 的事件日志。
 - `POST /v1/threads/{id}/fork` 以当前持久水位为切点物理复制前缀线程（不接受任意历史 seq：选择历史
   前缀需要明确的历史 UI，裸露数字会成为一个无法解释选中范围的半成品功能）。
 - `/v1/child-runs` 管理族（list/get/delete/abort/steer/resume/thread/events）只解包 HTTP 并转发

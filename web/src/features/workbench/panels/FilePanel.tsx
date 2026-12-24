@@ -13,11 +13,12 @@ function describe(error: unknown): string {
   return describeError(error, translateNow)
 }
 
-export function FilePanel(): JSX.Element {
+export function FilePanel({ active = true }: { active?: boolean }): JSX.Element {
   const { t } = useI18n()
   const threadId = useCodeSessionStore((state) => state.activeThreadId)
   const path = useCodeSessionStore((state) => state.selectedFilePath)
   const workbenchRevision = useCodeSessionStore((state) => state.workbenchRevision)
+  const panelVisible = active
   const setActivePanel = useCodeSessionStore((state) => state.setActivePanel)
   const [file, setFile] = useState<WorkspaceFilePreview | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -36,6 +37,7 @@ export function FilePanel(): JSX.Element {
       setError(null)
       return
     }
+    if (!panelVisible) return
     const controller = new AbortController()
     const ticket = latestLoad.current + 1
     latestLoad.current = ticket
@@ -50,7 +52,7 @@ export function FilePanel(): JSX.Element {
       setError(describe(reason))
     })
     return () => controller.abort()
-  }, [threadId, path, workbenchRevision])
+  }, [threadId, path, workbenchRevision, panelVisible])
 
   if (!threadId || !path) {
     return <EmptyState title={t('workbench.noFileTitle')} hint={t('workbench.noFileHint')} />

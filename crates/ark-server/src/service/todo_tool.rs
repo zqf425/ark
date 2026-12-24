@@ -106,7 +106,11 @@ impl Tool for TodoWriteTool {
                 },
             )
             .await?;
-        let events = self.store.replay_events(thread, 0).await?;
+        let events = self
+            .store
+            .replay_events_of_kinds(thread, super::workbench::PLAN_EVENT_KINDS)
+            .await?
+            .events;
         Ok(ToolOutput::ok(render_plan(&super::workbench::plan(
             &events,
         ))))

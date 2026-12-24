@@ -25,7 +25,10 @@ impl Tool for WriteTool {
     }
 
     async fn execute(&self, ctx: &ToolContext, raw: ToolArgs) -> ark_common::Result<ToolOutput> {
-        Ok(as_output(write(ctx, raw)))
+        let ctx = ctx.clone();
+        tokio::task::spawn_blocking(move || as_output(write(&ctx, raw)))
+            .await
+            .map_err(|error| ark_common::ArkError::internal(format!("write task failed: {error}")))
     }
 }
 
@@ -87,7 +90,10 @@ impl Tool for EditTool {
     }
 
     async fn execute(&self, ctx: &ToolContext, raw: ToolArgs) -> ark_common::Result<ToolOutput> {
-        Ok(as_output(edit(ctx, raw)))
+        let ctx = ctx.clone();
+        tokio::task::spawn_blocking(move || as_output(edit(&ctx, raw)))
+            .await
+            .map_err(|error| ark_common::ArkError::internal(format!("edit task failed: {error}")))
     }
 }
 

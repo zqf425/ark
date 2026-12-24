@@ -113,10 +113,13 @@ impl Tool for McpToolAdapter {
                 "mcp server {} tool {} failed: {}",
                 self.server, self.remote, err.message
             ))),
-            Err(_) => Ok(ToolOutput::err(format!(
-                "mcp server {} tool {} timed out after {}ms",
-                self.server, self.remote, CALL_TIMEOUT_MS
-            ))),
+            Err(_) => {
+                self.session.degrade().await;
+                Ok(ToolOutput::err(format!(
+                    "mcp server {} tool {} timed out after {}ms; the session was closed and the next call will reconnect",
+                    self.server, self.remote, CALL_TIMEOUT_MS
+                )))
+            }
         }
     }
 }
