@@ -99,7 +99,9 @@ source 注入 reactor。父回合成功后再追加 completion acknowledgement�
 下一回合不再注入；失败或中断不确认”的顺序。
 
 组合根在 delegation hydrate 前订阅 completion wakeup，listener 先调用 `ark_server::deliver_child_notice_now`
-尝试把结果注入当前活动父回合；成功则不排程自动续跑，失败才转发给 `ark-server` 的
+在自动跟进、子代理和自动续跑均开启时尝试把结果注入当前活动父回合。
+种子在首轮前认领通知 ID，清理启动窗口内排队的重复项；收尾按 ID 去重后逐条确认。
+注入成功则不排程自动续跑，失败才转发给 `ark-server` 的
 per-thread supervisor；lag 时扫描线程并由持久 inbox 去重恢复。`AgentTurnRunner::run_turn` 在
 `reactor.run` 返回后、`finish_parent_turn` 复查 durable inbox 之前关闭该回合的 steer/notice 接收，
 使复查之后到达的完成通知注入失败并走持久 inbox 兜底。启动和 `subagents.auto_continue` 热开启

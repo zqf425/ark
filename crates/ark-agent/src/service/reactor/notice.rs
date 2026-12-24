@@ -53,9 +53,12 @@ impl Reactor {
     pub(super) async fn commit_notices(&mut self) -> Result<()> {
         while let Some(entry) = self.staged_notices.first().cloned() {
             let item = ThreadItem::new(self.events.turn_id, ItemKind::Notice)
-                .with_text(entry.text)
+                .with_text(entry.text.clone())
                 .completed();
             self.writer.append(self.events.item_created(item)).await?;
+            // Keep the result visible after a tool call. Ordinary notices
+            // remain outside the next turn's durable history projection.
+            self.history.push(ModelMessage::system(entry.text));
             self.delivered_notifications.extend(entry.notification_ids);
             self.staged_notices.remove(0);
         }

@@ -521,11 +521,19 @@ async fn completed_parent_turn_acknowledges_the_injected_completion_and_skips_it
         thread,
         turn,
         &inbox,
-        &[],
+        &["child:one".to_string()],
     )
     .await;
 
     assert!(matches!(end, TurnEnd::Completed));
+    let events = store.replay_child_completion_events(thread).await.unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, RuntimeEvent::ChildCompletionAcknowledged { .. }))
+            .count(),
+        1
+    );
     assert!(completion_inbox(&store, thread)
         .await
         .unwrap()

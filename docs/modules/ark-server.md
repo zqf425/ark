@@ -82,6 +82,7 @@
   `subagents.auto_continue` 默认开启；仅当它与 `subagents.enabled` 同时开启时，同一父线程 250 ms 内的
   通知共享一个可取消 debounce，关闭任一开关会立即取消待调度 continuation。默认开启会使后台完成产生
   额外父模型调用用于汇总，显式关闭才回到仅通知模式。
+  活动回合即时注入也遵循同一策略，在读取收件箱前和入队前复核，关闭时保留未确认通知。
   自动续跑按 `replay_auto_delivery_events` 判断待投递项。reactor 返回后槽位停止接受
   notice 注入，迟到的 `child_completed` 改走 continuation，不再 202 进无人消费的队列。
   活动回合与手动压缩共用注册忙碌判断，

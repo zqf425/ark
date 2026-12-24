@@ -155,6 +155,9 @@ impl ContinuationRegistry {
 /// full, or the completion was already delivered to that turn; in all those
 /// cases the durable inbox keeps the notification for a later delivery.
 pub async fn deliver_child_notice_now(state: AppState, thread_id: ThreadId) -> bool {
+    if !policy_allows_auto_continue(&state) {
+        return false;
+    }
     let events = match state.store.replay_child_completion_events(thread_id).await {
         Ok(events) => events,
         Err(error) => {
@@ -166,7 +169,9 @@ pub async fn deliver_child_notice_now(state: AppState, thread_id: ThreadId) -> b
     let Some(notice) = ark_agent::midturn_notice_skipping(&events, &seen) else {
         return false;
     };
-    if !state.turns.enqueue_child_notice(thread_id, notice) {
+    // The policy can change while replay yields to the store.
+    if !policy_allows_auto_continue(&state) || !state.turns.enqueue_child_notice(thread_id, notice)
+    {
         return false;
     }
     // The running turn now owns this notification: cancel any pending

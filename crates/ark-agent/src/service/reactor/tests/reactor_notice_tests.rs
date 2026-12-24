@@ -33,6 +33,15 @@ async fn a_queued_child_result_joins_the_next_model_round_as_system_context() {
 
     reactor.commit_notices().await.unwrap();
     assert_eq!(reactor.delivered_notifications(), ["child:n1"]);
+    let next = reactor.request();
+    assert_eq!(
+        next.messages
+            .iter()
+            .filter(|message| message.role == ModelRole::System
+                && message.content == "[child agent result] finished")
+            .count(),
+        1
+    );
     let events = writer.recorded();
     assert!(events.iter().any(|event| matches!(
         event,

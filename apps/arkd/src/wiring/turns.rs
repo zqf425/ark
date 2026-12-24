@@ -187,10 +187,14 @@ pub(super) async fn finish_parent_turn(
 ) -> TurnEnd {
     match outcome {
         TurnOutcome::Completed => {
-            let mut delivered =
-                Vec::with_capacity(inbox.notification_ids().len() + midturn_delivered.len());
-            delivered.extend_from_slice(inbox.notification_ids());
-            delivered.extend_from_slice(midturn_delivered);
+            let mut seen = HashSet::new();
+            let delivered: Vec<_> = inbox
+                .notification_ids()
+                .iter()
+                .chain(midturn_delivered)
+                .filter(|id| seen.insert(id.as_str()))
+                .cloned()
+                .collect();
             let acknowledged =
                 acknowledge_completion_inbox(sink, thread_id, turn_id, &delivered).await;
             if acknowledged

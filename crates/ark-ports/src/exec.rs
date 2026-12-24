@@ -413,10 +413,26 @@ impl NoticeQueue {
     /// Without it a completion still unacknowledged at turn start would be
     /// injected a second time mid-turn, because the durable inbox cannot tell
     /// "delivered" from "acknowledged".
+    /// Takes a slice of String ids and returns ().
     pub fn mark_seen(&self, notification_ids: &[String]) {
+        if notification_ids.is_empty() {
+            return;
+        }
+        // Match push's lock order. A completion may already have been queued
+        // while the parent was reading the durable seed.
+        let Ok(mut pending) = self.pending.lock() else {
+            return;
+        };
         let Ok(mut seen) = self.seen.lock() else {
             return;
         };
+        pending.retain(|entry| {
+            entry.notification_ids.is_empty()
+                || entry
+                    .notification_ids
+                    .iter()
+                    .any(|id| !notification_ids.contains(id))
+        });
         seen.extend(notification_ids.iter().cloned());
     }
 
@@ -546,6 +562,18 @@ mod notice_queue_tests {
         assert!(!queue.push(entry("child finished", &["n1"])));
         assert!(queue.push(entry("another child", &["n2"])));
         assert_eq!(queue.len(), 1);
+    }
+
+    #[test]
+    fn the_seed_claims_already_queued_notifications_without_dropping_others() {
+        let queue = NoticeQueue::new();
+        assert!(queue.push(entry("already seeded", &["n1"])));
+        assert!(queue.push(entry("new arrival", &["n2"])));
+        queue.mark_seen(&["n1".to_string()]);
+        assert!(!queue.push(entry("duplicate", &["n1"])));
+        let notices = queue.drain();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].text, "new arrival");
     }
 
     #[test]

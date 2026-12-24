@@ -1,7 +1,7 @@
 # 后台子代理完成通知设计
 
 > 状态：**当前实现，待真实交互验收**。默认后台委派、完成通知、completion inbox 与默认开启的自动续跑均已实现；真实浏览器和模型调用路径的最终验收由 [发布收尾与真实环境验收](release-readiness.md) 承接。
-> 父回合仍在运行时，完成通知优先注入该回合最近的下一次模型调用（span），不再等待回合结束另起 continuation；
+> 自动跟进、子代理和自动续跑均开启且父回合仍在运行时，完成通知优先注入该回合最近的下一次模型调用（span），不再等待回合结束另起 continuation；
 > 自动续跑只负责父回合已结束或注入队列饱和时的补投。
 > 派发默认已改为**不阻塞主会话**：`subagents.default_background`（Hot，默认 `true`）使 `delegate_task`
 > 在模型未显式传 `background` 时立即返回 queued（见 modules/ark-tool.md 与 modules/ark-delegation.md）。
@@ -64,6 +64,10 @@ child，发现父线程缺少相同 `notificationId` 的完成事件时补发。
 以免完成风暴突破上下文预算；每条摘要或错误最多 1,200 UTF-8 字节。只传递 child 的摘要或错误，
 不复制原始转录。
 
+活动父回合的即时注入与自动续跑共用开关。关闭时仅保留持久通知，不能因新通知增加模型调用。
+首轮按通知 ID 排除种子和队列中的重复项。成功注入的结果在本回合后续工具轮中继续作为系统上下文，
+父回合正常完成后每个 ID 只确认一次。失败或中断时仍可从持久收件箱重投。
+
 父线程详情只返回最新 50 条不同 `notification_id` 的完成摘要，作为有界 wire/read model。当前 web 不把
 该字段折叠为主画布摘要卡片，也不在 reducer 中保留 50 条副本。实时 `child_completed` 只显示一次 toast；
 持久查看由 `ChildRunsPanel` 重新读取 child-runs API。
@@ -75,7 +79,7 @@ continuation，不影响已开始回合。`auto_continue` 的默认值及旧配�
 关闭期间到达的通知不被丢弃，也不静默：server 在该线程确有未确认通知时记一条带原因的 `INFO`
 （`auto_continue_disabled` / `subagents_disabled` / `automatic_followups_disabled`），重新打开后由
 策略扫描补投。同一父线程
-250 ms 内的多个完成通知合并为一个 continuation；活动父回合期间到达的通知保留一个待调度槽，等回合
+250 ms 内的多个完成通知合并为一个 continuation；活动父回合未能接收的通知保留一个待调度槽，等回合
 结束后再复核持久 inbox。用户中断、删除或归档父线程时取消待执行 continuation，并抑制迟到 child
 completion，直到下一次显式用户回合（或取消归档）开启新的生命周期。该抑制从父线程持久终态恢复，
 因此重启不会让一次用户中断失效；运行时重启时合成的 abort 不视为用户意图。shutdown 先拒绝新 wakeup

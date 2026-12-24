@@ -16,6 +16,8 @@ use chrono::Utc;
 use super::*;
 use crate::state::{TurnEnd, TurnRunner};
 
+mod delivery;
+
 static COMPLETION_READ_FAILURES: OnceLock<Mutex<HashSet<ThreadId>>> = OnceLock::new();
 
 fn fail_next_completion_read(thread_id: ThreadId) {

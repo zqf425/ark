@@ -583,7 +583,7 @@ impl Reactor {
             }
             Round::Failed(message) => {
                 self.commit_steering().await?;
-                self.commit_notices().await?;
+                self.restore_notices();
                 Ok(self.failure_input(message))
             }
             Round::Aborted => {
