@@ -198,22 +198,22 @@ impl McpServerRegistry {
         let started = Instant::now();
         if let Some(session) = self.live_session(id) {
             // Waiting for the session gate is not part of the probe budget: a
-            // long model tool call can hold that lock for up to 60s.
-            if tokio::time::timeout(
+            // long model tool call can hold that lock for up to 60s. Hold the
+            // gate across reopen + tools/list so another request cannot slip in.
+            let Ok(_gate) = tokio::time::timeout(
                 Duration::from_millis(CONNECT_TIMEOUT_MS),
-                session.wait_until_idle(),
+                session.lock_gate(),
             )
             .await
-            .is_err()
-            {
+            else {
                 return test_err(
                     format!("mcp server {} is busy with another request", entry.id),
                     elapsed_ms(started),
                 );
-            }
+            };
             let outcome = tokio::time::timeout(
                 Duration::from_millis(CONNECT_TIMEOUT_MS),
-                session.list_tools(),
+                session.list_tools_holding_gate(),
             )
             .await;
             let latency_ms = elapsed_ms(started);

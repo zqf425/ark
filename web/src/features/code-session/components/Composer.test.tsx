@@ -27,7 +27,7 @@ vi.mock('../hooks/use-turn', async () => {
   const { useCodeSessionStore } = await import('../state/store')
   return {
     useTurn: (threadId: string | null) => {
-      const sending = useCodeSessionStore((s) => s.sending)
+      const sending = useCodeSessionStore((s) => Boolean(threadId && s.sendingByThread[threadId]))
       const activeTurnId = useCodeSessionStore((s) => s.activeTurnId)
       return {
         send: turnMocks.send,
@@ -129,7 +129,7 @@ describe('Composer per-thread draft persistence', () => {
 
   beforeEach(() => {
     installBrowserStubs()
-    useCodeSessionStore.setState({ drafts: {}, queuedMessages: {}, sending: false, streamStatus: 'open', activeTurnId: null })
+    useCodeSessionStore.setState({ drafts: {}, queuedMessages: {}, sending: false, sendingByThread: {}, streamStatus: 'open', activeTurnId: null })
     turnMocks.send.mockClear()
     turnMocks.steer.mockClear()
     turnMocks.send.mockResolvedValue('accepted')
@@ -472,7 +472,7 @@ describe('Composer attachment parity (steer, paste, drop)', () => {
     turnMocks.steer.mockResolvedValue('accepted')
     vi.mocked(uploadAttachment).mockReset()
     vi.mocked(associateAttachment).mockReset()
-    useCodeSessionStore.setState({ drafts: {}, queuedMessages: {}, sending: false, streamStatus: 'open', activeTurnId: null })
+    useCodeSessionStore.setState({ drafts: {}, queuedMessages: {}, sending: false, sendingByThread: {}, streamStatus: 'open', activeTurnId: null })
     turnMocks.send.mockClear()
     turnMocks.steer.mockClear()
     turnMocks.send.mockResolvedValue('accepted')

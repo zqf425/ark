@@ -109,10 +109,15 @@ impl Tool for McpToolAdapter {
         let call = self.session.call_tool(&self.remote, arguments);
         match tokio::time::timeout(Duration::from_millis(CALL_TIMEOUT_MS), call).await {
             Ok(Ok(result)) => Ok(render(result)),
-            Ok(Err(err)) => Ok(ToolOutput::err(format!(
-                "mcp server {} tool {} failed: {}",
-                self.server, self.remote, err.message
-            ))),
+            Ok(Err(err)) => {
+                if err.detail.as_deref() == Some("mcp_transport_closed") {
+                    self.session.degrade().await;
+                }
+                Ok(ToolOutput::err(format!(
+                    "mcp server {} tool {} failed: {}",
+                    self.server, self.remote, err.message
+                )))
+            }
             Err(_) => {
                 self.session.degrade().await;
                 Ok(ToolOutput::err(format!(

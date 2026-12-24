@@ -84,14 +84,12 @@ export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice
   setSending: (sending) => set({ sending }),
   setThreadSending: (threadId, sending) =>
     set((state) => ({
-      sending,
       sendingByThread: { ...state.sendingByThread, [threadId]: sending }
     })),
   setInterrupting: (interrupting) => set({ interrupting }),
   setCommandError: (message) => set({ commandError: message }),
   setThreadCommandError: (threadId, message) =>
     set({
-      commandError: message,
       commandErrorByThread: { ...get().commandErrorByThread, [threadId]: message }
     }),
 

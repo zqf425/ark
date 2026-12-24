@@ -20,3 +20,4 @@ chrono = { workspace = true }
 # instead of a hand-rolled fake that could diverge from it.
 ark-store = { workspace = true }
 tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }
