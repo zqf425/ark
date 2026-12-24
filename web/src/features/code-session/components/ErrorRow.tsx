@@ -26,13 +26,17 @@ export const ErrorRow = memo(function ErrorRow({ item }: { item: ThreadItem }): 
 
 /** Neutral notice row (compaction, abort reason, notices from the loop). */
 export const NoticeRow = memo(function NoticeRow({ item }: { item: ThreadItem }): JSX.Element {
+  const { t } = useI18n()
   // A compaction checkpoint is system handoff prose, not a human-facing note:
   // show it as a collapsed summary card instead of a wall of model-facing text
   // that reads like a failure after a restart.
   if (item.marker === 'context_checkpoint') return <CheckpointCard item={item} />
+  const text = item.marker === 'undelivered_steering'
+    ? t('canvas.notice.undeliveredSteering', { text: item.text ?? '' })
+    : (item.text ?? item.detail ?? '')
   return (
     <div className="ark-notice">
-      <span className="ark-notice__text">{item.text ?? item.detail ?? ''}</span>
+      <span className="ark-notice__text">{text}</span>
     </div>
   )
 })

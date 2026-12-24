@@ -35,6 +35,7 @@ export const SESSION_CANVAS_MESSAGES = {
   'canvas.process.folded': ['展开较早的 {count} 步', 'Show {count} earlier steps'],
   'canvas.process.unfold': ['收起较早的 {count} 步', 'Hide {count} earlier steps'],
   'canvas.process.running': ['正在执行中', 'Working'],
+  'canvas.notice.undeliveredSteering': ['未送达的更正：{text}', 'Undelivered correction: {text}'],
   'canvas.reply.title': ['最终回复', 'Final reply'],
   'canvas.activity.thinking': ['思考中', 'Thinking'],
   'canvas.activity.tool': ['运行 {tool}', 'Running {tool}'],

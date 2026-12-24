@@ -272,7 +272,8 @@
   **运行中即生效**（不只在结束后）：长回合按当前活动扫描，而正在流式的那一行按构造必然是最新活动行，
   所以始终留在尾部可见。折叠是纯展示层：`splitProcessTrace` 把 trace 切成折叠点前后的 head/tail，
   行按事件位置留在原侧、不造假 item、不改 store，用户点摘要行即展开全量 trace。`error` 与
-  `notice` 行永不折叠（错误按契约渲染在中断处）；运行中展开的状态属于运行阶段，回合结束随
+  `notice` 行永不折叠（错误按契约渲染在中断处）；`marker=undelivered_steering` 的 Notice
+  由前端按 i18n 键 `canvas.notice.undeliveredSteering` 渲染，正文仍是 steer 原文。运行中展开的状态属于运行阶段，回合结束随
   `use-echo-safe-toggle` 的阶段重置一并失效，过程卡整体收起、只留最终回答。
   会话标题行提供「评审改动」
   （`POST /v1/threads/{id}/review`，同一 202 回合信封，进度走线程事件流）；会话列表行提供「导出」

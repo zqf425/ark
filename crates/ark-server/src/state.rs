@@ -93,6 +93,10 @@ pub struct TurnJob {
     /// with the turn slot so the completion listener and the reactor share one
     /// handle.
     pub notice: Arc<NoticeQueue>,
+    /// Shared with the registry slot. The runner clears it after the reactor
+    /// stops staging, before completion-inbox acknowledgement, so a late
+    /// `/steer` or child notice cannot 202 into a queue nobody will drain.
+    pub input_open: Arc<std::sync::atomic::AtomicBool>,
     /// Attachments this turn may reference, already authorized against the
     /// thread's association events by the route before the job is registered.
     ///
@@ -106,6 +110,7 @@ pub struct TurnRegistration {
     pub summary: TurnSummary,
     pub steering: Arc<SteerQueue>,
     pub notice: Arc<NoticeQueue>,
+    pub input_open: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Why an active turn could not accept a correction.
@@ -483,12 +488,12 @@ impl AppState {
 }
 
 /// Whether `event` opens the lifecycle of `turn_id`.
-fn starts_turn(event: &RuntimeEvent, turn_id: TurnId) -> bool {
+pub(crate) fn starts_turn(event: &RuntimeEvent, turn_id: TurnId) -> bool {
     matches!(event, RuntimeEvent::TurnStarted { turn_id: id, .. } if *id == turn_id)
 }
 
 /// Whether `event` is the terminal record of `turn_id`.
-fn closes_turn(event: &RuntimeEvent, turn_id: TurnId) -> bool {
+pub(crate) fn closes_turn(event: &RuntimeEvent, turn_id: TurnId) -> bool {
     match event {
         RuntimeEvent::TurnCompleted { turn_id: id, .. }
         | RuntimeEvent::TurnFailed { turn_id: id, .. }

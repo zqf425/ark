@@ -49,6 +49,7 @@ pub struct GatedStore {
     pub list: StorePause,
     pub delete: StorePause,
     pub rename: StorePause,
+    pub rewind: StorePause,
     fail_append_at: AtomicUsize,
     append_attempts: AtomicUsize,
     pub append_failed: Notify,
@@ -65,6 +66,7 @@ impl GatedStore {
             list: StorePause::new(),
             delete: StorePause::new(),
             rename: StorePause::new(),
+            rewind: StorePause::new(),
             fail_append_at: AtomicUsize::new(0),
             append_attempts: AtomicUsize::new(0),
             append_failed: Notify::new(),
@@ -186,6 +188,7 @@ impl SessionStore for GatedStore {
         rewind_from_seq: u64,
         target_turn_id: Option<TurnId>,
     ) -> Result<RewindResponse> {
+        self.rewind.wait().await;
         self.inner
             .rewind_thread(thread, rewind_from_seq, target_turn_id)
             .await

@@ -533,6 +533,7 @@ mod tests {
                 cancel,
                 steering: registration.steering,
                 notice: registration.notice,
+                input_open: registration.input_open,
                 attachment_ids: Vec::new(),
             },
         );
@@ -661,6 +662,104 @@ mod tests {
             lifecycle_counts(&events, turn),
             (1, 1),
             "the supervisor must not duplicate a lifecycle the reactor already wrote"
+        );
+    }
+
+    struct RecordingRegistry {
+        records: Vec<ark_ports::ChildRunRecord>,
+        aborted: std::sync::Mutex<Vec<ark_common::ChildId>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ark_ports::SubagentRegistry for RecordingRegistry {
+        fn list(&self, parent: Option<ark_common::ThreadId>) -> Vec<ark_ports::ChildRunRecord> {
+            self.records
+                .iter()
+                .filter(|record| parent.is_none_or(|id| record.parent_thread_id == id))
+                .cloned()
+                .collect()
+        }
+
+        fn get(&self, child: ark_common::ChildId) -> Option<ark_ports::ChildRunRecord> {
+            self.records
+                .iter()
+                .find(|record| record.child_id == child)
+                .cloned()
+        }
+
+        fn abort(&self, child: ark_common::ChildId) -> bool {
+            self.aborted.lock().unwrap().push(child);
+            true
+        }
+
+        fn steer(&self, _child: ark_common::ChildId, _text: &str) -> bool {
+            false
+        }
+
+        async fn destroy_child(
+            &self,
+            _parent: ark_common::ThreadId,
+            _child: ark_common::ChildId,
+        ) -> ark_common::Result<bool> {
+            Ok(false)
+        }
+
+        fn active_count(&self) -> u32 {
+            self.records
+                .iter()
+                .filter(|record| record.is_active())
+                .count() as u32
+        }
+
+        fn is_enabled(&self) -> bool {
+            true
+        }
+    }
+
+    #[tokio::test]
+    async fn interrupt_aborts_only_children_started_by_that_turn() {
+        let dir = test_dir();
+        let mut state = state(dir.path(), Arc::new(CountingRunner(AtomicUsize::new(0))));
+        let thread = state.store.create_thread("children").await.expect("thread");
+        let current = TurnId::new();
+        let earlier = TurnId::new();
+        state
+            .turns
+            .try_register(thread.thread_id, current, CancelToken::new())
+            .expect("register current turn");
+        let current_child = ark_common::ChildId::new();
+        let earlier_child = ark_common::ChildId::new();
+        let registry = Arc::new(RecordingRegistry {
+            records: vec![
+                ark_ports::ChildRunRecord::queued(
+                    current_child,
+                    thread.thread_id,
+                    current,
+                    "current",
+                    chrono::Utc::now(),
+                ),
+                ark_ports::ChildRunRecord::queued(
+                    earlier_child,
+                    thread.thread_id,
+                    earlier,
+                    "earlier",
+                    chrono::Utc::now(),
+                ),
+            ],
+            aborted: std::sync::Mutex::new(Vec::new()),
+        });
+        state.subagents.registry = Some(registry.clone());
+        let _ = interrupt(
+            State(state.clone()),
+            Path((thread.thread_id.to_string(), current.to_string())),
+        )
+        .await
+        .expect("interrupt");
+        let aborted = registry.aborted.lock().unwrap().clone();
+        assert_eq!(aborted, vec![current_child]);
+        assert!(
+            !aborted.contains(&earlier_child),
+            "children from earlier turns must keep running"
         );
     }
 }

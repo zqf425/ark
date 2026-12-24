@@ -124,6 +124,7 @@ async fn start_turn_as_inner(
         cancel,
         steering: registration.steering,
         notice: registration.notice,
+        input_open: registration.input_open,
         attachment_ids,
     };
     spawn_turn(state.clone(), job);
@@ -284,7 +285,6 @@ pub fn spawn_turn(state: AppState, job: TurnJob) {
         state.turns.stop_accepting_input(supervisor.turn_id);
         persist_undelivered_steers(&state, &supervisor, &steering).await;
         if let Err(error) = observe_turn_end(&state, &supervisor, &end).await {
-            persist_missing_user_message(&state, &supervisor).await;
             // The worker has returned, so nothing is live on this thread any
             // more. Holding the slot would answer 409 to every later start and
             // delete until the process restarts, and it cannot repair the log:
@@ -302,7 +302,6 @@ pub fn spawn_turn(state: AppState, job: TurnJob) {
             );
             return;
         }
-        persist_missing_user_message(&state, &supervisor).await;
         state.turns.finish(supervisor.turn_id, &end);
         schedule_after_turn(state, supervisor, end).await;
     });
@@ -326,7 +325,8 @@ async fn persist_undelivered_steers(
     for entry in leftover {
         let item =
             ark_contract::ThreadItem::new(supervisor.turn_id, ark_contract::ItemKind::Notice)
-                .with_text(format!("undelivered steering: {}", entry.text))
+                .with_text(entry.text)
+                .with_marker(ark_contract::ItemMarker::UndeliveredSteering)
                 .completed();
         if let Err(error) = state
             .store
@@ -355,8 +355,54 @@ async fn persist_undelivered_steers(
 /// A 202 is returned before the reactor journals the opening user item. If the
 /// runner fails in that window, compensation must still leave the user's text
 /// on the transcript so clearing the composer draft cannot erase the request.
+/// The start record is written first so the durable order stays
+/// `TurnStarted` → `UserMessage` → terminal.
+async fn compensate_missing_prefix(
+    state: &AppState,
+    supervisor: &TurnSupervisor,
+) -> ark_common::Result<()> {
+    let events = state
+        .store
+        .replay_interaction_events(supervisor.thread_id)
+        .await?;
+    if events
+        .iter()
+        .any(|event| crate::state::closes_turn(event, supervisor.turn_id))
+    {
+        return Ok(());
+    }
+    if !events
+        .iter()
+        .any(|event| crate::state::starts_turn(event, supervisor.turn_id))
+    {
+        let attachment_ids = supervisor
+            .recovery
+            .as_ref()
+            .map(|(_, _, ids)| ids.clone())
+            .unwrap_or_default();
+        state
+            .store
+            .append_event(
+                supervisor.thread_id,
+                ark_contract::RuntimeEvent::TurnStarted {
+                    seq: 0,
+                    thread_id: supervisor.thread_id,
+                    turn_id: supervisor.turn_id,
+                    timestamp: chrono::Utc::now(),
+                    auto_continuation: supervisor.is_auto_continuation,
+                    auto_recovery: 0,
+                    attachment_ids,
+                    attachment_outcomes: Vec::new(),
+                },
+            )
+            .await?;
+    }
+    persist_missing_user_message(state, supervisor).await;
+    Ok(())
+}
+
 async fn persist_missing_user_message(state: &AppState, supervisor: &TurnSupervisor) {
-    let Some((text, attempt, _)) = supervisor.recovery.as_ref() else {
+    let Some((text, attempt, attachment_ids)) = supervisor.recovery.as_ref() else {
         return;
     };
     if *attempt != 0 {
@@ -379,10 +425,14 @@ async fn persist_missing_user_message(state: &AppState, supervisor: &TurnSupervi
     }) {
         return;
     }
-    let item =
+    let mut item =
         ark_contract::ThreadItem::new(supervisor.turn_id, ark_contract::ItemKind::UserMessage)
             .with_text(text.clone())
             .completed();
+    let outcomes = attachment_outcomes(state, attachment_ids);
+    if !outcomes.is_empty() {
+        item = item.with_attachments(outcomes);
+    }
     if let Err(error) = state
         .store
         .append_event(
@@ -404,6 +454,28 @@ async fn persist_missing_user_message(state: &AppState, supervisor: &TurnSupervi
             "could not persist the user message for a turn that failed before prepare"
         );
     }
+}
+
+fn attachment_outcomes(
+    state: &AppState,
+    attachment_ids: &[ark_common::AttachmentId],
+) -> Vec<ark_contract::TurnAttachmentOutcome> {
+    attachment_ids
+        .iter()
+        .map(|id| {
+            let filename = state
+                .attachments
+                .as_ref()
+                .and_then(|store| store.get(*id).ok())
+                .map(|entry| entry.original_filename);
+            ark_contract::TurnAttachmentOutcome {
+                attachment_id: *id,
+                original_filename: filename,
+                delivered: ark_contract::TurnAttachmentDelivery::Unavailable,
+                detail: Some("turn failed before attachments were resolved".into()),
+            }
+        })
+        .collect()
 }
 
 async fn run_worker(runner: Arc<dyn crate::state::TurnRunner>, job: TurnJob) -> TurnEnd {
@@ -430,6 +502,9 @@ async fn observe_turn_end(
     supervisor: &TurnSupervisor,
     end: &TurnEnd,
 ) -> ark_common::Result<()> {
+    // Compensate the opening records before hooks so observers see
+    // TurnStarted → UserMessage → terminal, not a user item after the close.
+    compensate_missing_prefix(state, supervisor).await?;
     let fact = match end {
         TurnEnd::Completed | TurnEnd::CompletedWithPendingCompletions => TurnOutcomeFact::Completed,
         TurnEnd::Failed { message, .. } => TurnOutcomeFact::Failed {
@@ -531,545 +606,5 @@ pub(crate) fn turn_source_label(source: &TurnSource) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    //! The turn-level hook seams are asserted here because both registration
-    //! paths (explicit input and auto-continuation) share them: the pre-start
-    /// decision and the supervisor's terminal observation.
-    use super::*;
-    use ark_config::{ConfigStore, RuntimeConfig};
-    use ark_obs::UsageRecorder;
-    use ark_ports::{SessionStore, ToolRegistryPort};
-    use ark_store::{FileSessionStore, StoreConfig};
-    use std::sync::Mutex;
-
-    struct EmptyTools;
-
-    impl ToolRegistryPort for EmptyTools {
-        fn names(&self) -> Vec<String> {
-            Vec::new()
-        }
-
-        fn schemas(&self) -> Vec<serde_json::Value> {
-            Vec::new()
-        }
-
-        fn version(&self) -> u64 {
-            0
-        }
-    }
-
-    struct ImmediateRunner;
-
-    #[async_trait::async_trait]
-    impl crate::TurnRunner for ImmediateRunner {
-        async fn run_turn(&self, _job: crate::TurnJob) -> ark_common::Result<crate::TurnEnd> {
-            Ok(crate::TurnEnd::Completed)
-        }
-    }
-
-    /// Records every hook call; optionally denies the pre-start.
-    struct RecordingBroker {
-        deny_pre_start: bool,
-        events: Mutex<Vec<String>>,
-        end_entered: Option<Arc<tokio::sync::Notify>>,
-        end_release: Option<Arc<tokio::sync::Notify>>,
-    }
-
-    impl RecordingBroker {
-        fn new(deny_pre_start: bool) -> Arc<Self> {
-            Arc::new(Self {
-                deny_pre_start,
-                events: Mutex::new(Vec::new()),
-                end_entered: None,
-                end_release: None,
-            })
-        }
-
-        fn blocking() -> (
-            Arc<Self>,
-            Arc<tokio::sync::Notify>,
-            Arc<tokio::sync::Notify>,
-        ) {
-            let entered = Arc::new(tokio::sync::Notify::new());
-            let release = Arc::new(tokio::sync::Notify::new());
-            (
-                Arc::new(Self {
-                    deny_pre_start: false,
-                    events: Mutex::new(Vec::new()),
-                    end_entered: Some(Arc::clone(&entered)),
-                    end_release: Some(Arc::clone(&release)),
-                }),
-                entered,
-                release,
-            )
-        }
-
-        fn events(&self) -> Vec<String> {
-            self.events.lock().unwrap().clone()
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl ark_ports::HookBroker for RecordingBroker {
-        async fn on_turn_pre_start(
-            &self,
-            _scope: ark_ports::HookScope<'_>,
-            source: &str,
-        ) -> ark_common::Result<()> {
-            self.events
-                .lock()
-                .unwrap()
-                .push(format!("pre_start:{source}"));
-            if self.deny_pre_start {
-                return Err(ark_common::ArkError::validation("hook refused the turn"));
-            }
-            Ok(())
-        }
-
-        async fn on_model_request(
-            &self,
-            _scope: ark_ports::HookScope<'_>,
-            _request: &ark_ports::ModelRequest,
-        ) -> ark_common::Result<ark_ports::ModelRequestTuning> {
-            Ok(ark_ports::ModelRequestTuning::default())
-        }
-
-        async fn on_tool_pre_call(
-            &self,
-            _scope: ark_ports::HookScope<'_>,
-            _tool: &str,
-            _args_head: &str,
-            _args_truncated: bool,
-        ) -> ark_common::Result<ark_ports::ToolPreCallVerdict> {
-            Ok(ark_ports::ToolPreCallVerdict::Allow)
-        }
-
-        async fn observe_turn_end(
-            &self,
-            _scope: ark_ports::HookScope<'_>,
-            outcome: &ark_ports::TurnOutcomeFact,
-        ) {
-            self.events
-                .lock()
-                .unwrap()
-                .push(format!("turn_end:{outcome:?}"));
-            if let Some(entered) = &self.end_entered {
-                entered.notify_one();
-            }
-            if let Some(release) = &self.end_release {
-                release.notified().await;
-            }
-        }
-
-        async fn observe_llm_call(
-            &self,
-            _scope: ark_ports::HookScope<'_>,
-            _fact: &ark_ports::LlmCallFact<'_>,
-        ) {
-        }
-    }
-
-    fn state_with(data_dir: &std::path::Path, broker: Arc<RecordingBroker>) -> AppState {
-        let sessions =
-            Arc::new(FileSessionStore::open(StoreConfig::new(data_dir)).expect("session store"));
-        state_with_store(sessions, broker, data_dir)
-    }
-
-    fn state_with_store(
-        store: Arc<dyn SessionStore>,
-        broker: Arc<RecordingBroker>,
-        data_dir: &std::path::Path,
-    ) -> AppState {
-        AppState::new(
-            store,
-            Arc::new(EmptyTools),
-            Arc::new(ConfigStore::new(RuntimeConfig::default())),
-            Arc::new(UsageRecorder::new()),
-            Arc::new(ImmediateRunner),
-            data_dir.to_path_buf(),
-            "test",
-        )
-        .with_hooks(broker)
-    }
-
-    #[tokio::test]
-    async fn a_denied_pre_start_registers_no_turn() {
-        let dir = tempfile::Builder::new()
-            .prefix("ark-hook-deny-")
-            .tempdir()
-            .expect("temp dir");
-        let broker = RecordingBroker::new(true);
-        let state = state_with(dir.path(), Arc::clone(&broker));
-        let thread = state.store.create_thread("t").await.expect("thread");
-
-        let err = start_turn_as(
-            &state,
-            thread.thread_id,
-            TurnSource::User("hello".to_string()),
-            "hello".to_string(),
-            Vec::new(),
-        )
-        .await
-        .expect_err("the hook denial must refuse the turn");
-        assert!(err.message.contains("hook refused"));
-        assert!(
-            state.turns.active_for(thread.thread_id).is_none(),
-            "a denied turn must leave nothing registered"
-        );
-        assert_eq!(broker.events(), vec!["pre_start:user".to_string()]);
-    }
-
-    /// The existence check now runs after the registry decision, so a refused
-    /// start must hand its slot back: an unknown thread answers 404 and leaves
-    /// no registration (and no epoch marker) behind.
-    #[tokio::test]
-    async fn a_turn_for_a_missing_thread_leaves_no_registration_behind() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let state = state_with(dir.path(), RecordingBroker::new(false));
-        let ghost = ark_common::ThreadId::new();
-
-        let error = start_turn_as(
-            &state,
-            ghost,
-            TurnSource::User("hello".to_string()),
-            "hello".to_string(),
-            Vec::new(),
-        )
-        .await
-        .expect_err("an unknown thread must refuse the turn");
-
-        assert_eq!(error.code, ark_common::ArkErrorCode::NotFound);
-        assert!(state.turns.active_for(ghost).is_none());
-        assert_eq!(state.turns.latest_for(ghost), None);
-        assert!(
-            state
-                .turns
-                .try_register(ghost, TurnId::new(), CancelToken::new())
-                .is_some(),
-            "the released slot must not answer 409 to the next start"
-        );
-    }
-
-    /// Registration wins the gate before the delete commit can, so the delete
-    /// refuses; when the delete commits first, the late registration must see
-    /// the missing thread and give its slot back instead of spawning a worker
-    /// that would append into a directory without `thread.json`.
-    #[tokio::test]
-    async fn a_turn_registering_after_a_delete_commit_refuses_and_frees_its_slot() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let sessions =
-            Arc::new(FileSessionStore::open(StoreConfig::new(dir.path())).expect("session store"));
-        let gated = crate::api::handlers::test_support::GatedStore::new(
-            sessions.clone() as Arc<dyn SessionStore>
-        );
-        let state = state_with_store(gated.clone(), RecordingBroker::new(false), dir.path());
-        let thread = state.store.create_thread("doomed").await.expect("thread");
-        gated.delete.enable();
-        let entered = gated.delete.entered.notified();
-        let delete_state = state.clone();
-        let thread_id = thread.thread_id;
-        let delete_task = tokio::spawn(async move {
-            crate::service::threads::delete_settled(&delete_state, thread_id, None, None).await
-        });
-        tokio::time::timeout(std::time::Duration::from_secs(1), entered)
-            .await
-            .expect("the delete reaches its commit");
-
-        let turn_state = state.clone();
-        let turn_task = tokio::spawn(async move {
-            start_turn_as(
-                &turn_state,
-                thread_id,
-                TurnSource::User("too late".to_string()),
-                "too late".to_string(),
-                Vec::new(),
-            )
-            .await
-        });
-        gated.delete.resume();
-        delete_task
-            .await
-            .expect("delete task")
-            .expect("the delete commits");
-        let error = turn_task
-            .await
-            .expect("turn task")
-            .expect_err("a turn must not start on a deleted thread");
-
-        assert_eq!(error.code, ark_common::ArkErrorCode::NotFound);
-        assert!(state.turns.active_for(thread_id).is_none());
-        assert_eq!(state.turns.latest_for(thread_id), None);
-    }
-
-    #[tokio::test]
-    async fn shutdown_rejects_a_new_turn_without_registering_it() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let state = state_with(dir.path(), RecordingBroker::new(false));
-        let thread = state.store.create_thread("t").await.expect("thread");
-        state.begin_shutdown();
-
-        let error = start_turn_as(
-            &state,
-            thread.thread_id,
-            TurnSource::User("hello".to_string()),
-            "hello".to_string(),
-            Vec::new(),
-        )
-        .await
-        .expect_err("shutdown must reject a late turn");
-
-        assert_eq!(error.code, ark_common::ArkErrorCode::RuntimeUnavailable);
-        assert!(state.turns.active_for(thread.thread_id).is_none());
-        assert!(state
-            .turns
-            .try_register(thread.thread_id, TurnId::new(), CancelToken::new())
-            .is_none());
-    }
-
-    #[tokio::test]
-    async fn the_terminal_hook_finishes_before_the_turn_slot_is_released() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let (broker, entered, release) = RecordingBroker::blocking();
-        let state = state_with(dir.path(), Arc::clone(&broker));
-        let thread = state.store.create_thread("t").await.expect("thread");
-        let first = start_turn_as(
-            &state,
-            thread.thread_id,
-            TurnSource::User("first".to_string()),
-            "first".to_string(),
-            Vec::new(),
-        )
-        .await
-        .expect("the first turn starts");
-        tokio::time::timeout(std::time::Duration::from_secs(1), entered.notified())
-            .await
-            .expect("the terminal hook starts");
-
-        let second = start_turn_as(
-            &state,
-            thread.thread_id,
-            TurnSource::User("second".to_string()),
-            "second".to_string(),
-            Vec::new(),
-        )
-        .await;
-        release.notify_waiters();
-
-        let error = second.expect_err("the first turn must still own its slot");
-        assert_eq!(error.code, ark_common::ArkErrorCode::Conflict);
-        tokio::time::timeout(std::time::Duration::from_secs(1), async {
-            while state
-                .turns
-                .get(first.turn_id)
-                .is_none_or(|slot| slot.ended_at.is_none())
-            {
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("the first turn settles after its terminal hook");
-    }
-
-    #[tokio::test]
-    async fn a_completed_runner_without_journal_events_gets_a_synthetic_lifecycle() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let state = state_with(dir.path(), RecordingBroker::new(false));
-        let thread = state.store.create_thread("t").await.expect("thread");
-        let summary = start_turn_as(
-            &state,
-            thread.thread_id,
-            TurnSource::User("hello".to_string()),
-            "hello".to_string(),
-            Vec::new(),
-        )
-        .await
-        .expect("the turn starts");
-        tokio::time::timeout(std::time::Duration::from_secs(1), async {
-            while state
-                .turns
-                .get(summary.turn_id)
-                .is_none_or(|slot| slot.ended_at.is_none())
-            {
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("the supervisor settles the turn");
-
-        let events = state
-            .store
-            .replay_interaction_events(thread.thread_id)
-            .await
-            .expect("lifecycle events");
-        assert!(events.iter().any(|event| matches!(
-            event,
-            ark_contract::RuntimeEvent::TurnStarted { turn_id, .. } if *turn_id == summary.turn_id
-        )));
-        assert!(events.iter().any(|event| matches!(
-            event,
-            ark_contract::RuntimeEvent::TurnCompleted { turn_id, .. } if *turn_id == summary.turn_id
-        )));
-    }
-
-    #[tokio::test]
-    async fn an_allowed_turn_reports_its_outcome_to_the_supervisor_hook() {
-        let dir = tempfile::Builder::new()
-            .prefix("ark-hook-observe-")
-            .tempdir()
-            .expect("temp dir");
-        let broker = RecordingBroker::new(false);
-        let state = state_with(dir.path(), Arc::clone(&broker));
-        let thread = state.store.create_thread("t").await.expect("thread");
-
-        let summary = start_turn_as(
-            &state,
-            thread.thread_id,
-            TurnSource::User("hello".to_string()),
-            "hello".to_string(),
-            Vec::new(),
-        )
-        .await
-        .expect("the hook allows the turn");
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while state
-                .turns
-                .get(summary.turn_id)
-                .is_none_or(|slot| slot.ended_at.is_none())
-            {
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("the supervisor settles the turn");
-
-        assert_eq!(
-            broker.events(),
-            vec![
-                "pre_start:user".to_string(),
-                "turn_end:Completed".to_string(),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn failed_terminal_persistence_releases_the_slot_and_leaves_the_log_unsettled() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let sessions =
-            Arc::new(FileSessionStore::open(StoreConfig::new(dir.path())).expect("session store"));
-        let gated = crate::api::handlers::test_support::GatedStore::new(
-            sessions.clone() as Arc<dyn SessionStore>
-        );
-        // The synthesized TurnStarted succeeds; its compensating terminal fails.
-        gated.fail_append_at(2);
-        let state = state_with_store(gated.clone(), RecordingBroker::new(false), dir.path());
-        let thread = state.store.create_thread("t").await.expect("thread");
-        let summary = start_turn_as(
-            &state,
-            thread.thread_id,
-            TurnSource::User("hello".to_string()),
-            "hello".to_string(),
-            Vec::new(),
-        )
-        .await
-        .expect("turn starts");
-        tokio::time::timeout(
-            std::time::Duration::from_secs(1),
-            gated.append_failed.notified(),
-        )
-        .await
-        .expect("terminal persistence is attempted");
-        tokio::time::timeout(std::time::Duration::from_secs(1), async {
-            while state.turns.active_for(thread.thread_id).is_some() {
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("a returned worker must not wedge the thread");
-
-        assert_eq!(
-            state.turns_completed(),
-            0,
-            "an unpersisted close must not count as a completed turn"
-        );
-        let events = sessions
-            .replay_interaction_events(thread.thread_id)
-            .await
-            .expect("persisted start");
-        assert!(events.iter().any(|event| {
-            matches!(event, ark_contract::RuntimeEvent::TurnStarted { turn_id, .. }
-                if *turn_id == summary.turn_id)
-        }));
-        assert!(!events.iter().any(|event| {
-            matches!(event, ark_contract::RuntimeEvent::TurnCompleted { turn_id, .. }
-                if *turn_id == summary.turn_id)
-        }));
-    }
-
-    /// The first user turn names a still-placeholder thread **before** the
-    /// worker runs: when the runner observes the turn, the title is already
-    /// durable and the rename event is already in the log ahead of the turn's
-    /// own events. A user-renamed thread keeps its name.
-    #[tokio::test]
-    async fn the_first_user_turn_renames_the_thread_before_the_worker_runs() {
-        let dir = tempfile::Builder::new()
-            .prefix("ark-turn-name-")
-            .tempdir()
-            .expect("temp dir");
-        let state = state_with(dir.path(), RecordingBroker::new(false));
-        let thread = state.store.create_thread("新会话").await.expect("thread");
-
-        start_turn_as(
-            &state,
-            thread.thread_id,
-            TurnSource::User("帮我评审这段   Rust 代码".to_string()),
-            "帮我评审这段   Rust 代码".to_string(),
-            Vec::new(),
-        )
-        .await
-        .expect("the turn starts");
-
-        // The runner is immediate, so by the time `start_turn_as` returns the
-        // worker has run: a title that arrives earlier must already be here.
-        let renamed = state
-            .store
-            .get_thread(thread.thread_id)
-            .await
-            .expect("thread");
-        assert_eq!(renamed.title, "帮我评审这段 Rust 代码");
-        let events = state
-            .store
-            .replay_events(thread.thread_id, 0)
-            .await
-            .expect("events");
-        assert!(matches!(
-            events.first().expect("the first event"),
-            ark_contract::RuntimeEvent::ThreadUpdated { title, .. }
-                if title == "帮我评审这段 Rust 代码"
-        ));
-
-        // A thread the user renamed keeps its title across further turns.
-        state
-            .store
-            .rename_thread(thread.thread_id, "我的名字")
-            .await
-            .expect("rename");
-        start_turn_as(
-            &state,
-            thread.thread_id,
-            TurnSource::User("再来一轮".to_string()),
-            "再来一轮".to_string(),
-            Vec::new(),
-        )
-        .await
-        .expect("the second turn starts");
-        assert_eq!(
-            state
-                .store
-                .get_thread(thread.thread_id)
-                .await
-                .expect("thread")
-                .title,
-            "我的名字"
-        );
-    }
-}
+#[path = "turns/tests.rs"]
+mod tests;
