@@ -454,7 +454,7 @@ impl RuntimeCore {
     /// Publish the terminal result separately from lifecycle progress so the
     /// parent can receive an actionable notification without reading the child
     /// transcript. The id is stable across a retry of the same run state.
-    async fn publish_completion(&self, record: &ChildRunRecord) {
+    pub(super) async fn publish_completion(&self, record: &ChildRunRecord) {
         if record.is_active() || !record.notify_parent {
             return;
         }
@@ -462,14 +462,11 @@ impl RuntimeCore {
         // Retry a few times in-process; durable inbox recovery still covers a
         // later hydrate if every attempt fails.
         const DELAYS_MS: [u64; 3] = [100, 400, 1_600];
-        for (attempt, delay) in DELAYS_MS.iter().enumerate() {
+        for delay in DELAYS_MS {
             if self.try_publish_completion(record).await {
                 return;
             }
-            if attempt + 1 == DELAYS_MS.len() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(*delay)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
         }
         let _ = self.try_publish_completion(record).await;
     }

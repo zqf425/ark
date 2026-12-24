@@ -24,7 +24,7 @@ vi.mock('../hooks/use-turn', async () => {
   const { useCodeSessionStore } = await import('../state/store')
   return {
     useTurn: (threadId: string | null) => {
-      const sending = useCodeSessionStore((s) => s.sending)
+      const sending = useCodeSessionStore((s) => Boolean(threadId && s.sendingByThread[threadId]))
       return {
         send: vi.fn(async () => 'accepted'),
         steer: vi.fn(async () => 'accepted'),
@@ -96,7 +96,7 @@ describe('Composer box-wide drop target', () => {
   beforeEach(() => {
     installBrowserStubs()
     vi.mocked(uploadAttachment).mockReset()
-    useCodeSessionStore.setState({ drafts: {}, sending: false, streamStatus: 'open', activeTurnId: null })
+    useCodeSessionStore.setState({ drafts: {}, sending: false, sendingByThread: {}, streamStatus: 'open', activeTurnId: null })
   })
 
   afterEach(async () => {

@@ -14,8 +14,10 @@
   会重新发现并替换该组，重复名称以明确冲突返回，连接失败不阻断其他 server 或进程启动。
   `test` 只做探测：已有 live session 时复用该连接列出工具；否则建立临时会话，返回后关闭，不写入
   `runtime.session`，也不替换已注册 adapter 持有的旧 session。复用 live session 时，先等
-  `gate` 空闲（上限 15s，忙则报 busy），再单独给 `tools/list` 15s，避免把模型长工具调用算进探测超时。
-  工具调用超时会关闭并标记 session degraded；stdio 把未读完的半行留在 transport 上，下次请求先重连再握手。
+  `gate`（上限 15s，忙则报 busy），拿到锁后在同一次持锁内完成 reopen 与 `tools/list`（再单独 15s），
+  避免放锁后再抢锁的缝隙。工具调用超时或传输断开（`mcp_transport_closed`）会关闭并标记 session
+  degraded；远端业务错误（`mcp_remote_error`）不降级。stdio 把未读完的半行留在 transport 上，
+  下次请求先重连再握手。
 - cross-plugin 调用必须由 caller 的 `mcp.consume` 显式声明；调用链携带 trace，限制深度为 3，
   并拒绝循环和等待图死锁。
 - `service/host_tool.rs` 的 `PluginTool` 是模型侧适配器：它把总线已发布的 `<plugin_id>.<tool>` 变成

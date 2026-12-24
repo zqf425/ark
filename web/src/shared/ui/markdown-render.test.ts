@@ -21,6 +21,15 @@ describe('renderMarkdown', () => {
     expect(html).toContain('hljs-keyword')
   })
 
+  it('streaming 关闭高亮时只转义代码，重新打开后同文本再次高亮', () => {
+    const source = '```js\nconst a = 1\n```\n'
+    const plain = renderMarkdown(source, [], undefined, false)
+    expect(plain).not.toContain('hljs-keyword')
+    expect(plain).toContain('const a = 1')
+    const highlighted = renderMarkdown(source, [], undefined, true)
+    expect(highlighted).toContain('hljs-keyword')
+  })
+
   it('未知名语言的代码块仍被转义展示', () => {
     const html = renderMarkdown('```weirdlang\n<b>&raw\n```\n')
     // The security property is structural: parsing the output must yield no

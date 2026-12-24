@@ -104,6 +104,8 @@ function useStickToBottom(threadId: string | null, detailReady: boolean): {
   return { scrollRef, contentRef, atBottom, scrollToBottom }
 }
 
+// memo() only skips a parent-driven re-render. This component still subscribes
+// to its own store slices, so a streamed delta continues to update the canvas.
 export const ThreadStream = memo(function ThreadStream({
   threadId,
   onCreateThread

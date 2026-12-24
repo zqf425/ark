@@ -75,21 +75,34 @@ export const SessionStatsBar = memo(function SessionStatsBar({ threadId }: { thr
   const gateFreezeAt = useCodeSessionStore((s) => (activeTurnId == null ? null : gatePendingSince(activeTurnId, s)))
   const turnLastEventAt = useCodeSessionStore((s) => (activeTurnId ? s.turnLastEventAt[activeTurnId] ?? null : null))
   const nowMs = useClockTick(activeTurnId != null)
-  const allRounds = useCodeSessionStore((s) => s.rounds)
-  const hasPerTurnRows = allRounds.length > 0
+  // Subscribe to scalars, not the rounds array: every streamed delta replaces
+  // `rounds` with a new array, so a whole-array subscription would re-render
+  // this bar on every token even though memo() cannot see store updates.
+  const hasPerTurnRows = useCodeSessionStore((s) => s.rounds.length > 0)
+  const settledMs = useCodeSessionStore((s) => {
+    let settled = 0
+    for (const row of s.rounds) {
+      if (row.turnId !== s.activeTurnId) settled += Math.max(0, row.activeMs ?? 0)
+    }
+    return settled
+  })
+  const activeReportedMs = useCodeSessionStore((s) => {
+    if (s.activeTurnId == null) return null
+    return s.rounds.find((row) => row.turnId === s.activeTurnId)?.activeMs ?? null
+  })
   const liveMs =
-    activeTurnId != null ? liveActiveMs(allRounds, activeTurnId, nowMs, turnLastEventAt, gateFreezeAt) : null
+    activeTurnId != null
+      ? liveActiveMs(
+          [{ turnId: activeTurnId, durationMs: 0, activeMs: activeReportedMs }],
+          activeTurnId,
+          nowMs,
+          turnLastEventAt,
+          gateFreezeAt
+        )
+      : null
   const seedMs = usage?.activeMs ?? null
   const totalMs = (() => {
-    if (hasPerTurnRows) {
-      let settled = 0
-      let running = 0
-      for (const row of allRounds) {
-        if (row.turnId === activeTurnId) running = liveMs ?? 0
-        else settled += Math.max(0, row.activeMs ?? 0)
-      }
-      return settled + running
-    }
+    if (hasPerTurnRows) return settledMs + (liveMs ?? 0)
     if (liveMs != null) return Math.max(seedMs ?? 0, liveMs)
     return seedMs ?? 0
   })()

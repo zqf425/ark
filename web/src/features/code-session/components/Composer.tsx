@@ -249,8 +249,8 @@ export const Composer = memo(function Composer({
   // The unsent draft lives in the store keyed by thread, so switching sessions
   // (which remounts this component) restores each thread's own draft instead
   // of dropping it. `draft` below is the boolean send-in-flight flag.
-  const draft = useCodeSessionStore((s) => (threadId ? Boolean(s.sendingByThread[threadId]) : s.sending))
-  const set = useCodeSessionStore((s) => s.setSending)
+  const sendKey = threadId ?? NEW_TASK_DRAFT_KEY
+  const draft = useCodeSessionStore((s) => Boolean(s.sendingByThread[sendKey]))
   const draftText = useCodeSessionStore((s) => (threadId ? (s.drafts[threadId] ?? '') : (s.drafts[NEW_TASK_DRAFT_KEY] ?? '')))
   const setDraft = useCodeSessionStore((s) => s.setDraft)
   const clearDraft = useCodeSessionStore((s) => s.clearDraft)
@@ -259,14 +259,10 @@ export const Composer = memo(function Composer({
   const removeQueuedMessage = useCodeSessionStore((s) => s.removeQueuedMessage)
   const dequeueMessage = useCodeSessionStore((s) => s.dequeueMessage)
   const streamStatus = useCodeSessionStore((s) => s.streamStatus)
-  const commandError = useCodeSessionStore((s) =>
-    threadId ? (s.commandErrorByThread[threadId] ?? null) : s.commandError
-  )
-  const setCommandError = useCodeSessionStore((s) => s.setCommandError)
+  const commandError = useCodeSessionStore((s) => s.commandErrorByThread[threadId ?? NEW_TASK_DRAFT_KEY] ?? null)
   const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
   const reportError = (message: string | null): void => {
-    if (threadId) setThreadCommandError(threadId, message)
-    else setCommandError(message)
+    setThreadCommandError(threadId ?? NEW_TASK_DRAFT_KEY, message)
   }
   const { send, steer, interrupt, canInterrupt } = useTurn(threadId)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
@@ -484,7 +480,6 @@ export const Composer = memo(function Composer({
           setAttachments([])
           setSelectedSkills([])
           reportError(null)
-          set(false)
         }
         return
       }
@@ -497,7 +492,6 @@ export const Composer = memo(function Composer({
         setAttachments([])
         setSelectedSkills([])
         reportError(null)
-        set(false)
       }
     } finally {
       submitting.current = false

@@ -40,6 +40,8 @@ pub(crate) struct ServerSession {
     degraded: std::sync::atomic::AtomicBool,
     entry: McpServerEntry,
     bus: BusSlot,
+    #[cfg(test)]
+    reconnect_with: Mutex<Option<Arc<dyn McpTransport>>>,
 }
 
 /// Open session plus the tool catalogue read during connect.
@@ -75,6 +77,8 @@ pub(crate) async fn connect(entry: &McpServerEntry, bus: &BusSlot) -> Result<Con
         degraded: std::sync::atomic::AtomicBool::new(false),
         entry: entry.clone(),
         bus: bus.clone(),
+        #[cfg(test)]
+        reconnect_with: Mutex::new(None),
     });
     session.handshake(entry).await?;
     let tools = session.list_tools().await?;
@@ -125,29 +129,8 @@ async fn spawn_stdio(entry: &McpServerEntry) -> Result<Arc<dyn McpTransport>> {
 
 impl ServerSession {
     async fn handshake(&self, entry: &McpServerEntry) -> Result<()> {
-        let params = json!({
-            "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": {},
-            "clientInfo": { "name": CLIENT_NAME, "version": env!("CARGO_PKG_VERSION") },
-        });
-        let response = self.request(METHOD_INITIALIZE, Some(params)).await?;
-        response.into_result().map_err(|err| {
-            ArkError::new(
-                err.code,
-                format!(
-                    "mcp server {} refused initialize: {}",
-                    entry.id, err.message
-                ),
-            )
-            .with_detail("mcp_handshake_failed")
-        })?;
-        // Best effort: servers that do not implement the notification ignore it,
-        // and a write failure surfaces on the first real request anyway.
-        let transport = self.transport.lock().await.clone();
-        let _ = transport
-            .notify(JsonRpcNotification::new("notifications/initialized", None))
-            .await;
-        Ok(())
+        let _gate = self.gate.lock().await;
+        self.handshake_unlocked(entry).await
     }
 
     /// Send one request; ids are unique per session and the gate keeps the
@@ -170,7 +153,20 @@ impl ServerSession {
         if !self.is_degraded() {
             return Ok(());
         }
-        let transport = build_transport(&self.entry, &self.bus).await?;
+        let transport = {
+            #[cfg(test)]
+            {
+                if let Some(next) = self.reconnect_with.lock().await.take() {
+                    next
+                } else {
+                    build_transport(&self.entry, &self.bus).await?
+                }
+            }
+            #[cfg(not(test))]
+            {
+                build_transport(&self.entry, &self.bus).await?
+            }
+        };
         *self.transport.lock().await = transport;
         self.degraded
             .store(false, std::sync::atomic::Ordering::SeqCst);
@@ -220,18 +216,26 @@ impl ServerSession {
             .await
     }
 
-    /// Wait until no request currently holds the session gate.
-    pub(crate) async fn wait_until_idle(&self) {
-        let _gate = self.gate.lock().await;
+    /// Take the session gate. Callers that already waited for this lock must
+    /// use the unlocked probe helpers so they cannot drop and reacquire it.
+    pub(crate) async fn lock_gate(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.gate.lock().await
     }
 
     /// Read every page of `tools/list`.
     pub(crate) async fn list_tools(&self) -> Result<Vec<ToolDescriptor>> {
+        let _gate = self.lock_gate().await;
+        self.list_tools_holding_gate().await
+    }
+
+    /// Probe tools while the caller already holds [`Self::lock_gate`].
+    pub(crate) async fn list_tools_holding_gate(&self) -> Result<Vec<ToolDescriptor>> {
+        self.reopen_if_degraded().await?;
         let mut tools = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_TOOL_PAGES {
             let params = cursor.as_ref().map(|value| json!({ "cursor": value }));
-            let response = self.request(METHOD_TOOLS_LIST, params).await?;
+            let response = self.request_unlocked(METHOD_TOOLS_LIST, params).await?;
             let page: ListToolsResult = decode(response, "tools/list")?;
             tools.extend(page.tools);
             match page.next_cursor {
@@ -285,6 +289,25 @@ impl ServerSession {
     /// use cannot reuse a stdout stream that may hold a late response.
     pub(crate) async fn degrade(&self) {
         let _ = self.close().await;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(entry: McpServerEntry, transport: Arc<dyn McpTransport>) -> Arc<Self> {
+        Arc::new(Self {
+            server: entry.id.clone(),
+            transport: Mutex::new(transport),
+            gate: Mutex::new(()),
+            next_id: AtomicI64::new(1),
+            degraded: std::sync::atomic::AtomicBool::new(false),
+            entry,
+            bus: Err("test session has no http egress".into()),
+            reconnect_with: Mutex::new(None),
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn set_reconnect_transport(&self, transport: Arc<dyn McpTransport>) {
+        *self.reconnect_with.lock().await = Some(transport);
     }
 }
 
@@ -389,3 +412,6 @@ mod tests {
         assert!(err.message.contains("bad arguments"));
     }
 }
+
+#[cfg(test)]
+mod reconnect_tests;

@@ -26,7 +26,7 @@ describe('useTurn failure classification', () => {
 
   beforeEach(() => {
     installBrowserStubs()
-    useCodeSessionStore.setState({ sending: false, interrupting: false, streamStatus: 'open', activeTurnId: null })
+    useCodeSessionStore.setState({ sending: false, sendingByThread: {}, interrupting: false, streamStatus: 'open', activeTurnId: null })
     vi.mocked(startTurn).mockReset()
   })
 
@@ -69,5 +69,45 @@ describe('useTurn failure classification', () => {
   it('never automatically resends a transport failure without an HTTP response', async () => {
     const result = await deliverAfter(new TypeError('network unavailable'))
     expect(result).toBe('permanent')
+  })
+})
+
+describe('useTurn per-thread sending gate', () => {
+  const THREAD_B = '00000000-0000-0000-0000-00000000000b'
+  let harness: ReactHarness | null = null
+  let sendB: ((text: string) => Promise<unknown>) | null = null
+  let canSendB = false
+
+  function ProbeB(): null {
+    const api = useTurn(THREAD_B)
+    sendB = api.send
+    canSendB = api.canSend
+    return null
+  }
+
+  afterEach(async () => {
+    await harness?.unmount()
+    harness = null
+    sendB = null
+  })
+
+  it('does not block thread B while thread A is sending', async () => {
+    installBrowserStubs()
+    useCodeSessionStore.setState({
+      sending: false,
+      sendingByThread: { [THREAD_ID]: true },
+      interrupting: false,
+      streamStatus: 'open',
+      activeTurnId: null
+    })
+    vi.mocked(startTurn).mockResolvedValue({
+      turn_id: 't-b', thread_id: THREAD_B, state: 'running', started_at: '2026-01-01T00:00:00Z'
+    })
+    harness = await mountWithProviders(<ProbeB />)
+    expect(canSendB).toBe(true)
+    await act(async () => {
+      await sendB!('from B')
+    })
+    expect(startTurn).toHaveBeenCalledWith(THREAD_B, { text: 'from B', attachment_ids: [] })
   })
 })

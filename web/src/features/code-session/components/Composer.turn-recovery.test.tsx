@@ -38,7 +38,7 @@ describe('Composer turn delivery recovery', () => {
     vi.useFakeTimers()
     installBrowserStubs()
     useCodeSessionStore.setState({
-      drafts: {}, queuedMessages: {}, sending: false, streamStatus: 'open', activeTurnId: null
+      drafts: {}, queuedMessages: {}, sending: false, sendingByThread: {}, commandErrorByThread: {}, streamStatus: 'open', activeTurnId: null
     })
     useCodeSessionStore.getState().queueMessage(THREAD_ID, 'only deliver once')
     vi.mocked(startTurn).mockRejectedValue(new TypeError('response connection lost'))
@@ -58,7 +58,7 @@ describe('Composer turn delivery recovery', () => {
     vi.useFakeTimers()
     installBrowserStubs()
     useCodeSessionStore.setState({
-      drafts: {}, queuedMessages: {}, sending: false, streamStatus: 'open', activeTurnId: null, commandError: null
+      drafts: {}, queuedMessages: {}, sending: false, sendingByThread: {}, commandErrorByThread: {}, streamStatus: 'open', activeTurnId: null, commandError: null
     })
     useCodeSessionStore.getState().queueMessage(THREAD_ID, 'retry after conflict')
     vi.mocked(startTurn)
@@ -81,8 +81,8 @@ describe('Composer turn delivery recovery', () => {
   it('keeps the draft and reports an error when a manual send hits HTTP 409', async () => {
     installBrowserStubs()
     useCodeSessionStore.setState({
-      drafts: { [THREAD_ID]: 'keep me' }, queuedMessages: {}, sending: false, streamStatus: 'open',
-      activeTurnId: null, commandError: null
+      drafts: { [THREAD_ID]: 'keep me' }, queuedMessages: {}, sending: false, sendingByThread: {},
+      commandErrorByThread: {}, streamStatus: 'open', activeTurnId: null, commandError: null
     })
     vi.mocked(startTurn).mockRejectedValue(new ApiError({ code: 'conflict', status: 409, message: 'busy' }))
     harness = await mountWithProviders(<Composer threadId={THREAD_ID} />)
@@ -95,6 +95,44 @@ describe('Composer turn delivery recovery', () => {
     })
     await settle()
     expect(useCodeSessionStore.getState().drafts[THREAD_ID]).toBe('keep me')
-    expect(useCodeSessionStore.getState().commandError).toBeTruthy()
+    expect(useCodeSessionStore.getState().commandErrorByThread[THREAD_ID]).toBeTruthy()
+  })
+
+  it('backs off queued 409 retries and pauses the head after eight failures', async () => {
+    vi.useFakeTimers()
+    installBrowserStubs()
+    useCodeSessionStore.setState({
+      drafts: {}, queuedMessages: {}, sending: false, sendingByThread: {}, commandErrorByThread: {},
+      streamStatus: 'open', activeTurnId: null
+    })
+    useCodeSessionStore.getState().queueMessage(THREAD_ID, 'keep retrying')
+    vi.mocked(startTurn).mockRejectedValue(new ApiError({ code: 'conflict', status: 409, message: 'busy' }))
+    harness = await mountWithProviders(<Composer threadId={THREAD_ID} />)
+    await settle()
+    expect(startTurn).toHaveBeenCalledTimes(1)
+
+    const delays = [500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000]
+    for (const [index, delay] of delays.entries()) {
+      await act(async () => {
+        vi.advanceTimersByTime(delay - 1)
+        await Promise.resolve()
+      })
+      expect(startTurn).toHaveBeenCalledTimes(index + 1)
+      await act(async () => {
+        vi.advanceTimersByTime(1)
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      await settle()
+      expect(startTurn).toHaveBeenCalledTimes(index + 2)
+    }
+
+    await act(async () => {
+      vi.advanceTimersByTime(30_000)
+      await Promise.resolve()
+    })
+    await settle()
+    expect(startTurn).toHaveBeenCalledTimes(9)
+    expect(useCodeSessionStore.getState().queuedMessages[THREAD_ID]).toHaveLength(1)
   })
 })

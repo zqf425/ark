@@ -54,7 +54,8 @@ resume 向同一个子代理追加新消息。HTTP `POST /v1/child-runs/{id}/res
 去重探针只经
 `replay_child_completion_events` 的窄投影扫描父线程的完成词汇（`child_completed`/
 `child_completion_acknowledged`），既避免重复投递，也避免为匹配一个事件克隆整条转录。探测或
-`sink.publish` 遇到瞬时 store 错误时，本进程按 100/400/1600ms 有界重试，不再只能等重启 hydrate。事件持久化成功后
+`sink.publish` 遇到瞬时 store 错误时，本进程先执行，失败后按 100/400/1600ms 依次等待再重试，最多 4 次；
+权威记录不匹配或通知已发布则立即返回。不再只能等重启 hydrate。事件持久化成功后
 还会向进程内 broadcast 通道发送父 thread id；该通道只负责唤醒 server supervisor，丢失或 lag 时由持久
 inbox 扫描恢复，不能成为通知真源。
 

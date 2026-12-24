@@ -40,7 +40,8 @@
 - Plan、Changes、File、Terminal 面板订阅 `workbenchRevision` 而非 `lastSeq`。右栏收起或 tab
   未激活时这些面板不发请求，重新可见后再拉。流式 Markdown 在 `streaming` 期间跳过 highlight.js，
   回合块使用 `content-visibility: auto`。队列对 409/5xx 按 0.5s 起指数退避，最多 8 次后暂停队首。
-  `sending`/`commandError` 按线程隔离。`lastSeq` 每个事件
+  `sending`/`commandError` 按线程 map 隔离，不再回写全局字段。`SessionStatsBar` 只订阅回合时钟标量，
+  不订阅整个 `rounds` 数组。`lastSeq` 每个事件
   （含每个 text delta token）都递增，作为 effect 依赖会让每个 token 触发约 6 次 HTTP 全量重取；
   只有 `goal/todos` 与 `tool_call_started/finished` 这些会改变服务端投影的事件才递增 revision，
   detail 播种、重置与 `thread_rewound` 另做单调推进。

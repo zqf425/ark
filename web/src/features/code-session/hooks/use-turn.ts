@@ -37,7 +37,7 @@ export type TurnApi = {
 }
 
 export function useTurn(threadId: string | null): TurnApi {
-  const sending = useCodeSessionStore((s) => (threadId ? Boolean(s.sendingByThread[threadId]) : s.sending))
+  const sending = useCodeSessionStore((s) => Boolean(threadId && s.sendingByThread[threadId]))
   const interrupting = useCodeSessionStore((s) => s.interrupting)
   const setThreadSending = useCodeSessionStore((s) => s.setThreadSending)
   const setInterrupting = useCodeSessionStore((s) => s.setInterrupting)
