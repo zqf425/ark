@@ -47,6 +47,8 @@
   runner 在 `prepare` 之前失败时，监督器在 hooks 与终态落盘之前先补 `turn_started`，再按启动时的
   用户文本补写缺失的 `UserMessage`（含附件 outcomes），保证持久顺序为
   `TurnStarted` → `UserMessage` → 终态，避免 202 清草稿后原文从画布消失。
+- 中断只在 `cancel_active` 命中目标活动回合后取消该回合的子任务。已结束回合返回 404，
+  保留原有的最新回合唤醒抑制规则，后台任务继续运行。
 - `workspace_gate` 是全进程串行启动与线程删除提交门，锁内只做注册表变更、单线程元数据读写与
   删除提交，不得 await 模型/工具等长耗时动作或全量事件回放。附件授权
   （`authorize_turn_attachments`，回放整段事件日志）在取锁前完成。回合注册的存在性检查已移出锁外：

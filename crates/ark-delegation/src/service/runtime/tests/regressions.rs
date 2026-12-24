@@ -244,7 +244,15 @@ async fn an_old_run_cleanup_does_not_remove_a_resumed_runs_handle() {
         .expect("the first resume must reach completion publication");
 
     request.prompt = "newer resume".to_string();
+    let previous_turn = request.parent_turn_id;
+    request.parent_turn_id = TurnId::new();
+    let current_turn = request.parent_turn_id;
     runtime.prepare_child(request).await.unwrap();
+    let current = runtime.core.lock_handles().get(&child).unwrap().clone();
+    runtime.abort_turn_children(parent, previous_turn);
+    assert!(!current.is_cancelled());
+    runtime.abort_turn_children(parent, current_turn);
+    assert!(current.is_cancelled());
     sink.release.notify_one();
     let outcome = tokio::time::timeout(Duration::from_secs(2), running)
         .await

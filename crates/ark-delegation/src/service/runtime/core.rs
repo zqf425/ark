@@ -84,6 +84,7 @@ impl RuntimeCore {
             Arc::new(RunningChild {
                 child_id: prepared.record.child_id,
                 parent_thread_id: prepared.record.parent_thread_id,
+                parent_turn_id: prepared.ctx.parent_turn_id,
                 cancel,
                 steer,
             }),

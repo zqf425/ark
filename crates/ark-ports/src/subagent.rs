@@ -180,6 +180,17 @@ pub trait SubagentRegistry: Send + Sync {
     /// Trip the child's cancel token. `false` when it is not running.
     fn abort(&self, child: ChildId) -> bool;
 
+    /// Cancel runs owned by this parent thread and turn (ThreadId, TurnId).
+    /// Returns (). Registries that reuse child ids must target the live
+    /// execution handle, since the durable record can name an older turn.
+    fn abort_turn_children(&self, thread: ThreadId, turn: TurnId) {
+        for record in self.list(Some(thread)) {
+            if record.parent_turn_id == turn && record.is_active() {
+                self.abort(record.child_id);
+            }
+        }
+    }
+
     /// Queue a correction for a running child. `false` when it is not running or
     /// the queue is full.
     fn steer(&self, child: ChildId, text: &str) -> bool;

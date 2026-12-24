@@ -59,6 +59,8 @@ pub trait ChildTurnExecutor: Send + Sync {
 pub struct RunningChild {
     pub child_id: ChildId,
     pub parent_thread_id: ThreadId,
+    /// The execution owner changes on resume even though the child id survives.
+    parent_turn_id: ark_common::TurnId,
     /// Same object the child reactor awaits: the runtime trips it, the reactor
     /// only reads it. Nothing inside the reactor may call `cancel()`, or an
     /// in-turn abort would surface as a runtime-requested cancellation here.
@@ -549,6 +551,20 @@ impl SubagentRegistry for DelegationRuntime {
         };
         handle.abort();
         true
+    }
+
+    /// Cancel this turn's handles (ThreadId, TurnId) and return ().
+    fn abort_turn_children(&self, thread: ThreadId, turn: ark_common::TurnId) {
+        let handles: Vec<_> = self
+            .core
+            .lock_handles()
+            .values()
+            .filter(|run| run.parent_thread_id == thread && run.parent_turn_id == turn)
+            .cloned()
+            .collect();
+        for handle in handles {
+            handle.abort();
+        }
     }
 
     fn steer(&self, child: ChildId, text: &str) -> bool {

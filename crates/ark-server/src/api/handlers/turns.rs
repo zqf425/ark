@@ -94,7 +94,11 @@ pub async fn interrupt(
     // Trip the active turn immediately; do not make user cancellation wait for
     // an unrelated workspace operation that currently owns the lifecycle gate.
     let cancelled = state.turns.cancel_active(thread_id, turn_id);
-    abort_turn_children(&state, thread_id, turn_id);
+    if cancelled.is_some() {
+        if let Some(registry) = &state.subagents.registry {
+            registry.abort_turn_children(thread_id, turn_id);
+        }
+    }
     let _workspace_guard = state.workspace_gate.lock().await;
     // Suppress only while this is still the newest epoch. A newer explicit turn
     // may have registered while we waited for the gate and must take precedence.
@@ -109,23 +113,6 @@ pub async fn interrupt(
                 "active turn is not known",
             )
         })
-}
-
-/// Parent interrupt must not leave this turn's children running unattended.
-///
-/// Background children from earlier turns stay alive: ending a later parent
-/// turn is not a cancel. Only children launched by the interrupted turn are
-/// stopped, matching the delegation rule that an interrupted parent turn
-/// explicitly cancels the children it started.
-fn abort_turn_children(state: &AppState, thread_id: ThreadId, turn_id: TurnId) {
-    let Some(registry) = state.subagents.registry.as_ref() else {
-        return;
-    };
-    for record in registry.list(Some(thread_id)) {
-        if record.parent_turn_id == turn_id && record.is_active() {
-            registry.abort(record.child_id);
-        }
-    }
 }
 
 /// `POST /v1/threads/{id}/compact`.
@@ -760,6 +747,48 @@ mod tests {
         assert!(
             !aborted.contains(&earlier_child),
             "children from earlier turns must keep running"
+        );
+    }
+
+    #[tokio::test]
+    async fn interrupting_a_finished_turn_leaves_its_children_running() {
+        let dir = test_dir();
+        let mut state = state(dir.path(), Arc::new(CountingRunner(AtomicUsize::new(0))));
+        let thread = state
+            .store
+            .create_thread("finished")
+            .await
+            .unwrap()
+            .thread_id;
+        let turn = TurnId::new();
+        state
+            .turns
+            .try_register(thread, turn, CancelToken::new())
+            .unwrap();
+        state.turns.finish(turn, &crate::TurnEnd::Completed);
+        let child = ark_common::ChildId::new();
+        let registry = Arc::new(RecordingRegistry {
+            records: vec![ark_ports::ChildRunRecord::queued(
+                child,
+                thread,
+                turn,
+                "still queued",
+                chrono::Utc::now(),
+            )],
+            aborted: std::sync::Mutex::new(Vec::new()),
+        });
+        state.subagents.registry = Some(registry.clone());
+        let result = interrupt(
+            State(state.clone()),
+            Path((thread.to_string(), turn.to_string())),
+        )
+        .await;
+        let err = result.err().expect("stale turn");
+        assert_eq!(err.0.code, ark_common::ArkErrorCode::NotFound);
+        assert_eq!(
+            registry.aborted.lock().unwrap().len(),
+            0,
+            "404 triggered abort"
         );
     }
 }
