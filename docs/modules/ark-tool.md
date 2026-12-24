@@ -150,7 +150,13 @@
   `build`、`.vscode` 等同时是合法工程目录，被跳过是防量优先的已知取舍。
   `grep` 按解码后文本是否含 NUL 跳过二进制文件（与 `rg` 同启发式）：needle 命中对象码/镜像内
   原始字节是噪声而非代码事实；UTF-16LE 无 BOM 文本解码后带交替 NUL，同样按二进制跳过。
-- `read`/`write`/`edit`/`ls` 的同步文件访问同样经 `spawn_blocking` 离开 Tokio worker。
+- `read`/`ls` 的同步文件访问经 `spawn_blocking` 离开 Tokio worker。
+- `write`/`edit` 的取消边界是开始落盘（[取消保留需求](../requirements/parallel-tools-v2-streaming-settlement.md)）。
+  `run_mutation` 用 `JoinSet` 托管阻塞池中的只读准备工作，包括读取原文、构造新内容和回执。
+  工具 future 被丢弃时会撤销排队任务，已运行的准备工作即使完成也无权自行创建目录或写文件。
+  准备完毕后通过 `yield_now` 留出取消点。工具恢复执行后重新校验路径，在同一次 poll 中完成落盘并
+  返回结果。多线程 Tokio 使用 `block_in_place` 让出调度工作，单线程运行时同步完成这段写入。
+  已开始的文件系统调用可能延长取消等待时间。
 - `find`/`grep` 的同步目录扫描经 `tokio::task::spawn_blocking` 执行并受共享扫描预算约束
   （`exec::common::BlockingScan`，复用 bash 的 clamp 超时）。直接在 async 执行器里扫描曾把 tokio
   worker 阻塞十余分钟，回合取消信号无法被 poll，"停止"按钮杀不掉 grep；扫描函数在目录与文件粒度
@@ -241,3 +247,7 @@ id 命名空间的文案回归：后台派发回执必须同时含 child id、`n
 
 `edit` 另有行尾回归：LF 锚点匹配 CRLF 文件、CRLF 文件编辑后仍是 CRLF、LF 文件编辑后仍是 LF、
 原生 CRLF 锚点同样匹配（不会被算成第二个 needle）。
+
+`write`/`edit` 取消回归覆盖唯一阻塞线程被占用时取消真实工具调用，释放线程并排空队列后
+检查新目录未创建、已有文件未变。另通过同步信号分别在准备中和落盘中取消，验证前者放弃写入、
+后者等到实际结果。

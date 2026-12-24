@@ -81,7 +81,9 @@ Qoder 的 STE（流式工具执行器）对同样问题的解法是：逐调用�
    `join_all` future 树随之 drop，每个工具 future 被 drop——bash 的
    `kill_on_drop(true)` 链路由此恢复（select 丢弃 JoinHandle 本身不会
    kill 子进程，这是 v2 若不处理就会静默破坏的关键语义：用户取消后
-   不肯退出的 bash 必须被终止）。
+   不肯退出的 bash 必须被终止）。内置 `write`/`edit` 只允许在工具 future 内开始落盘。
+   排队或准备阶段被取消时，后续不得再创建目录、写入或覆盖文件。落盘已开始时，
+   转发任务须等待写入返回，工具返回真实结果，回合结算仍按下述通道边界处理。
 3. **drain 通道存量**：abort 后转发任务的 sender 全部 drop，通道关闭，
    `recv` 返回 `None` 时 drain 自然结束。取消瞬间**已推入通道**的结果
    按输入槽位归位、按真实内容结算（Finished 事件 + 槽位）；
@@ -180,6 +182,8 @@ open 记账使用 `Vec<bool>`，长度等于 `batch.len()`；`open[slot] == true
   已保留的真实 tool 结果行——锁定"保留结果到达模型"的路径。
 - **进程终止回归**（agent 层集成）：取消后 in-flight bash 进程确被终止
   （`kill_on_drop` 链路，防 §2 第 2 点回归）。
+- **文件写入回归**（ark-tool）：排队中的 `write` 和 `edit` 被取消后，释放阻塞线程并
+  排空队列，工作区内容必须保持不变。准备中取消丢弃待写内容，落盘中取消等待真实结果。
 - 性能回归：`sleep 3` x3 并发总耗时 ≪ 9s（v1 已有断言保持）。
 - 全仓：`cargo test --workspace --exclude ark-desktop`、`cargo clippy
   --workspace --exclude ark-desktop --all-targets -- -D warnings` 通过。
