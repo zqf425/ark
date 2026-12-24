@@ -90,6 +90,8 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
   一样有界并在轮次边界 drain/restore，但文本作为系统上下文而非用户消息进入请求；`notification_ids`
   随条目一起流转，只有模型真正消费该轮后由组合根确认。`mark_seen` 记录该回合种子已携带的通知，
   并与入队按相同顺序锁定队列和 ID 集合，移除启动期间已排队且被种子完整覆盖的条目。
+- `SubagentRequest.parent_turn_id` 表示本次执行的取消范围。模型委派沿用发起回合，
+  HTTP 手动续跑单独分配控制 ID，不覆盖持久记录的原始父回合。
 - `SubagentRegistry::abort_turn_children` 按父线程、父回合取消当前执行。复用 child ID 的实现必须
   按执行句柄识别所属回合，防止查询和取消之间续跑替换了句柄。
 

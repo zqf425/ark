@@ -268,6 +268,36 @@ async fn an_old_run_cleanup_does_not_remove_a_resumed_runs_handle() {
 }
 
 #[tokio::test]
+async fn a_direct_resume_replaces_a_handle_still_publishing_its_completion() {
+    let harness = harness_async(FakeExecutor::failing(), (true, 1, 1)).await;
+    let runtime = &harness.runtime;
+    let child = runtime
+        .prepare_child(harness.request("first"))
+        .await
+        .unwrap();
+    let old = runtime.core.lock_handles()[&child].clone();
+    runtime.run_child(child).await.unwrap();
+
+    // Reproduce the interval after publishing the terminal record and before
+    // the old RunSlot removes its handle. No worker runs until the next await.
+    runtime.core.lock_handles().insert(child, old.clone());
+    let mut request = harness.request("next");
+    request.resume_child_id = Some(child);
+    request.parent_turn_id = TurnId::new();
+    let turn = request.parent_turn_id;
+    let prepared = runtime.prepare(request).await.unwrap();
+    let result = runtime.start_supervised(prepared);
+    let current = runtime.core.lock_handles()[&child].clone();
+    assert!(!Arc::ptr_eq(&current, &old));
+    runtime.abort_turn_children(harness.parent, harness.parent_turn);
+    assert!(!current.is_cancelled());
+    runtime.abort_turn_children(harness.parent, turn);
+    assert!(current.is_cancelled());
+    let outcome = runtime.await_supervised(result).await.unwrap();
+    assert_eq!(outcome.status, ark_common::ChildRunStatus::Aborted);
+}
+
+#[tokio::test]
 async fn resume_persists_the_effective_configuration_overrides() {
     let harness = harness_async(FakeExecutor::failing(), (true, 2, 4)).await;
     let failed = harness

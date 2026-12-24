@@ -790,7 +790,7 @@ mod tests {
             Path((thread.to_string(), turn.to_string())),
         )
         .await;
-        let err = result.err().expect("stale turn");
+        let err = result.expect_err("stale turn");
         assert_eq!(err.0.code, ark_common::ArkErrorCode::NotFound);
         assert_eq!(
             registry.aborted.lock().unwrap().len(),

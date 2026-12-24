@@ -26,6 +26,8 @@ pub mod stop_reason {
 ///
 /// `parent_thread_id` / `parent_turn_id` come from the caller's `ToolContext`,
 /// so a child can never be attached to a thread it was not launched from.
+/// An HTTP resume retains the original thread and supplies an independent
+/// turn id for cancellation. The durable parent turn stays unchanged.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SubagentRequest {
     pub parent_thread_id: ThreadId,

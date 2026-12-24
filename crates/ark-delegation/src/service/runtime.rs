@@ -273,7 +273,7 @@ impl DelegationRuntime {
     /// already completed, still active — is decided here and surfaces as an
     /// error, so the client never gets an accepted-but-doomed resume.
     pub async fn prepare_child(&self, request: SubagentRequest) -> Result<ChildId> {
-        let mut prepared = self.core.prepare(request, true).await?;
+        let prepared = self.core.prepare(request, true).await?;
         let child_id = prepared.record.child_id;
         // Claim the parked slot first. Installing the handle only for the winner
         // keeps a rejected duplicate from replacing the control tokens of a run
@@ -287,7 +287,7 @@ impl DelegationRuntime {
                 )));
             }
         };
-        self.core.install_handle(&mut prepared);
+        self.core.install_handle(&prepared);
         entry.insert(prepared);
         Ok(child_id)
     }
@@ -331,24 +331,16 @@ impl DelegationRuntime {
     /// interrupted cannot also discard panic handling for the child.
     fn start_supervised(
         &self,
-        mut prepared: PreparedChild,
+        prepared: PreparedChild,
     ) -> oneshot::Receiver<Result<SubagentOutcome>> {
-        // Keep the control handle installed by `prepare_child` intact: an abort
-        // that landed while the run was parked must still reach its worker.
-        if !self.core.has_handle(prepared.record.child_id) {
-            self.core.install_handle(&mut prepared);
-        }
+        let handle = self.core.install_handle(&prepared);
         let record = prepared.record.clone();
         let child = record.child_id;
-        let handle = self
-            .core
-            .lock_handles()
-            .get(&child)
-            .cloned()
-            .expect("a supervised child must have a control handle before spawning");
         let core = Arc::clone(&self.core);
         let worker_core = Arc::clone(&core);
-        let worker = tokio::spawn(async move { worker_core.execute(prepared).await });
+        let worker_handle = Arc::clone(&handle);
+        let worker =
+            tokio::spawn(async move { worker_core.execute(prepared, worker_handle).await });
         let (tx, rx) = oneshot::channel();
         tokio::spawn(async move {
             let result = match worker.await {

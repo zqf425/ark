@@ -43,10 +43,6 @@ impl RuntimeCore {
         self.prepared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(super) fn has_handle(&self, child: ChildId) -> bool {
-        self.lock_handles().contains_key(&child)
-    }
-
     pub(super) fn remove_handle(&self, child: ChildId, handle: &Arc<RunningChild>) {
         super::remove_handle_if_current(&self.handles, child, handle);
     }
@@ -69,26 +65,28 @@ impl RuntimeCore {
         self.lock_deleted().contains(&child)
     }
 
-    /// Attach runtime-owned control handles before a worker task can be polled.
-    ///
-    /// This closes the accepted-but-not-abortable window for background and
-    /// resumed children: once the caller receives the child id, the handle is
-    /// already present in the registry.
-    pub(super) fn install_handle(&self, prepared: &mut PreparedChild) {
-        let cancel = Arc::new(ark_ports::CancelToken::new());
-        let steer = Arc::new(ark_ports::SteerQueue::new());
-        prepared.ctx.cancel = Arc::clone(&cancel);
-        prepared.ctx.steer = Arc::clone(&steer);
-        self.lock_handles().insert(
-            prepared.record.child_id,
-            Arc::new(RunningChild {
-                child_id: prepared.record.child_id,
-                parent_thread_id: prepared.record.parent_thread_id,
-                parent_turn_id: prepared.ctx.parent_turn_id,
-                cancel,
-                steer,
-            }),
-        );
+    /// Return the Arc<RunningChild> for this &PreparedChild. A parked run
+    /// already owns its tokens. Direct resumes can overlap the previous
+    /// run's completion callback, so a matching child id alone is insufficient.
+    pub(super) fn install_handle(&self, prepared: &PreparedChild) -> Arc<RunningChild> {
+        let child_id = prepared.record.child_id;
+        let ctx = &prepared.ctx;
+        let mut handles = self.lock_handles();
+        if let Some(current) = handles.get(&child_id) {
+            if Arc::ptr_eq(&current.cancel, &ctx.cancel) && Arc::ptr_eq(&current.steer, &ctx.steer)
+            {
+                return Arc::clone(current);
+            }
+        }
+        let handle = Arc::new(RunningChild {
+            child_id,
+            parent_thread_id: prepared.record.parent_thread_id,
+            parent_turn_id: ctx.parent_turn_id,
+            cancel: Arc::clone(&ctx.cancel),
+            steer: Arc::clone(&ctx.steer),
+        });
+        handles.insert(child_id, Arc::clone(&handle));
+        handle
     }
 
     /// Create the child session and its `queued` record.
@@ -244,7 +242,12 @@ impl RuntimeCore {
     /// Two invariants hold on **every** exit path, including a panicking
     /// executor: the control handle and the `active` counter are released, and
     /// the run reaches a terminal record.
-    pub(super) async fn execute(&self, prepared: PreparedChild) -> Result<SubagentOutcome> {
+    /// Run one PreparedChild using its Arc<RunningChild> and return Result<SubagentOutcome>.
+    pub(super) async fn execute(
+        &self,
+        prepared: PreparedChild,
+        handle: Arc<RunningChild>,
+    ) -> Result<SubagentOutcome> {
         let PreparedChild {
             mut record,
             ctx,
@@ -254,14 +257,7 @@ impl RuntimeCore {
         let limit = policy.max_concurrency.max(1);
         let max_queued = policy.max_queued;
 
-        // `start_supervised` installed this handle synchronously before spawning
-        // the worker. Public `execute` uses the same path.
         let cancel = Arc::clone(&ctx.cancel);
-        let handle = self
-            .lock_handles()
-            .get(&child)
-            .cloned()
-            .expect("a supervised child must have a control handle before execution");
 
         // Claim a slot, but let an abort win while we wait. Dropping a pending
         // acquire is safe: the gate skips waiters whose receiver went away.

@@ -205,6 +205,19 @@ fn the_summary_serializes_with_the_workspace_wire_naming() {
 }
 
 #[test]
+fn a_manual_resume_has_its_own_control_id_but_keeps_the_child_and_thread() {
+    let parent = ThreadId::new();
+    let child = ChildId::new();
+    let original = record(parent, child, ark_common::ChildRunStatus::Failed, 1);
+    let first = manual_resume_request(original.clone(), "retry".into());
+    let next = manual_resume_request(original.clone(), "again".into());
+    assert_eq!(first.parent_thread_id, parent);
+    assert_eq!(first.resume_child_id, Some(child));
+    assert_ne!(first.parent_turn_id, original.parent_turn_id);
+    assert_ne!(first.parent_turn_id, next.parent_turn_id);
+}
+
+#[test]
 fn a_resume_without_a_message_is_a_validation_error() {
     // The resume contract is "send this child another message": an empty body
     // must fail loudly instead of replaying the recorded task, which is what

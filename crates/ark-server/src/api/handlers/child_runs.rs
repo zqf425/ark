@@ -265,30 +265,14 @@ pub async fn resume(
     let registry = registry(&state)?;
     let parent = require_parent(&query)?;
     let child = parse_child(&child_id)?;
-    ensure_owned(registry, child, parent)?;
+    let record = ensure_owned(registry, child, parent)?;
 
     // A resume continues the child's own session, so the caller must say what
     // to send next. Replaying the recorded task instead would append the same
     // request a second time and look like the interruption never happened.
     let prompt = required_resume_text(child, body)?;
 
-    let request = SubagentRequest {
-        parent_thread_id: parent,
-        parent_turn_id: registry
-            .get(child)
-            .map(|record| record.parent_turn_id)
-            .unwrap_or_default(),
-        label: registry
-            .get(child)
-            .map(|record| record.label)
-            .unwrap_or_default(),
-        prompt,
-        workspace: None,
-        model: None,
-        provider_id: None,
-        autonomy: None,
-        resume_child_id: Some(child),
-    };
+    let request = manual_resume_request(record, prompt);
 
     // The runtime installs the abort handle and owns the supervisor before this
     // returns. The HTTP handler therefore cannot strand a queued resume by
@@ -400,6 +384,19 @@ fn not_found(child: ChildId) -> ApiError {
     )
 }
 
+fn manual_resume_request(record: ChildRunRecord, prompt: String) -> SubagentRequest {
+    SubagentRequest {
+        parent_thread_id: record.parent_thread_id,
+        // Keep the original parent in the durable record. A manual resume
+        // has an independent cancellation scope, even if that parent is live.
+        parent_turn_id: ark_common::TurnId::new(),
+        label: record.label,
+        prompt,
+        resume_child_id: Some(record.child_id),
+        ..SubagentRequest::default()
+    }
+}
+
 /// The message a resume sends into the child's existing session.
 ///
 /// Required on purpose: a resume is "send this child another message", so an
@@ -428,9 +425,9 @@ fn ensure_owned(
     registry: &std::sync::Arc<dyn SubagentRegistry>,
     child: ChildId,
     parent: ThreadId,
-) -> Result<(), ApiError> {
+) -> Result<ChildRunRecord, ApiError> {
     match registry.get(child) {
-        Some(record) if record.parent_thread_id == parent => Ok(()),
+        Some(record) if record.parent_thread_id == parent => Ok(record),
         // A child under another parent is reported as missing rather than
         // forbidden: answering 403 would confirm that the id exists.
         _ => Err(not_found(child)),
