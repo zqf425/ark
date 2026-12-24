@@ -10,12 +10,12 @@
  * the latest prompt-token total by the effective model's real window, and the
  * rate is the latest round's measured throughput. No value is invented.
  */
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../../shared/i18n'
 import { formatTokens } from '../../../shared/format'
 import { getThreadUsage } from '../api/threads-api'
 import { useCodeSessionStore } from '../state/store'
-import { gatePendingSince, liveActiveMs } from './session-stats'
+import { createSessionClockSelector } from './session-stats'
 import { useClockTick } from './use-clock-tick'
 import { useDurationFormat } from '../hooks/use-duration-words'
 import { useContextLimit } from '../hooks/use-context-limit'
@@ -28,19 +28,14 @@ type Stats = {
 
 const EMPTY_STATS: Stats = { owner: null, turns: null, roundsCount: null }
 
-export const SessionStatsBar = memo(function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.Element | null {
-  const { t, locale } = useI18n()
+function useSessionStats(threadId: string | null) {
   const usage = useCodeSessionStore((s) => s.usage)
   const usageTurns = useCodeSessionStore((s) => s.usageTurns)
-  const streamError = useCodeSessionStore((s) => s.streamError)
   const [stats, setStats] = useState<Stats>(EMPTY_STATS)
   const beginThreadUsage = useCodeSessionStore((s) => s.beginThreadUsage)
   const noteThreadUsage = useCodeSessionStore((s) => s.noteThreadUsage)
   const cancelThreadUsage = useCodeSessionStore((s) => s.cancelThreadUsage)
   const noteThreadRounds = useCodeSessionStore((s) => s.noteThreadRounds)
-  const providerId = useCodeSessionStore((s) => (threadId ? s.threadRuntime[threadId]?.provider_id : undefined))
-  const model = useCodeSessionStore((s) => (threadId ? s.threadRuntime[threadId]?.model : undefined))
-  const reading = useContextLimit(providerId ?? null, model ?? null)
 
   useEffect(() => {
     if (!threadId) {
@@ -71,42 +66,21 @@ export const SessionStatsBar = memo(function SessionStatsBar({ threadId }: { thr
   const visible = stats.owner === threadId ? stats : null
   const turns = visible?.turns ?? usageTurns ?? null
   const roundsCount = usage?.samples ?? visible?.roundsCount ?? null
-  const activeTurnId = useCodeSessionStore((s) => s.activeTurnId)
-  const gateFreezeAt = useCodeSessionStore((s) => (activeTurnId == null ? null : gatePendingSince(activeTurnId, s)))
-  const turnLastEventAt = useCodeSessionStore((s) => (activeTurnId ? s.turnLastEventAt[activeTurnId] ?? null : null))
-  const nowMs = useClockTick(activeTurnId != null)
-  // Subscribe to scalars, not the rounds array: every streamed delta replaces
-  // `rounds` with a new array, so a whole-array subscription would re-render
-  // this bar on every token even though memo() cannot see store updates.
-  const hasPerTurnRows = useCodeSessionStore((s) => s.rounds.length > 0)
-  const settledMs = useCodeSessionStore((s) => {
-    let settled = 0
-    for (const row of s.rounds) {
-      if (row.turnId !== s.activeTurnId) settled += Math.max(0, row.activeMs ?? 0)
-    }
-    return settled
-  })
-  const activeReportedMs = useCodeSessionStore((s) => {
-    if (s.activeTurnId == null) return null
-    return s.rounds.find((row) => row.turnId === s.activeTurnId)?.activeMs ?? null
-  })
-  const liveMs =
-    activeTurnId != null
-      ? liveActiveMs(
-          [{ turnId: activeTurnId, durationMs: 0, activeMs: activeReportedMs }],
-          activeTurnId,
-          nowMs,
-          turnLastEventAt,
-          gateFreezeAt
-        )
-      : null
-  const seedMs = usage?.activeMs ?? null
-  const totalMs = (() => {
-    if (hasPerTurnRows) return settledMs + (liveMs ?? 0)
-    if (liveMs != null) return Math.max(seedMs ?? 0, liveMs)
-    return seedMs ?? 0
-  })()
+  const running = useCodeSessionStore((s) => s.activeTurnId != null)
+  const nowMs = useClockTick(running)
+  const selectClock = useMemo(createSessionClockSelector, [])
+  const totalMs = useCodeSessionStore((s) => selectClock(s, nowMs))
   const totalClock = useDurationFormat(totalMs, roundsCount != null && totalMs > 0)
+  return { usage, turns, totalClock }
+}
+
+export const SessionStatsBar = memo(function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.Element | null {
+  const { t, locale } = useI18n()
+  const { usage, turns, totalClock } = useSessionStats(threadId)
+  const streamError = useCodeSessionStore((s) => s.streamError)
+  const providerId = useCodeSessionStore((s) => (threadId ? s.threadRuntime[threadId]?.provider_id : undefined))
+  const model = useCodeSessionStore((s) => (threadId ? s.threadRuntime[threadId]?.model : undefined))
+  const reading = useContextLimit(providerId ?? null, model ?? null)
 
   // Every hook above must run on every render: an early return in front of them
   // is a white screen the moment the guard becomes reachable (no thread selected

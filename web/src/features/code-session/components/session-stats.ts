@@ -6,6 +6,7 @@
  * renders a numeric clock so no user-facing prose is hardcoded here.
  */
 import type { ItemsSnapshot, RoundTiming } from '../state/types'
+import { totalActiveMs } from '../state/rounds'
 
 type GateClockState = Pick<ItemsSnapshot, 'approvals' | 'userInputs' | 'pendingGateCounts' | 'turnLastEventAt'>
 
@@ -114,4 +115,41 @@ export function liveActiveMs(
   if (lastEventAtMs === null) return reported === null ? null : Math.max(0, reported)
   const horizon = gatePendingSinceMs != null ? Math.min(nowMs, gatePendingSinceMs) : nowMs
   return Math.max(0, (reported ?? 0) + Math.max(0, horizon - lastEventAtMs))
+}
+
+/**
+ * Keep the history fold local to one mounted strip. The reducer preserves
+ * roundIndex while banking a delta into just the running row. A new index
+ * (including HTTP seeds and resets) or a change of turn invalidates the fold.
+ */
+export function createSessionClockSelector() {
+  let history: Pick<ItemsSnapshot, 'roundIndex' | 'activeTurnId'> & { settledMs: number } | undefined
+  let sample: Omit<GateClockState, 'turnLastEventAt'> & { nowMs: number; liveMs: number } | undefined
+
+  return (state: ItemsSnapshot, nowMs: number): number => {
+    const { activeTurnId, roundIndex, rounds, pendingGateCounts, approvals, userInputs } = state
+    if (history?.roundIndex !== roundIndex || history.activeTurnId !== activeTurnId) {
+      const position = activeTurnId == null ? undefined : roundIndex[activeTurnId]
+      const activeMs = position == null ? 0 : rounds[position]?.activeMs ?? 0
+      history = { roundIndex, activeTurnId, settledMs: totalActiveMs(rounds) - Math.max(0, activeMs) }
+      sample = undefined
+    }
+
+    // Sample the banked span and its matching anchor together, on a tick or
+    // gate transition. Both values advance with every token between ticks.
+    if (activeTurnId != null && (
+      sample?.nowMs !== nowMs || sample.pendingGateCounts !== pendingGateCounts ||
+      sample.approvals !== approvals || sample.userInputs !== userInputs
+    )) {
+      const position = roundIndex[activeTurnId]
+      const row = position == null ? undefined : rounds[position]
+      const liveMs = liveActiveMs(
+        row ? [row] : [], activeTurnId, nowMs,
+        state.turnLastEventAt[activeTurnId] ?? null, gatePendingSince(activeTurnId, state)
+      ) ?? 0
+      sample = { nowMs, pendingGateCounts, approvals, userInputs, liveMs }
+    }
+    const liveMs = sample?.liveMs ?? 0
+    return rounds.length ? history.settledMs + liveMs : Math.max(state.usage?.activeMs ?? 0, liveMs)
+  }
 }

@@ -6,6 +6,7 @@
  * aggregate's server-folded `active_ms` (wall clock with user-gate waits
  * excluded).
  */
+import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installBrowserStubs, mountWithProviders, settle } from '../../../shared/testing/react-harness'
 import { useCodeSessionStore } from '../state/store'
@@ -43,7 +44,7 @@ const T2 = '00000000-0000-0000-0000-000000000002'
 describe('SessionStatsBar total duration format', () => {
   afterEach(() => {
     useCodeSessionStore.setState({
-      rounds: [], usage: null, usageTurns: null, turnLastEventAt: {},
+      rounds: [], roundIndex: {}, usage: null, usageTurns: null, turnLastEventAt: {},
       approvals: {}, userInputs: {}, pendingGateCounts: {}, activeTurnId: null
     })
     vi.mocked(getThreadUsage).mockClear()
@@ -54,6 +55,7 @@ describe('SessionStatsBar total duration format', () => {
     // 10m 45s in one turn plus 20m in another = 30m 45s total. The strip reads
     // the aggregate, so the same sum arrives as one `active_ms`.
     useCodeSessionStore.setState({
+      roundIndex: { [T1]: 0, [T2]: 1 },
       rounds: [
         { turnId: T1, durationMs: 645_000, activeMs: 645_000 },
         { turnId: T2, durationMs: 1_200_000, activeMs: 1_200_000 }
@@ -87,6 +89,7 @@ describe('SessionStatsBar total duration format', () => {
     expect(text).toMatch(/用时\s*30分45秒/)
     // Not the old `m:ss` clock.
     expect(text).not.toContain('30:45')
+    await harness.unmount()
   })
 
   it('extends the total live while a turn runs, freezing on a pending gate', async () => {
@@ -96,6 +99,7 @@ describe('SessionStatsBar total duration format', () => {
     useCodeSessionStore.setState({
       activeTurnId: T3,
       turnState: { [T3]: 'running' },
+      roundIndex: { [T1]: 0, [T2]: 1, [T3]: 2 },
       rounds: [
         { turnId: T1, durationMs: 645_000, activeMs: 645_000 },
         { turnId: T2, durationMs: 1_200_000, activeMs: 1_200_000 },
@@ -129,12 +133,9 @@ describe('SessionStatsBar total duration format', () => {
     })
     expect(harness.host.textContent).toContain('41分15秒')
 
-    await vi.waitFor(() => {
-      expect(harness.host.textContent).toContain('用时')
-    })
     // A pending approval freezes the live extension at its requested_at: the
     // printed clock stays 41分15秒 even as wall time passes.
-    useCodeSessionStore.setState({
+    act(() => useCodeSessionStore.setState({
       pendingGateCounts: { [T3]: 1 },
       approvals: {
         a1: {
@@ -146,10 +147,11 @@ describe('SessionStatsBar total duration format', () => {
           status: 'pending'
         }
       }
-    })
+    }))
     // Let the 1s tick fire at least twice after the gate appeared.
-    await new Promise((resolve) => setTimeout(resolve, 2_100))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2_100)) })
     expect(harness.host.textContent).toContain('41分15秒')
+    await harness.unmount()
   })
 
   it('keeps the settled history on the clock while a new turn runs', async () => {
@@ -163,6 +165,7 @@ describe('SessionStatsBar total duration format', () => {
     useCodeSessionStore.setState({
       activeTurnId: T3,
       turnState: { [T3]: 'running' },
+      roundIndex: { [T1]: 0, [T2]: 1, [T_OLD]: 2, [T3]: 3 },
       rounds: [
         { turnId: T1, durationMs: 645_000, activeMs: 645_000 },
         { turnId: T2, durationMs: 1_200_000, activeMs: 1_200_000 },
@@ -193,6 +196,7 @@ describe('SessionStatsBar total duration format', () => {
     await vi.waitFor(() => {
       expect(harness.host.textContent).toMatch(/用时\s*2时27分/)
     })
+    await harness.unmount()
   })
 
   it('shows the cache hit rate from real hit/miss counters before the rate', async () => {
@@ -276,9 +280,9 @@ describe('SessionStatsBar total duration format', () => {
     })
     const h = await mountWithProviders(<SessionStatsBar threadId="00000000-0000-0000-0000-0000000000ff" />)
     await settle()
-    useCodeSessionStore.setState((state) => ({
+    act(() => useCodeSessionStore.setState((state) => ({
       usage: state.usage ? { ...state.usage, samples: state.usage.samples + 1 } : null
-    }))
+    })))
     await settle()
 
     expect(getThreadUsage).not.toHaveBeenCalled()

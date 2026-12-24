@@ -40,8 +40,12 @@
 - Plan、Changes、File、Terminal 面板订阅 `workbenchRevision` 而非 `lastSeq`。右栏收起或 tab
   未激活时这些面板不发请求，重新可见后再拉。流式 Markdown 在 `streaming` 期间跳过 highlight.js，
   回合块使用 `content-visibility: auto`。队列对 409/5xx 按 0.5s 起指数退避，最多 8 次后暂停队首。
-  发送闸门与命令错误只存在 `sendingByThread`/`commandErrorByThread`；回退、编辑重发和运行时控件的失败也写入当前线程（无线程时用 `NEW_TASK_DRAFT_KEY`）的错误横幅。`SessionStatsBar` 只订阅回合时钟标量，
-  不订阅整个 `rounds` 数组。`lastSeq` 每个事件
+  发送闸门与命令错误只存在 `sendingByThread`/`commandErrorByThread`；回退、编辑重发和运行时控件的失败也写入当前线程（无线程时用 `NEW_TASK_DRAFT_KEY`）的错误横幅。
+  `SessionStatsBar` 的时钟只订阅运行标记与总时长。`createSessionClockSelector` 按组件实例缓存已结算时长，
+  仅在 `activeTurnId` 或 `roundIndex` 引用变化（含回合结束、用量播种与重置）时重算。流式增量只更新
+  运行回合的计时行和事件锚点，保持索引引用；统计条按秒通过 `roundIndex` 直接取该行与同一快照的锚点，
+  门禁变化时立即重新采样。增量本身不会触发统计条重绘或遍历历史回合。
+  `lastSeq` 每个事件
   （含每个 text delta token）都递增，作为 effect 依赖会让每个 token 触发约 6 次 HTTP 全量重取；
   只有 `goal/todos` 与 `tool_call_started/finished` 这些会改变服务端投影的事件才递增 revision，
   detail 播种、重置与 `thread_rewound` 另做单调推进。
