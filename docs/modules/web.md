@@ -37,7 +37,10 @@
   `ReasoningBlock` 流式期间只从尾部倒序取末尾 3 行，整段行数只在结算时统计一次；`LiveActivity`
   的最新流式行同样从 `itemOrder` 尾部倒序扫描，`reasoningTrail` 用原生 `trim()` 去除首尾空白后
   以 `slice()` 保留尾部，连续空白不再逐字符调用正则。
-- Plan、Changes、File、Terminal 面板订阅 `workbenchRevision` 而非 `lastSeq`。`lastSeq` 每个事件
+- Plan、Changes、File、Terminal 面板订阅 `workbenchRevision` 而非 `lastSeq`。右栏收起或 tab
+  未激活时这些面板不发请求，重新可见后再拉。流式 Markdown 在 `streaming` 期间跳过 highlight.js，
+  回合块使用 `content-visibility: auto`。队列对 409/5xx 按 0.5s 起指数退避，最多 8 次后暂停队首。
+  `sending`/`commandError` 按线程隔离。`lastSeq` 每个事件
   （含每个 text delta token）都递增，作为 effect 依赖会让每个 token 触发约 6 次 HTTP 全量重取；
   只有 `goal/todos` 与 `tool_call_started/finished` 这些会改变服务端投影的事件才递增 revision，
   detail 播种、重置与 `thread_rewound` 另做单调推进。

@@ -27,6 +27,7 @@ pub(super) const TERMINAL_TURNS_RETAINED: usize = 8;
 pub struct TurnRegistry {
     inner: Mutex<TurnRegistryState>,
     latest_by_thread: Mutex<HashMap<ThreadId, TurnId>>,
+    idle: tokio::sync::Notify,
 }
 
 /// Slots plus the finish order used to reclaim them.
@@ -110,6 +111,7 @@ impl TurnRegistry {
         Self {
             inner: Mutex::new(TurnRegistryState::new()),
             latest_by_thread: Mutex::new(HashMap::new()),
+            idle: tokio::sync::Notify::new(),
         }
     }
 
@@ -354,6 +356,17 @@ impl TurnRegistry {
         Ok(slot.summary.clone())
     }
 
+    /// Notification ids the active turn already owns, if a turn is running.
+    pub fn active_notice_ids(&self, thread_id: ThreadId) -> std::collections::HashSet<String> {
+        let guard = self.lock();
+        guard
+            .slots
+            .values()
+            .find(|slot| slot.summary.thread_id == thread_id && slot.summary.ended_at.is_none())
+            .map(|slot| slot.notice.seen_ids())
+            .unwrap_or_default()
+    }
+
     /// Inject a child-completion notice into the active turn of `thread_id`.
     ///
     /// Returns `true` when the running turn accepted it. `false` means there is
@@ -440,6 +453,13 @@ impl TurnRegistry {
             guard.finished.push_back(turn_id);
             Self::evict_finished(&mut guard);
         }
+        drop(guard);
+        self.idle.notify_waiters();
+    }
+
+    /// Wake continuation waiters when a turn slot closes.
+    pub fn idle_notify(&self) -> &tokio::sync::Notify {
+        &self.idle
     }
 
     /// Cancel every in-flight turn with the ordinary interrupt reason.

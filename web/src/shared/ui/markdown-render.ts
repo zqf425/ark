@@ -14,10 +14,12 @@ import markedCjkFriendly from 'marked-cjk-friendly'
 /** Largest source that still gets highlight.js; beyond this, escape and bail. */
 const MAX_HIGHLIGHT_CHARS = 100_000
 
+let highlightEnabled = true
+
 const renderer = {
   code({ text, lang }: { text: string; lang?: string }): string {
     const language = (lang ?? '').trim().split(/\s+/)[0]
-    const body = text.length > MAX_HIGHLIGHT_CHARS
+    const body = !highlightEnabled || text.length > MAX_HIGHLIGHT_CHARS
       ? escapeHtml(text)
       : highlight(text, language)
     const langClass = language ? ` language-${language}` : ''
@@ -172,12 +174,19 @@ function localizeCodeBlocks(root: HTMLElement, labels: MarkdownLabels): void {
 export function renderMarkdown(
   text: string,
   writable: readonly string[] = [],
-  labels: MarkdownLabels = DEFAULT_MARKDOWN_LABELS
+  labels: MarkdownLabels = DEFAULT_MARKDOWN_LABELS,
+  highlight = true
 ): string {
   // `async: false` keeps the return type a plain string: the renderer is a
   // synchronous projection step, never an async pipeline.
+  const previous = highlightEnabled
+  highlightEnabled = highlight
   const host = document.createElement('div')
-  host.innerHTML = marked.parse(text, { async: false })
+  try {
+    host.innerHTML = marked.parse(text, { async: false })
+  } finally {
+    highlightEnabled = previous
+  }
   localizeCodeBlocks(host, labels)
   // Path promotion happens before sanitize on renderer-owned markup only.
   if (writable.length > 0) promotePathChips(host, writable)

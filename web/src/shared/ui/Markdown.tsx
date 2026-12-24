@@ -68,7 +68,8 @@ export const Markdown = memo(function Markdown({
   text,
   className,
   onFileChip,
-  writablePaths
+  writablePaths,
+  streaming = false
 }: {
   text: string
   className?: string
@@ -78,6 +79,9 @@ export const Markdown = memo(function Markdown({
   /** This thread's written-path whitelist (requirements/prose-path-links.md);
    * passed through to `renderMarkdown`'s promotion pass. Empty = no chips. */
   writablePaths?: readonly string[]
+  /** While true, skip highlight.js so a growing reply does not re-tokenize
+   * every completed code block on each throttle tick. */
+  streaming?: boolean
 }): JSX.Element {
   const { t } = useI18n()
   const throttled = useThrottledValue(text, REPARSE_INTERVAL_MS)
@@ -87,9 +91,9 @@ export const Markdown = memo(function Markdown({
     () => renderMarkdown(throttled, writable, {
       copyCode: t('canvas.copy.code'),
       plainText: t('canvas.code.plainText')
-    }),
+    }, !streaming),
     // join() gives useMemo a stable primitive key without sorting the array.
-    [throttled, writableKey, t]
+    [throttled, writableKey, t, streaming]
   )
   const hostRef = useRef<HTMLDivElement | null>(null)
   // Streamed rows re-render wholesale; a per-block "copied" state would be

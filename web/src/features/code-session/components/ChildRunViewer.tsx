@@ -24,7 +24,7 @@ import { useI18n } from '../../../shared/i18n'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
 import { getChildRunEvents, getChildRunThread } from '../api/child-runs-api'
-import { foldChildEvent, seedChildTranscript, type ChildTranscript } from './child-transcript'
+import { foldChildEvents, seedChildTranscript, type ChildTranscript } from './child-transcript'
 import {
   isFoldedProcessRow,
   RECENT_ACTIVITY_ROW_LIMIT,
@@ -82,8 +82,7 @@ export function ChildRunViewer({
         if (!alive()) return
         setTranscript((prev) => {
           if (!prev) return prev
-          let folded = prev
-          for (const event of next.events) folded = foldChildEvent(folded, event)
+          let folded = foldChildEvents(prev, next.events)
           // `highest_seq` is the store watermark: a gap-free poll must not fall
           // behind it even when every frame was display-irrelevant.
           if (next.highest_seq > folded.lastSeq) folded = { ...folded, lastSeq: next.highest_seq }

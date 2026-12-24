@@ -86,3 +86,27 @@ fn midturn_notice_projects_the_newest_unacknowledged_result() {
     assert!(notice.text.contains("latest"));
     assert!(!notice.text.contains("old"));
 }
+
+#[test]
+fn midturn_notice_skips_an_id_the_turn_already_owns() {
+    let thread = ThreadId::new();
+    let completed = |id: &str, summary: &str| RuntimeEvent::ChildCompleted {
+        seq: 0,
+        thread_id: thread,
+        timestamp: chrono::Utc::now(),
+        notification_id: id.into(),
+        child_id: ark_common::ChildId::new(),
+        label: "worker".into(),
+        status: ark_common::ChildRunStatus::Completed,
+        summary: Some(summary.into()),
+        error: None,
+        usage: None,
+        tool_invocations: None,
+    };
+    let events = vec![completed("n1", "older"), completed("n2", "latest")];
+    let seen = std::collections::HashSet::from(["n2".to_string()]);
+    let notice =
+        crate::midturn_notice_skipping(&events, &seen).expect("older sibling is still pending");
+    assert_eq!(notice.notification_ids, ["n1"]);
+    assert!(notice.text.contains("older"));
+}

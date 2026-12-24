@@ -26,13 +26,14 @@ function describe(error: unknown): string {
  */
 const WORKSPACE_REFRESH_DEBOUNCE_MS = 400
 
-export function ChangesPanel(): JSX.Element {
+export function ChangesPanel({ active = true }: { active?: boolean }): JSX.Element {
   const { t } = useI18n()
   const threadId = useCodeSessionStore((state) => state.activeThreadId)
   // Only events that can change a server-side workbench projection advance
   // this revision; `lastSeq` advances on every streamed token and would flood
   // the panel with HTTP reloads.
   const workbenchRevision = useCodeSessionStore((state) => state.workbenchRevision)
+  const panelVisible = active
   const selectFile = useCodeSessionStore((state) => state.selectFile)
   const [data, setData] = useState<WorkspaceChangesResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -90,11 +91,11 @@ export function ChangesPanel(): JSX.Element {
   useEffect(() => {
     // A cleared selection is handled by the render-phase sync above, so there is
     // nothing to load here.
-    if (!threadId) return
+    if (!threadId || !panelVisible) return
     const controller = new AbortController()
     load(threadId, controller.signal)
     return () => controller.abort()
-  }, [threadId, workbenchRevision])
+  }, [threadId, workbenchRevision, panelVisible])
 
   /**
    * One workspace read (view + Git projection). The previous read is aborted
@@ -125,6 +126,7 @@ export function ChangesPanel(): JSX.Element {
     workspaceSeen.current = { threadId, revision: workbenchRevision }
     // A thread switch (or the first paint) must show this thread's workspace at
     // once; only revision bumps — a burst of tool calls — wait for the window.
+    if (!panelVisible) return
     if (seen !== null && seen.threadId === threadId) {
       workspaceTimer.current = window.setTimeout(() => {
         workspaceTimer.current = null
@@ -139,7 +141,7 @@ export function ChangesPanel(): JSX.Element {
         workspaceTimer.current = null
       }
     }
-  }, [threadId, workbenchRevision])
+  }, [threadId, workbenchRevision, panelVisible])
 
   // Unmount only: a pending read must not land on a dead panel, and a scheduled
   // reload must not fire after the panel is gone.

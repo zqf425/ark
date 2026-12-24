@@ -11,10 +11,11 @@ function describe(error: unknown): string {
   return describeError(error, translateNow)
 }
 
-export function TerminalPanel(): JSX.Element {
+export function TerminalPanel({ active = true }: { active?: boolean }): JSX.Element {
   const { t } = useI18n()
   const threadId = useCodeSessionStore((state) => state.activeThreadId)
   const workbenchRevision = useCodeSessionStore((state) => state.workbenchRevision)
+  const panelVisible = active
   const [data, setData] = useState<TerminalEntriesResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   /**
@@ -60,11 +61,11 @@ export function TerminalPanel(): JSX.Element {
   useEffect(() => {
     // A cleared selection is handled by the render-phase sync above, so there is
     // nothing to load here.
-    if (!threadId) return
+    if (!threadId || !panelVisible) return
     const controller = new AbortController()
     load(threadId, controller.signal)
     return () => controller.abort()
-  }, [threadId, workbenchRevision])
+  }, [threadId, workbenchRevision, panelVisible])
 
   if (!threadId) {
     return <EmptyState title={t('workbench.noThreadTitle')} hint={t('workbench.noThreadTerminalHint')} />

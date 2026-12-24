@@ -458,54 +458,30 @@ impl RuntimeCore {
         if record.is_active() || !record.notify_parent {
             return;
         }
+        // Transient store errors used to drop the notification until restart.
+        // Retry a few times in-process; durable inbox recovery still covers a
+        // later hydrate if every attempt fails.
+        const DELAYS_MS: [u64; 3] = [100, 400, 1_600];
+        for (attempt, delay) in DELAYS_MS.iter().enumerate() {
+            if self.try_publish_completion(record).await {
+                return;
+            }
+            if attempt + 1 == DELAYS_MS.len() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(*delay)).await;
+        }
+        let _ = self.try_publish_completion(record).await;
+    }
+
+    async fn try_publish_completion(&self, record: &ChildRunRecord) -> bool {
         // `children/runs.jsonl` is the authority: only announce a terminal
         // state that is actually the newest durable row for this child. This
         // keeps a memory-only terminal (append failure) or a stale terminal
         // from an earlier resume out of the parent inbox (DL-03).
-        if !self.latest_authoritative_record_matches(record).await {
-            return;
-        }
-        let notification_id = completion_notification_id(record);
-        match self
-            .completion_already_published(record, &notification_id)
-            .await
-        {
-            Ok(true) => return,
-            Ok(false) => {}
-            Err(err) => {
-                tracing::warn!(
-                    child = %record.child_id,
-                    error = %err.message,
-                    "could not inspect child completion delivery state"
-                );
-                return;
-            }
-        }
-        self.emit_completion(record, notification_id).await;
-    }
-
-    async fn emit_completion(&self, record: &ChildRunRecord, notification_id: String) {
-        let event = completion_event(record, notification_id);
-        match self.sink.publish(record.parent_thread_id, event).await {
-            Ok(_) => {
-                let _ = self.completions.send(record.parent_thread_id);
-            }
-            Err(err) => {
-                tracing::warn!(
-                    child = %record.child_id,
-                    error = %err.message,
-                    "child completion notification was not published"
-                );
-            }
-        }
-    }
-
-    /// Whether the newest authoritative row for this child is the terminal
-    /// state we are about to announce. Deliberately ignores timestamps so a
-    /// JSON round-trip cannot make a legitimately durable row look stale.
-    async fn latest_authoritative_record_matches(&self, record: &ChildRunRecord) -> bool {
-        let records = match self.store.list_child_runs(record.parent_thread_id).await {
-            Ok(records) => records,
+        match self.latest_authoritative_record_matches(record).await {
+            Ok(true) => {}
+            Ok(false) => return true,
             Err(err) => {
                 tracing::warn!(
                     child = %record.child_id,
@@ -514,8 +490,53 @@ impl RuntimeCore {
                 );
                 return false;
             }
-        };
-        records
+        }
+        let notification_id = completion_notification_id(record);
+        match self
+            .completion_already_published(record, &notification_id)
+            .await
+        {
+            Ok(true) => return true,
+            Ok(false) => {}
+            Err(err) => {
+                tracing::warn!(
+                    child = %record.child_id,
+                    error = %err.message,
+                    "could not inspect child completion delivery state"
+                );
+                return false;
+            }
+        }
+        self.emit_completion(record, notification_id).await
+    }
+
+    async fn emit_completion(&self, record: &ChildRunRecord, notification_id: String) -> bool {
+        let event = completion_event(record, notification_id);
+        match self.sink.publish(record.parent_thread_id, event).await {
+            Ok(_) => {
+                let _ = self.completions.send(record.parent_thread_id);
+                true
+            }
+            Err(err) => {
+                tracing::warn!(
+                    child = %record.child_id,
+                    error = %err.message,
+                    "child completion notification was not published"
+                );
+                false
+            }
+        }
+    }
+
+    /// Whether the newest authoritative row for this child is the terminal
+    /// state we are about to announce. Deliberately ignores timestamps so a
+    /// JSON round-trip cannot make a legitimately durable row look stale.
+    async fn latest_authoritative_record_matches(
+        &self,
+        record: &ChildRunRecord,
+    ) -> ark_common::Result<bool> {
+        let records = self.store.list_child_runs(record.parent_thread_id).await?;
+        Ok(records
             .into_iter()
             .rfind(|candidate| candidate.child_id == record.child_id)
             .map(|latest| {
@@ -525,7 +546,7 @@ impl RuntimeCore {
                     && latest.error == record.error
                     && latest.summary == record.summary
             })
-            .unwrap_or(false)
+            .unwrap_or(false))
     }
 
     /// Whether this exact terminal notification is already durable on the

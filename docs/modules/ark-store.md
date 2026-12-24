@@ -226,7 +226,8 @@ autonomy/reasoning_effort，即 `ThreadRuntimeSettings` 的逐字段平铺；全
 面板与诊断路由按 kind 声明词汇做有界回放（`SessionStore::replay_events_of_kinds`）：只克隆该投影真正
 折叠的事件种类，并在同一条 writer 命令里带回水位，因此响应可以报告与样本同一序列化点的 `last_seq`，
 不必为取一个序号再回放整份日志。`get_thread` 读取 `thread.json`（以及索引缺行时的日志兜底）是阻塞
-I/O，facade 把它放进 `spawn_blocking`，不在异步工作线程上执行。
+I/O，facade 把它放进 `spawn_blocking`，不在异步工作线程上执行。`writer_for` 缓存未命中时先释放
+全局 registry 锁再 `WriterState::open`，避免冷线程解析整份日志时堵住其它 writer 获取。
 
 ## 索引现状
 

@@ -10,7 +10,7 @@
  * the latest prompt-token total by the effective model's real window, and the
  * rate is the latest round's measured throughput. No value is invented.
  */
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { useI18n } from '../../../shared/i18n'
 import { formatTokens } from '../../../shared/format'
 import { getThreadUsage } from '../api/threads-api'
@@ -28,7 +28,7 @@ type Stats = {
 
 const EMPTY_STATS: Stats = { owner: null, turns: null, roundsCount: null }
 
-export function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.Element | null {
+export const SessionStatsBar = memo(function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.Element | null {
   const { t, locale } = useI18n()
   const usage = useCodeSessionStore((s) => s.usage)
   const usageTurns = useCodeSessionStore((s) => s.usageTurns)
@@ -154,4 +154,4 @@ export function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.
       {streamError ? <span className="ark-chatmeta__item is-error">{streamError}</span> : null}
     </div>
   )
-}
+})

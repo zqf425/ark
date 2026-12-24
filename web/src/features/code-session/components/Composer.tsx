@@ -19,7 +19,7 @@
  * (which remounts this component) keeps each thread's pending input instead
  * of dropping it.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../../shared/i18n'
 import { translateNow } from '../../../shared/i18n/current'
 import { describeError } from '../../../shared/api/error-describe'
@@ -43,6 +43,8 @@ const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 /** Stable missing-queue view so unrelated store updates do not wake the composer. */
 const EMPTY_QUEUE: QueuedMessage[] = []
 const QUEUE_RETRY_MS = 500
+const QUEUE_RETRY_MAX_MS = 15_000
+const QUEUE_RETRY_LIMIT = 8
 
 /** A picked (uploaded, not yet sent) attachment; `mime` drives image previews. */
 type PickedAttachment = { id: string; name: string; mime?: string }
@@ -229,7 +231,7 @@ function DeliveryChooser({
  */
 export type ComposerSubmit = (text: string, attachmentIds: string[]) => Promise<boolean>
 
-export function Composer({
+export const Composer = memo(function Composer({
   threadId,
   onPendingStart,
   stagedRuntime,
@@ -247,7 +249,7 @@ export function Composer({
   // The unsent draft lives in the store keyed by thread, so switching sessions
   // (which remounts this component) restores each thread's own draft instead
   // of dropping it. `draft` below is the boolean send-in-flight flag.
-  const draft = useCodeSessionStore((s) => s.sending)
+  const draft = useCodeSessionStore((s) => (threadId ? Boolean(s.sendingByThread[threadId]) : s.sending))
   const set = useCodeSessionStore((s) => s.setSending)
   const draftText = useCodeSessionStore((s) => (threadId ? (s.drafts[threadId] ?? '') : (s.drafts[NEW_TASK_DRAFT_KEY] ?? '')))
   const setDraft = useCodeSessionStore((s) => s.setDraft)
@@ -257,8 +259,15 @@ export function Composer({
   const removeQueuedMessage = useCodeSessionStore((s) => s.removeQueuedMessage)
   const dequeueMessage = useCodeSessionStore((s) => s.dequeueMessage)
   const streamStatus = useCodeSessionStore((s) => s.streamStatus)
-  const commandError = useCodeSessionStore((s) => s.commandError)
+  const commandError = useCodeSessionStore((s) =>
+    threadId ? (s.commandErrorByThread[threadId] ?? null) : s.commandError
+  )
   const setCommandError = useCodeSessionStore((s) => s.setCommandError)
+  const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
+  const reportError = (message: string | null): void => {
+    if (threadId) setThreadCommandError(threadId, message)
+    else setCommandError(message)
+  }
   const { send, steer, interrupt, canInterrupt } = useTurn(threadId)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const highlightRef = useRef<HTMLDivElement | null>(null)
@@ -356,7 +365,7 @@ export function Composer({
   // Only one queue head may be in flight. The id guard makes a late completion
   // harmless if the user removed that head or appended an identical message.
   const draining = useRef<{ threadId: string; id: QueuedMessage['id'] } | null>(null)
-  const retryAt = useRef<{ threadId: string; id: QueuedMessage['id']; at: number } | null>(null)
+  const retryAt = useRef<{ threadId: string; id: QueuedMessage['id']; at: number; attempt: number } | null>(null)
   const pausedHead = useRef<{ threadId: string; id: QueuedMessage['id'] } | null>(null)
   const [queueRetryVersion, setQueueRetryVersion] = useState(0)
   const queuedHead = queued[0]
@@ -385,7 +394,16 @@ export function Composer({
       if (draining.current === request) {
         draining.current = null
         if (result === 'retry' || result === 'conflict') {
-          retryAt.current = { ...request, at: Date.now() + QUEUE_RETRY_MS }
+          const attempt = retryAt.current?.threadId === request.threadId && retryAt.current.id === request.id
+            ? retryAt.current.attempt + 1
+            : 1
+          if (attempt > QUEUE_RETRY_LIMIT) {
+            retryAt.current = null
+            pausedHead.current = request
+          } else {
+            const delay = Math.min(QUEUE_RETRY_MS * 2 ** (attempt - 1), QUEUE_RETRY_MAX_MS)
+            retryAt.current = { ...request, at: Date.now() + delay, attempt }
+          }
         } else retryAt.current = null
         if (result === 'permanent') pausedHead.current = request
         setQueueRetryVersion((version) => version + 1)
@@ -454,7 +472,7 @@ export function Composer({
           try {
             for (const id of ids) await associateAttachment(threadId, id)
           } catch (error) {
-            setCommandError(describeError(error, translateNow))
+            reportError(describeError(error, translateNow))
             return
           }
         }
@@ -465,7 +483,7 @@ export function Composer({
           if (threadId && useCodeSessionStore.getState().drafts[threadId] === raw) clearDraft(threadId)
           setAttachments([])
           setSelectedSkills([])
-          setCommandError(null)
+          reportError(null)
           set(false)
         }
         return
@@ -478,7 +496,7 @@ export function Composer({
         if (useCodeSessionStore.getState().drafts[NEW_TASK_DRAFT_KEY] === raw) clearDraft(NEW_TASK_DRAFT_KEY)
         setAttachments([])
         setSelectedSkills([])
-        setCommandError(null)
+        reportError(null)
         set(false)
       }
     } finally {
@@ -497,11 +515,11 @@ export function Composer({
   const pickFiles = async (files: FileList | null): Promise<void> => {
     if (!files || files.length === 0) return
     setUploading(true)
-    setCommandError(null)
+    reportError(null)
     try {
       for (const file of Array.from(files)) {
         if (file.size > MAX_ATTACHMENT_BYTES) {
-          setCommandError(t('canvas.composer.attachmentTooLarge', { name: file.name }))
+          reportError(t('canvas.composer.attachmentTooLarge', { name: file.name }))
           continue
         }
         const content = await toBase64(file)
@@ -516,7 +534,7 @@ export function Composer({
         ])
       }
     } catch (error) {
-      setCommandError(describeError(error, translateNow))
+      reportError(describeError(error, translateNow))
     } finally {
       setUploading(false)
       if (fileRef.current) fileRef.current.value = ''
@@ -637,7 +655,7 @@ export function Composer({
       {commandError ? (
         <div className="ark-composer__error" role="alert">
           <span>{commandError}</span>
-          <button type="button" className="ark-composer__dismiss" onClick={() => setCommandError(null)}>
+          <button type="button" className="ark-composer__dismiss" onClick={() => reportError(null)}>
             ×
           </button>
         </div>
@@ -918,4 +936,4 @@ export function Composer({
       </div>
     </div>
   )
-}
+})

@@ -116,12 +116,30 @@ impl WriterRegistry {
             }
             guard.writers.remove(&key);
         }
+        drop(guard);
+        // Opening parses the whole event log. Do that outside the registry
+        // mutex so a cold thread cannot stall every other writer acquisition.
         let state = WriterState::open(
             thread,
             paths.clone(),
             self.limits.clone(),
             self.diagnostics.clone(),
         )?;
+        let mut guard = self.lock()?;
+        if guard
+            .deleting
+            .iter()
+            .any(|root| paths.dir().starts_with(root))
+        {
+            return Err(ArkError::conflict(format!(
+                "thread {thread} is being deleted"
+            )));
+        }
+        if let Some(handle) = guard.writers.get(&key) {
+            if handle.is_alive() {
+                return Ok(handle.clone());
+            }
+        }
         let handle =
             WriterHandle::spawn_observed(state, WRITER_QUEUE_CAPACITY, self.observer.clone());
         guard.writers.insert(key, handle.clone());

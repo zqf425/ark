@@ -129,7 +129,8 @@ feishu/lark)。适配器从 `bot/v3/info` 取得 bot `open_id`;群聊事件只�
 长连接协议细节受阻且短期内不可解时,渠道进入 `send_only` 运行态(仅保留 REST 发送、
 入站暂不支持)并如实回填需求文档——webhook 入站需要公网回调入口,arkd 是 loopback
 边界,不作为降级目标。落地记录:协议自 `@larksuiteoapi/node-sdk` 完整提取(endpoint
-拉取 + pbbp2 帧 + ping/pong + 分片重组 + echo ack),降级判定未触发。
+拉取 + pbbp2 帧 + ping/pong + 分片重组 + echo ack),降级判定未触发。分片 `sum` 上限 256、
+单连接未完成消息上限 64，超出直接丢弃，避免按未封顶 `sum` 预分配。
 
 ### 微信(阶段 4)
 

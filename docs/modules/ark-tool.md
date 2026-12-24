@@ -150,6 +150,7 @@
   `build`、`.vscode` 等同时是合法工程目录，被跳过是防量优先的已知取舍。
   `grep` 按解码后文本是否含 NUL 跳过二进制文件（与 `rg` 同启发式）：needle 命中对象码/镜像内
   原始字节是噪声而非代码事实；UTF-16LE 无 BOM 文本解码后带交替 NUL，同样按二进制跳过。
+- `read`/`write`/`edit`/`ls` 的同步文件访问同样经 `spawn_blocking` 离开 Tokio worker。
 - `find`/`grep` 的同步目录扫描经 `tokio::task::spawn_blocking` 执行并受共享扫描预算约束
   （`exec::common::BlockingScan`，复用 bash 的 clamp 超时）。直接在 async 执行器里扫描曾把 tokio
   worker 阻塞十余分钟，回合取消信号无法被 poll，"停止"按钮杀不掉 grep；扫描函数在目录与文件粒度

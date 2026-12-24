@@ -17,18 +17,18 @@ const PANEL_TABS: { id: PanelId; labelKey: MessageKey; icon: string }[] = [
   { id: 'terminal', labelKey: 'workbench.panel.terminal', icon: 'terminal' }
 ]
 
-function PanelBody({ panel }: { panel: PanelId }): ReactNode {
+function PanelBody({ panel, active }: { panel: PanelId; active: boolean }): ReactNode {
   switch (panel) {
     case 'changes':
-      return <ChangesPanel />
+      return <ChangesPanel active={active} />
     case 'plan':
-      return <PlanPanel />
+      return <PlanPanel active={active} />
     case 'subagents':
       return <SubagentsPanel />
     case 'file':
-      return <FilePanel />
+      return <FilePanel active={active} />
     case 'terminal':
-      return <TerminalPanel />
+      return <TerminalPanel active={active} />
     default:
       return null
   }
@@ -47,6 +47,7 @@ export function PanelSlot(): JSX.Element {
   // Live count for the subagents tab badge. Zero is hidden, so the tab strip
   // stays quiet when nothing is delegated.
   const activeChildRuns = useCodeSessionStore((s) => s.childRunActiveCount)
+  const rightCollapsed = useCodeSessionStore((s) => s.rightCollapsed)
 
   return (
     <section className="ark-panelslot" aria-label={t('workbench.slot.title')}>
@@ -78,7 +79,7 @@ export function PanelSlot(): JSX.Element {
         */}
         {PANEL_TABS.map((tab) => (
           <div key={tab.id} hidden={tab.id !== activePanel}>
-            <PanelBody panel={tab.id} />
+            <PanelBody panel={tab.id} active={!rightCollapsed && tab.id === activePanel} />
           </div>
         ))}
       </div>

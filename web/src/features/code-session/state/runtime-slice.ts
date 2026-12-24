@@ -23,6 +23,9 @@ export type RuntimeSlice = {
   sending: boolean
   interrupting: boolean
   commandError: string | null
+  /** Per-thread send gate so one composer cannot block another thread. */
+  sendingByThread: Record<string, boolean>
+  commandErrorByThread: Record<string, string | null>
   /** Unsent composer drafts keyed by thread id (survive thread switches). */
   drafts: Record<string, string>
   /** ID-based delivery queues keyed by thread id; UI state, never wire state. */
@@ -32,8 +35,10 @@ export type RuntimeSlice = {
   setHealth: (payload: { online: boolean; version?: string | null; error?: string | null }) => void
   setRuntimeInfo: (payload: { version: string | null; dataDir: string | null; threadCount: number | null }) => void
   setSending: (sending: boolean) => void
+  setThreadSending: (threadId: string, sending: boolean) => void
   setInterrupting: (interrupting: boolean) => void
   setCommandError: (message: string | null) => void
+  setThreadCommandError: (threadId: string, message: string | null) => void
   setDraft: (threadId: string, text: string) => void
   clearDraft: (threadId: string) => void
   queueMessage: (threadId: string, text: string) => void
@@ -53,6 +58,8 @@ export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice
   sending: false,
   interrupting: false,
   commandError: null,
+  sendingByThread: {},
+  commandErrorByThread: {},
   drafts: {},
   queuedMessages: {},
 
@@ -75,8 +82,18 @@ export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice
     set({ runtimeVersion: version, dataDir, threadCount }),
 
   setSending: (sending) => set({ sending }),
+  setThreadSending: (threadId, sending) =>
+    set((state) => ({
+      sending,
+      sendingByThread: { ...state.sendingByThread, [threadId]: sending }
+    })),
   setInterrupting: (interrupting) => set({ interrupting }),
   setCommandError: (message) => set({ commandError: message }),
+  setThreadCommandError: (threadId, message) =>
+    set({
+      commandError: message,
+      commandErrorByThread: { ...get().commandErrorByThread, [threadId]: message }
+    }),
 
   // One entry per thread; empty text stores "" so a cleared draft does not
   // resurrect the old content, and the map is pruned when a thread's draft is

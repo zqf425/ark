@@ -42,7 +42,10 @@ impl Tool for LsTool {
     }
 
     async fn execute(&self, ctx: &ToolContext, raw: ToolArgs) -> ark_common::Result<ToolOutput> {
-        Ok(as_output(run(ctx, raw)))
+        let ctx = ctx.clone();
+        tokio::task::spawn_blocking(move || as_output(run(&ctx, raw)))
+            .await
+            .map_err(|error| ark_common::ArkError::internal(format!("ls task failed: {error}")))
     }
 }
 

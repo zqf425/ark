@@ -230,4 +230,6 @@ export type RuntimeSnapshot = {
   sending: boolean
   interrupting: boolean
   commandError: string | null
+  sendingByThread: Record<string, boolean>
+  commandErrorByThread: Record<string, string | null>
 }
