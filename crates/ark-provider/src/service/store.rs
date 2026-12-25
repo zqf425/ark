@@ -106,60 +106,9 @@ impl ProviderStore {
     }
 
     /// Redacted list view of the *default* provider's limits. Never contains
-    /// a plaintext key.
-    ///
-    /// `compaction_threshold_tokens` reports the threshold the runtime derives
-    /// for the effective provider: 80% of that provider's context window minus
-    /// its reserved output. `context_window_tokens` reports the window the
-    /// threshold divides: the pinned default model's inventory window when a
-    /// pin is valid, else the entry-level declared window, else the 256K
-    /// default (`ark_llm::DEFAULT_CONTEXT_WINDOW_TOKENS`). The selection
-    /// mirrors [`Self::resolve`], so the meter and the first turn always divide
-    /// by the same number. `None` only when no provider resolves at all — the
-    /// renderer then hides the context meter instead of guessing a denominator.
+    /// a plaintext key. Projection rules live in `list_from_document`.
     pub fn list(&self) -> ProviderListResponse {
-        let document = self.lock();
-        let providers = document.views();
-        let default_provider_id = document.effective_default().map(str::to_string);
-        let default_model = document.effective_default_model();
-        // The process binds to the default entry through `resolve(None)`, so the
-        // active id is exactly the default that can actually serve a request. A
-        // pinned default model replaces the stored model and reads its own
-        // inventory window, exactly like `resolve` — metadata belongs to the
-        // model id, never to the entry that happens to be default.
-        let resolved = document
-            .effective_default()
-            .and_then(|id| document.get(id))
-            .and_then(config_from_entry)
-            .map(|mut config| {
-                if let Some(model) = default_model.as_deref() {
-                    if let Some(window) = context_window_for_model(
-                        document
-                            .get(config.provider_id.as_str())
-                            .expect("entry checked above"),
-                        model,
-                    ) {
-                        config.context_window_tokens = Some(window);
-                    }
-                }
-                config
-            });
-        let active_provider_id = resolved.as_ref().map(|config| config.provider_id.clone());
-        let threshold = resolved
-            .as_ref()
-            .and_then(ProviderConfig::compaction_threshold);
-        let window = resolved
-            .as_ref()
-            .map(|config| config.effective_context_window());
-        drop(document);
-        ProviderListResponse {
-            providers,
-            default_provider_id,
-            default_model,
-            active_provider_id,
-            compaction_threshold_tokens: threshold,
-            context_window_tokens: window,
-        }
+        list_from_document(&self.lock())
     }
 
     /// Context limits of one *effective model* (the session meter's numbers).
@@ -542,27 +491,65 @@ impl ProviderStore {
     ) -> Result<ProviderListResponse> {
         write_document(&self.path, &next)?;
         *guard = next;
-        let list = {
-            let providers = guard.views();
-            let default_provider_id = guard.effective_default().map(str::to_string);
-            let resolved = guard
-                .effective_default()
-                .and_then(|id| guard.get(id))
-                .and_then(config_from_entry);
-            ProviderListResponse {
-                providers,
-                default_provider_id,
-                default_model: None,
-                active_provider_id: resolved.as_ref().map(|config| config.provider_id.clone()),
-                compaction_threshold_tokens: resolved
-                    .as_ref()
-                    .and_then(ProviderConfig::compaction_threshold),
-                context_window_tokens: resolved
-                    .as_ref()
-                    .map(|config| config.effective_context_window()),
+        // Mutation replies are the same projection as `GET /providers`. The
+        // settings picker folds this body straight into state, so dropping
+        // `default_model` here would make the UI fall back to the entry's
+        // stored model even though the pin was just written.
+        Ok(list_from_document(&guard))
+    }
+}
+
+/// Redacted list projection shared by `list()` and every mutation `commit()`.
+///
+/// `compaction_threshold_tokens` reports the threshold the runtime derives
+/// for the effective provider: 80% of that provider's context window minus
+/// its reserved output. `context_window_tokens` reports the window the
+/// threshold divides: the pinned default model's inventory window when a
+/// pin is valid, else the entry-level declared window, else the 256K
+/// default (`ark_llm::DEFAULT_CONTEXT_WINDOW_TOKENS`). The selection
+/// mirrors [`ProviderStore::resolve`], so the meter and the first turn always
+/// divide by the same number. `None` only when no provider resolves at all —
+/// the renderer then hides the context meter instead of guessing a denominator.
+fn list_from_document(document: &Document) -> ProviderListResponse {
+    let providers = document.views();
+    let default_provider_id = document.effective_default().map(str::to_string);
+    let default_model = document.effective_default_model();
+    // The process binds to the default entry through `resolve(None)`, so the
+    // active id is exactly the default that can actually serve a request. A
+    // pinned default model replaces the stored model and reads its own
+    // inventory window, exactly like `resolve` — metadata belongs to the
+    // model id, never to the entry that happens to be default.
+    let resolved = document
+        .effective_default()
+        .and_then(|id| document.get(id))
+        .and_then(config_from_entry)
+        .map(|mut config| {
+            if let Some(model) = default_model.as_deref() {
+                if let Some(window) = context_window_for_model(
+                    document
+                        .get(config.provider_id.as_str())
+                        .expect("entry checked above"),
+                    model,
+                ) {
+                    config.context_window_tokens = Some(window);
+                }
             }
-        };
-        Ok(list)
+            config
+        });
+    let active_provider_id = resolved.as_ref().map(|config| config.provider_id.clone());
+    let threshold = resolved
+        .as_ref()
+        .and_then(ProviderConfig::compaction_threshold);
+    let window = resolved
+        .as_ref()
+        .map(|config| config.effective_context_window());
+    ProviderListResponse {
+        providers,
+        default_provider_id,
+        default_model,
+        active_provider_id,
+        compaction_threshold_tokens: threshold,
+        context_window_tokens: window,
     }
 }
 

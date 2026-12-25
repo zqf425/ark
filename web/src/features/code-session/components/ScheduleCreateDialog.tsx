@@ -33,7 +33,15 @@ export function ScheduleCreateDialog({ onClose }: { onClose: () => void }): JSX.
   const groups = toModelProviderGroups(providers.providers)
   const active = providers.providers.find((row) => row.id === (providers.activeProviderId ?? '')) ??
     providers.providers.find((row) => row.is_default) ?? null
-  const fallback = active ? { providerId: active.id, model: active.model } : undefined
+  const fallback = active
+    ? {
+        providerId: active.id,
+        model:
+          active.id === (providers.defaultProviderId ?? active.id)
+            ? (providers.defaultModel?.trim() || active.model)
+            : active.model
+      }
+    : undefined
   const [draft, setDraft] = useState<ScheduleDraft>(() => emptyScheduleDraft())
   const [formError, setFormError] = useState<string | null>(null)
   const setView = useViewStore((state) => state.setView)

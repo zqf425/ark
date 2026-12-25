@@ -215,7 +215,12 @@ fn list_follows_the_pinned_default_models_inventory_window() {
     assert_eq!(list.context_window_tokens, Some(500_000));
 
     // Pinning the 96K model moves both the meter's window and the threshold.
-    store.set_default("p", Some("deepseek-96k")).unwrap();
+    // The mutation reply itself must carry the pin: the settings picker folds
+    // that body into state and would otherwise fall back to the stored model.
+    let pinned = store.set_default("p", Some("deepseek-96k")).unwrap();
+    assert_eq!(pinned.default_model.as_deref(), Some("deepseek-96k"));
+    assert_eq!(pinned.context_window_tokens, Some(96_000));
+    assert_eq!(pinned.compaction_threshold_tokens, Some(76_800));
     let list = store.list();
     assert_eq!(list.default_model.as_deref(), Some("deepseek-96k"));
     assert_eq!(list.context_window_tokens, Some(96_000));

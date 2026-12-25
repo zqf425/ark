@@ -748,12 +748,15 @@ export function ModelPicker({ threadId, stagedRuntime, onStagedChange }: Runtime
     providers.providers.find((provider) => provider.id === (storedProviderId ?? '')) ??
     defaultProvider ??
     null
+  // A pinned default model wins over the provider entry's stored `model`.
+  const pinnedDefaultModel = providers.defaultModel?.trim() || defaultProvider?.model || ''
   const fallback = defaultProvider
-    ? { providerId: defaultProvider.id, model: defaultProvider.model }
+    ? { providerId: defaultProvider.id, model: pinnedDefaultModel }
     : undefined
   const visionUnsupported = resolvedProvider !== null && resolvedProvider.supports_vision !== true
 
-  const modelValue = storedModel || resolvedProvider?.model || ''
+  const followsRuntimeDefault = !(storedProviderId ?? '').trim()
+  const modelValue = storedModel || (followsRuntimeDefault ? pinnedDefaultModel : resolvedProvider?.model) || ''
   const providerLabel = resolvedProvider ? resolvedProvider.label ?? resolvedProvider.id : ''
   const reasoningValue = stagedRuntime?.reasoning_effort ?? persisted.runtime.reasoning_effort ?? ''
   const reasoningLabel = reasoningValue ? t(reasoningLabelKey(reasoningValue)) : t('canvas.composer.runtime.default')

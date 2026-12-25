@@ -50,11 +50,13 @@ vi.mock('../api/threads-api', () => ({
   compactThread: vi.fn()
 }))
 
+const providerState = { defaultModel: null as string | null }
+
 vi.mock('../../settings/hooks/use-providers', () => ({
   useProviders: () => ({
     providers: [DEFAULT_PROVIDER, PINNED_PROVIDER],
     defaultProviderId: DEFAULT_PROVIDER.id,
-    defaultModel: null,
+    defaultModel: providerState.defaultModel,
     activeProviderId: DEFAULT_PROVIDER.id,
     status: 'ready',
     error: null,
@@ -83,6 +85,7 @@ describe('composer runtime pills read the selected session only', () => {
 
   beforeEach(() => {
     installBrowserStubs()
+    providerState.defaultModel = null
     vi.mocked(getThread).mockClear()
     vi.mocked(updateThread).mockClear()
     vi.mocked(getThread).mockResolvedValue({ runtime: {} } as never)
@@ -156,6 +159,14 @@ describe('composer runtime pills read the selected session only', () => {
       await harness!.render(<ModelPicker threadId={'00000000-0000-0000-0000-00000000000c'} />)
     })
     expect(modelPill(harness.host)).not.toContain('model-b')
+  })
+
+  it('shows the pinned default model when the session has no override', async () => {
+    providerState.defaultModel = 'pinned-default'
+    harness = await mountWithProviders(<ModelPicker threadId={THREAD_B} />)
+    await settle()
+    expect(modelPill(harness.host)).toContain('pinned-default')
+    expect(modelPill(harness.host)).not.toContain('default-model')
   })
 
   it('ignores an older same-thread runtime reload that resolves last', async () => {

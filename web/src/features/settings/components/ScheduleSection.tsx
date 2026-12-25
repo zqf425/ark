@@ -150,7 +150,13 @@ export function ScheduleSection({ settings, providers }: { settings: SettingsApi
       null
     : null
   const fallback = activeProvider
-    ? { providerId: activeProvider.id, model: activeProvider.model }
+    ? {
+        providerId: activeProvider.id,
+        model:
+          activeProvider.id === (providers?.defaultProviderId ?? activeProvider.id)
+            ? (providers?.defaultModel?.trim() || activeProvider.model)
+            : activeProvider.model
+      }
     : undefined
   // Same selection the thread list uses; the app view switch then shows it.
   const selectThread = useCodeSessionStore((state) => state.setActiveThread)

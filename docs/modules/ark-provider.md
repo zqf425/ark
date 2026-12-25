@@ -20,8 +20,10 @@ served-model 校验、context window 查找与 config 组装；纯选择 helper 
 
 默认条目是管理面的一部分：`upsert(entry, make_default)` 可在写入时设默认（禁用条目不可设默认）、
 `set_default` 要求目标存在且启用、删除默认条目即清空默认；`default_provider_id` 持久化在
-`providers.json`。list 视图同时返回 `active_provider_id`（当前可实际服务的默认条目）。无显式
-provider id 的回合经 `resolve(None)` 使用该默认；`resolve_vision(id)` 与 `resolve` 同一选择规则，
+`providers.json`。list 视图同时返回 `active_provider_id`（当前可实际服务的默认条目）与有效的
+`default_model` pin。`GET /v1/runtime/providers` 与 upsert/delete/set_default 的变更响应必须走同一份
+列表投影：变更响应若丢掉 `default_model`，设置页会把刚钉住的模型显示回供应商条目自己的 `model`。
+无显式 provider id 的回合经 `resolve(None)` 使用该默认；`resolve_vision(id)` 与 `resolve` 同一选择规则，
 只返回显式正向声明的 `supports_vision`（`None` 一律按未声明处理）。
 
 编辑现有 provider 时空 API key、headers、`max_tokens`、`temperature` 均表示未修改并保留存储值；这使
