@@ -9,10 +9,10 @@
 //! result into the contract shape, and nothing else. Any real rule lives in the
 //! store behind it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ark_common::Result;
+use ark_common::{ArkError, ArkErrorCode, Result};
 use ark_contract::{
     CreateMemoryRequest, McpServerEntry, McpServerListResponse, McpServerTestResponse,
     MemoryDiagnosticsResponse, MemoryEntry, MemoryListResponse, ProviderContextWindow,
@@ -22,8 +22,8 @@ use ark_contract::{
     WorkspaceStatus, WorkspaceView,
 };
 use ark_ports::{
-    FolderDialogService, McpServerService, MemoryService, ModelEndpoint, ProviderService,
-    SkillService, Tool, WorkspaceService,
+    FolderDialogService, LogDirectoryOpener, McpServerService, MemoryService, ModelEndpoint,
+    ProviderService, SkillService, Tool, WorkspaceService,
 };
 use ark_tool::ToolRegistry;
 
@@ -362,5 +362,111 @@ impl FolderDialogService for NativeFolderDialog {
     #[cfg(not(target_os = "macos"))]
     fn pick_folder(&self) -> Option<PathBuf> {
         rfd::FileDialog::new().pick_folder()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Runtime log directory opener
+// ---------------------------------------------------------------------------
+
+/// Reveals the configured runtime log directory in the host file manager.
+pub struct NativeLogDirOpener {
+    dir: PathBuf,
+}
+
+impl NativeLogDirOpener {
+    pub fn new(dir: PathBuf) -> Self {
+        Self { dir }
+    }
+
+    fn open_log_dir_with(
+        &self,
+        launch: impl FnOnce(&Path) -> std::io::Result<()>,
+    ) -> Result<PathBuf> {
+        std::fs::create_dir_all(&self.dir).map_err(|error| {
+            ArkError::new(
+                ArkErrorCode::InternalError,
+                format!(
+                    "failed to create log directory {}: {error}",
+                    self.dir.display()
+                ),
+            )
+        })?;
+        launch(&self.dir).map_err(|error| {
+            ArkError::new(
+                ArkErrorCode::InternalError,
+                format!(
+                    "failed to open log directory {}: {error}",
+                    self.dir.display()
+                ),
+            )
+        })?;
+        Ok(self.dir.clone())
+    }
+}
+
+impl LogDirectoryOpener for NativeLogDirOpener {
+    fn open_log_dir(&self) -> Result<PathBuf> {
+        self.open_log_dir_with(|dir| open::that(dir))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_dir_opener_creates_missing_directory_and_returns_it() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let log_dir = temp.path().join("nested").join("logs");
+        let opener = NativeLogDirOpener::new(log_dir.clone());
+        let mut opened = None;
+
+        let returned = opener
+            .open_log_dir_with(|dir| {
+                opened = Some(dir.to_path_buf());
+                Ok(())
+            })
+            .expect("open succeeds");
+
+        assert!(log_dir.is_dir());
+        assert_eq!(returned, log_dir);
+        assert_eq!(opened.as_deref(), Some(log_dir.as_path()));
+    }
+
+    #[test]
+    fn log_dir_opener_maps_open_failure_to_internal_error() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let log_dir = temp.path().join("logs");
+        let opener = NativeLogDirOpener::new(log_dir);
+
+        let error = opener
+            .open_log_dir_with(|_| {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "no file manager",
+                ))
+            })
+            .expect_err("open failure");
+
+        assert_eq!(error.code, ArkErrorCode::InternalError);
+        assert!(error.message.contains("failed to open log directory"));
+        assert!(error.message.contains("no file manager"));
+    }
+
+    #[test]
+    fn log_dir_opener_maps_create_dir_failure_to_internal_error() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let blocker = temp.path().join("not-a-dir");
+        std::fs::write(&blocker, b"file").expect("write blocker file");
+        let log_dir = blocker.join("logs");
+        let opener = NativeLogDirOpener::new(log_dir);
+
+        let error = opener
+            .open_log_dir_with(|_| Ok(()))
+            .expect_err("create_dir_all over a file must fail");
+
+        assert_eq!(error.code, ArkErrorCode::InternalError);
+        assert!(error.message.contains("failed to create log directory"));
     }
 }

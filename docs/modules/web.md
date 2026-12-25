@@ -406,6 +406,11 @@
   反白 A 字形）加右侧 13px 半粗 "Ark" 字标（`.console-brand`），它同时是 home 控件：任意场景下点击都
   `setView('code')` 回到会话列表工作台（复用 `console.top.backToWorkbench` 作为可访问名）。
   此前把三个字母塞进 22px 方块（`.console-mark--word`）导致字形拥挤，已随 `BrandMark` 移除。
+  顶栏右侧按钮组在主题切换前还有「帮助」下拉菜单（`HelpMenu`，`console.top.help`）：只读展示
+  `runtimeVersion ?? healthVersion`（复用 `useRuntimeStatus` 写入 store 的版本，不另起轮询，缺失显示 `—`），
+  并提供「打开日志目录」（`console.help.openLogs`）调用 `POST /v1/runtime/log-dir/open`
+  （`features/console/api/help-api.ts`），成功/失败用 `useToast` 给出本地化提示，请求在途时防重复提交；
+  再次点击、外部 `pointerdown` 或 `Escape` 关闭菜单（见[帮助菜单需求](../requirements/help-menu.md)）。
   `BrandMark` 由 `shared/ui` 独占：`variant="tile"` 用于顶栏与新任务页 kicker，`variant="glyph"`
   （无底板线性版）用于命令面板空态与助手头像等小尺寸位置；它不带用户可见文案（svg 为 `aria-hidden`），
   调用方自带可访问名。顶栏上沿有一条贯穿全宽的 2px 强调线（`box-shadow: inset 0 2px 0 var(--ark-accent)`，

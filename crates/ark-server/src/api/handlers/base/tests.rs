@@ -484,3 +484,75 @@ async fn folder_pick_without_the_port_is_runtime_unavailable() {
     assert_eq!(error.0.code, ark_common::ArkErrorCode::RuntimeUnavailable);
     assert!(error.0.message.contains("folder dialog"));
 }
+
+struct FakeLogDirOpener(ark_common::Result<PathBuf>);
+
+impl ark_ports::LogDirectoryOpener for FakeLogDirOpener {
+    fn open_log_dir(&self) -> ark_common::Result<PathBuf> {
+        self.0.clone()
+    }
+}
+
+async fn post_log_dir_open(state: AppState) -> axum::response::Response {
+    use tower::ServiceExt;
+
+    crate::api::router(state)
+        .oneshot(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri("/v1/runtime/log-dir/open")
+                .body(axum::body::Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("router response")
+}
+
+#[tokio::test]
+async fn log_dir_open_returns_the_opened_path() {
+    let dir = test_dir();
+    let mut state = state(dir.path());
+    state.base.log_dir_opener = Some(Arc::new(FakeLogDirOpener(Ok(PathBuf::from(
+        "/tmp/ark-logs",
+    )))));
+
+    let response = post_log_dir_open(state).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .expect("body bytes");
+    let body: OpenLogDirResponse = serde_json::from_slice(&bytes).expect("response json");
+    assert_eq!(body.path, "/tmp/ark-logs");
+}
+
+#[tokio::test]
+async fn log_dir_open_without_the_port_is_runtime_unavailable() {
+    let dir = test_dir();
+    let response = post_log_dir_open(state(dir.path())).await;
+
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .expect("body bytes");
+    let payload: ark_common::ArkErrorPayload = serde_json::from_slice(&bytes).expect("error json");
+    assert_eq!(payload.code, ark_common::ArkErrorCode::RuntimeUnavailable);
+}
+
+#[tokio::test]
+async fn log_dir_open_maps_opener_errors_to_their_error_code() {
+    let dir = test_dir();
+    let mut state = state(dir.path());
+    state.base.log_dir_opener = Some(Arc::new(FakeLogDirOpener(Err(ark_common::ArkError::new(
+        ark_common::ArkErrorCode::InternalError,
+        "opener failed",
+    )))));
+
+    let response = post_log_dir_open(state).await;
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .expect("body bytes");
+    let payload: ark_common::ArkErrorPayload = serde_json::from_slice(&bytes).expect("error json");
+    assert_eq!(payload.code, ark_common::ArkErrorCode::InternalError);
+    assert!(payload.message.contains("opener failed"));
+}

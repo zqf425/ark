@@ -251,6 +251,87 @@ button.console-chip:hover {
   color: var(--ark-text);
 }
 
+.console-help {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.console-helpbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ark-radius-sm);
+  background: transparent;
+  color: var(--ark-text-dim);
+  font-size: var(--ark-fs-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.console-helpbtn:hover,
+.console-helpbtn[aria-expanded="true"] {
+  background: var(--ark-bg-hover);
+  color: var(--ark-text);
+}
+
+.console-helpmenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  min-width: 200px;
+  padding: 4px;
+  border: 1px solid var(--console-line-strong);
+  border-radius: var(--ark-radius);
+  background: var(--ark-bg-raised);
+  box-shadow: var(--ark-shadow-card);
+}
+
+.console-helpmenu__version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 10px;
+  color: var(--ark-text-dim);
+  font-size: var(--ark-fs-ui);
+}
+
+.console-helpmenu__version-value {
+  color: var(--ark-text);
+  font-family: var(--ark-mono);
+  font-size: var(--ark-fs-meta);
+}
+
+.console-helpmenu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--ark-radius-sm);
+  background: transparent;
+  color: var(--ark-text);
+  font-size: var(--ark-fs-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.console-helpmenu__item:hover:not(:disabled) {
+  background: var(--ark-bg-hover);
+}
+
+.console-helpmenu__item:disabled {
+  color: var(--ark-text-faint);
+  cursor: default;
+}
+
 .console-divider {
   width: 1px;
   height: 16px;
@@ -544,5 +625,15 @@ button.console-chip:hover {
 
   .console-topbar__spacer {
     min-width: 0;
+  }
+
+  .console-helpbtn__label {
+    display: none;
+  }
+
+  .console-helpbtn {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
   }
 }

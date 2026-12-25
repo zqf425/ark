@@ -131,6 +131,7 @@ export type {
   WorkspaceStatus,
   WorkspaceValidateResponse,
   FolderPickResponse,
+  OpenLogDirResponse,
   RewindRequest,
   RewindResponse,
   ImChannelKind,

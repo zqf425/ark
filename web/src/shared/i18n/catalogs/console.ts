@@ -30,6 +30,13 @@ export const CONSOLE_MESSAGES = {
   'console.top.settings': ['设置', 'Settings'],
   'console.top.backToWorkbench': ['返回工作台', 'Back to workbench'],
   'console.top.refresh': ['重新检查运行时', 'Recheck runtime'],
+  'console.top.help': ['帮助', 'Help'],
+
+  /* help menu */
+  'console.help.version': ['版本号', 'Version'],
+  'console.help.openLogs': ['打开日志目录', 'Open logs folder'],
+  'console.help.openLogsSuccess': ['已打开日志目录', 'Opened logs folder'],
+  'console.help.openLogsFailed': ['打开日志目录失败', 'Could not open logs folder'],
 
   /* activity rail */
 

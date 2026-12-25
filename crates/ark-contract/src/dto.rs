@@ -445,6 +445,13 @@ pub struct FolderPickResponse {
     pub path: Option<String>,
 }
 
+/// `POST /v1/runtime/log-dir/open` — the runtime log directory opened on the host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
+pub struct OpenLogDirResponse {
+    pub path: String,
+}
+
 /// One Git status entry. `patch` is optional because binary and capped output
 /// are represented explicitly rather than silently reading arbitrary files.
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]

@@ -39,6 +39,8 @@ async-trait = { workspace = true }
 base64 = "0.22"
 # Native folder chooser behind `FolderDialogService` (POST /v1/workspace/pick).
 rfd = "0.15"
+# System file manager opener behind `LogDirectoryOpener` (POST /v1/runtime/log-dir/open).
+open = { workspace = true }
 # `arkd run` drives its own runtime over the real HTTP/SSE boundary.
 reqwest = { workspace = true }
 
