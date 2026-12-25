@@ -13,11 +13,11 @@ use serde::Deserialize;
 
 use ark_contract::{
     FolderPickResponse, McpServerEntry, McpServerListResponse, McpServerTestResponse,
-    PluginEnableRequest, PluginHostReport, PluginInstallRequest, PluginProvisionView,
-    ProviderContextWindow, ProviderEntry, ProviderListResponse, ProviderModelCatalogRequest,
-    ProviderModelCatalogResponse, ProviderTestRequest, ProviderTestResponse, SkillDiagnostics,
-    SwitchWorkspaceRequest, ThreadSkillsResponse, WorkspaceDiff, WorkspaceFilePreview,
-    WorkspaceStatus, WorkspaceValidateResponse, WorkspaceView,
+    OpenLogDirResponse, PluginEnableRequest, PluginHostReport, PluginInstallRequest,
+    PluginProvisionView, ProviderContextWindow, ProviderEntry, ProviderListResponse,
+    ProviderModelCatalogRequest, ProviderModelCatalogResponse, ProviderTestRequest,
+    ProviderTestResponse, SkillDiagnostics, SwitchWorkspaceRequest, ThreadSkillsResponse,
+    WorkspaceDiff, WorkspaceFilePreview, WorkspaceStatus, WorkspaceValidateResponse, WorkspaceView,
 };
 use chrono::Utc;
 
@@ -360,6 +360,29 @@ pub async fn workspace_pick(
         })?;
     Ok(Json(FolderPickResponse {
         path: picked.map(|path| path.to_string_lossy().into_owned()),
+    }))
+}
+
+/// `POST /v1/runtime/log-dir/open` — reveal the runtime log directory on the host.
+pub async fn log_dir_open(
+    State(state): State<AppState>,
+) -> Result<Json<OpenLogDirResponse>, ApiError> {
+    let opener = state
+        .base
+        .log_dir_opener
+        .as_ref()
+        .cloned()
+        .ok_or_else(|| missing("log directory opener"))?;
+    let path = tokio::task::spawn_blocking(move || opener.open_log_dir())
+        .await
+        .map_err(|error| {
+            ApiError::new(
+                ark_common::ArkErrorCode::InternalError,
+                format!("log directory opener task failed: {error}"),
+            )
+        })??;
+    Ok(Json(OpenLogDirResponse {
+        path: path.to_string_lossy().into_owned(),
     }))
 }
 

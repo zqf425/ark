@@ -14,6 +14,7 @@ import { useI18n } from '../../../shared/i18n'
 import { BrandMark, Icon } from '../../../shared/ui'
 import { useViewStore } from '../../workbench/state/view-slice'
 import type { ConsoleMeta } from '../hooks/use-console-meta'
+import { HelpMenu } from './HelpMenu'
 
 export function ConsoleTopBar({ meta: _meta }: { meta: ConsoleMeta }): JSX.Element {
   const { t, theme, setTheme } = useI18n()
@@ -56,6 +57,8 @@ export function ConsoleTopBar({ meta: _meta }: { meta: ConsoleMeta }): JSX.Eleme
       </button>
 
       <div className="console-topbar__right">
+        <HelpMenu />
+
         <button
           type="button"
           className="console-iconbtn"

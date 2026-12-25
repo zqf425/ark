@@ -640,7 +640,7 @@ fn assemble_app_state(
     runner: Arc<AgentTurnRunner>,
     mcp_adapter: &Arc<McpServerAdapter>,
 ) -> AppState {
-    let base = base_services(ctx, platform, plugins, mcp_adapter);
+    let base = base_services(ctx, platform, plugins, mcp_adapter, &paths.log);
 
     AppState::new(
         Arc::clone(&ctx.store_port),
@@ -671,6 +671,7 @@ fn base_services(
     platform: &PlatformServices,
     plugins: &crate::plugin_host::PluginRuntime,
     mcp_adapter: &Arc<McpServerAdapter>,
+    log_dir: &std::path::Path,
 ) -> BaseServices {
     BaseServices::new()
         .with_providers(Arc::new(ProviderAdapter::new(Arc::clone(
@@ -686,6 +687,9 @@ fn base_services(
         .with_ui(Arc::clone(&platform.ui_bus) as Arc<dyn ark_ports::UiCapability>)
         .with_plugins(Arc::clone(plugins.host()) as Arc<dyn ark_ports::PluginHostService>)
         .with_folder_dialog(Arc::new(crate::base::NativeFolderDialog))
+        .with_log_dir_opener(Arc::new(crate::base::NativeLogDirOpener::new(
+            log_dir.to_path_buf(),
+        )))
 }
 
 /// Forward durable child-completion wakeups to the per-thread debounce.

@@ -297,6 +297,10 @@ fn platform_service_routes() -> Router<AppState> {
             post(crate::api::handlers::base::workspace_pick),
         )
         .route(
+            "/v1/runtime/log-dir/open",
+            post(crate::api::handlers::base::log_dir_open),
+        )
+        .route(
             "/v1/mcp/servers",
             get(crate::api::handlers::base::mcp_list).post(crate::api::handlers::base::mcp_upsert),
         )

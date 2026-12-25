@@ -224,6 +224,16 @@ pub trait FolderDialogService: Send + Sync {
     fn pick_folder(&self) -> Option<PathBuf>;
 }
 
+/// Opens the runtime log directory in the host's file manager.
+///
+/// Blocking on purpose: launching a file manager performs filesystem and OS
+/// work, so the HTTP boundary must wrap the call in `spawn_blocking`. Returns
+/// the directory actually opened, or `ArkError` when directory creation or
+/// launching the file manager fails.
+pub trait LogDirectoryOpener: Send + Sync {
+    fn open_log_dir(&self) -> Result<PathBuf>;
+}
+
 /// The platform services, as one injectable bundle.
 ///
 /// A field is `Option` so a minimal build (or a test) can serve only some of
@@ -247,6 +257,10 @@ pub struct BaseServices {
     /// `POST /v1/workspace/pick` report `runtime_unavailable` rather than
     /// opening a dialog where nobody can click it.
     pub folder_dialog: Option<Arc<dyn FolderDialogService>>,
+    /// Runtime log directory opener. Absent in builds without host file-manager
+    /// access, which makes `POST /v1/runtime/log-dir/open` report
+    /// `runtime_unavailable`.
+    pub log_dir_opener: Option<Arc<dyn LogDirectoryOpener>>,
 }
 
 impl BaseServices {
@@ -291,6 +305,11 @@ impl BaseServices {
 
     pub fn with_folder_dialog(mut self, service: Arc<dyn FolderDialogService>) -> Self {
         self.folder_dialog = Some(service);
+        self
+    }
+
+    pub fn with_log_dir_opener(mut self, opener: Arc<dyn LogDirectoryOpener>) -> Self {
+        self.log_dir_opener = Some(opener);
         self
     }
 }

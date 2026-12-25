@@ -28,8 +28,8 @@ pub use backend::{
     PublishResult, RemoteArtifactRef, RunOutcome, RunPlan,
 };
 pub use base::{
-    BaseServices, FolderDialogService, McpServerService, MemoryService, ModelEndpoint,
-    PluginHostService, ProviderService, SkillService, WorkspaceService,
+    BaseServices, FolderDialogService, LogDirectoryOpener, McpServerService, MemoryService,
+    ModelEndpoint, PluginHostService, ProviderService, SkillService, WorkspaceService,
 };
 pub use bus::{
     HeaderMap, HttpCapability, McpCallResult, McpCapability, McpCatalog, McpToolSpec,

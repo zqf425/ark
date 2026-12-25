@@ -116,6 +116,7 @@ export type { ProviderTestResponse } from "./ProviderTestResponse";
 export type { WorkspaceStatus } from "./WorkspaceStatus";
 export type { WorkspaceValidateResponse } from "./WorkspaceValidateResponse";
 export type { FolderPickResponse } from "./FolderPickResponse";
+export type { OpenLogDirResponse } from "./OpenLogDirResponse";
 export type { McpTransportKind } from "./McpTransportKind";
 export type { McpServerEntry } from "./McpServerEntry";
 export type { McpServerView } from "./McpServerView";

@@ -35,15 +35,15 @@ use crate::{
     ImCredentials, ImCredentialsView, ImSettings, ImVerifyResponse, ImWeixinLoginStartResponse,
     ImWeixinLoginStatus, ImWeixinLoginWaitResponse, ItemStatus, LlmRound, LlmRoundError,
     LlmRoundsResponse, McpServerEntry, McpServerListResponse, McpServerTestResponse, McpServerView,
-    McpTransportKind, MemoryDiagnosticsResponse, MemoryEntry, MemoryListResponse, PanelEntry,
-    PendingApprovalView, PendingUserInputView, PlanView, PluginDiagnosticView, PluginEnableRequest,
-    PluginEntry, PluginHostReport, PluginInstallRequest, PluginProvisionView,
-    ProviderContextWindow, ProviderEntry, ProviderListResponse, ProviderModelCatalogConnection,
-    ProviderModelCatalogRequest, ProviderModelCatalogResponse, ProviderModelInventoryItem,
-    ProviderModelSummary, ProviderTestRequest, ProviderTestResponse, ProviderView,
-    ResolveApprovalRequest, ResolveUserInputRequest, ResumeChildRequest, ReviewRequest,
-    RewindRequest, RewindResponse, RunStatus, RuntimeConfigView, RuntimeEvent, RuntimeInfo,
-    ScheduleKind, ScheduledRunRecord, ScheduledTask, ScheduledTaskListResponse,
+    McpTransportKind, MemoryDiagnosticsResponse, MemoryEntry, MemoryListResponse,
+    OpenLogDirResponse, PanelEntry, PendingApprovalView, PendingUserInputView, PlanView,
+    PluginDiagnosticView, PluginEnableRequest, PluginEntry, PluginHostReport, PluginInstallRequest,
+    PluginProvisionView, ProviderContextWindow, ProviderEntry, ProviderListResponse,
+    ProviderModelCatalogConnection, ProviderModelCatalogRequest, ProviderModelCatalogResponse,
+    ProviderModelInventoryItem, ProviderModelSummary, ProviderTestRequest, ProviderTestResponse,
+    ProviderView, ResolveApprovalRequest, ResolveUserInputRequest, ResumeChildRequest,
+    ReviewRequest, RewindRequest, RewindResponse, RunStatus, RuntimeConfigView, RuntimeEvent,
+    RuntimeInfo, ScheduleKind, ScheduledRunRecord, ScheduledTask, ScheduledTaskListResponse,
     SessionResumeResponse, SkillDiagnostics, SkillLoadWarning, SkillSource, SkillSummary,
     SkillsSettings, SteerChildRequest, SubagentSettings, SwitchWorkspaceRequest, TaskSchedule,
     TerminalEntriesResponse, TerminalEntry, ThreadDetail, ThreadExport, ThreadItem,
@@ -200,6 +200,7 @@ fn export_roots(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     WorkspaceStatus::export_all_to(dir)?;
     WorkspaceValidateResponse::export_all_to(dir)?;
     FolderPickResponse::export_all_to(dir)?;
+    OpenLogDirResponse::export_all_to(dir)?;
     McpTransportKind::export_all_to(dir)?;
     McpServerEntry::export_all_to(dir)?;
     McpServerView::export_all_to(dir)?;
@@ -401,6 +402,7 @@ const ROOT_NAMES: &[&str] = &[
     "WorkspaceStatus",
     "WorkspaceValidateResponse",
     "FolderPickResponse",
+    "OpenLogDirResponse",
     "McpTransportKind",
     "McpServerEntry",
     "McpServerView",

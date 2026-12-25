@@ -36,6 +36,10 @@
 附件路径。原生文件夹选择框同样由组合根提供实现：`NativeFolderDialog`（`base.rs`）在 macOS 走
 `osascript choose folder`（rfd 需要 `NSApplication.run()` 事件循环，而 arkd 主线程运行 tokio）、其余
 平台走 `rfd`，经 `FolderDialogService` 端口注入 `BaseServices`；取消与启动失败折叠为 `None` 并记 warn。
+帮助菜单的打开日志目录同样由组合根提供 `NativeLogDirOpener`（`base.rs`）：构造时持有
+`RuntimePaths.log`，实现 `LogDirectoryOpener` 先 `create_dir_all` 再经 `open::that` 交系统文件管理器打开，
+经 `LogDirectoryOpener` 端口注入 `BaseServices`，保证打开的目录与实际 `arkd.log` 写入目录一致（见
+[帮助菜单需求](../requirements/help-menu.md)）。
 
 回合启动时，组合根把 `TurnJob.attachment_ids`（已由边界层按 `attachment_associated` 事件校验过）
 交给 `TurnEvents::with_attachments` 写入 `turn_started` 作审计。附件 v2 第二期起，组合根另以

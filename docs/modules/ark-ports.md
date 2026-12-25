@@ -67,6 +67,9 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
   HTTP 边界负责 `spawn_blocking`。`None` 只表示"用户取消"，端口不返回错误；workspace 合法性校验仍归
   `WorkspaceService`。headless/远程构建不注入该端口，路由必须回答 `runtime_unavailable` 而不是在无人
   可见的机器上弹窗。
+- `LogDirectoryOpener`（`base.rs`）是打开宿主日志目录的阻塞端口：`open_log_dir` 确保目录存在并在系统文件
+  管理器中打开它，返回实际目录路径或 `ArkError`。HTTP 边界负责 `spawn_blocking`；目录由组合根从
+  `RuntimePaths.log` 注入，`ark-server` 不得自行拼接目录。未注入该端口时路由返回 `runtime_unavailable`。
 - `MemoryService` 管理用户明确维护的跨会话长期偏好/事实。未注入的构建必须让 HTTP 层返回结构化
   `runtime_unavailable`，不得返回伪造的空成功结果。
 - `PluginHostService`（`base.rs`）只暴露一个 `report()`，产出 `PluginHostReport`，让 `ark-server` 在不链接

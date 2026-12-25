@@ -235,6 +235,9 @@
 - `POST /v1/workspace/pick` 在 `spawn_blocking` 中调用 `FolderDialogService::pick_folder`（原生对话框是
   模态 UI，请求取消不关闭已弹出的对话框）；端口未装配时 `runtime_unavailable`/503，返回
   `FolderPickResponse`，`path` 省略即用户取消。见 [workspace-switch 需求](../requirements/workspace-switch-and-git-diff.md)。
+- `POST /v1/runtime/log-dir/open`（无请求体）在 `spawn_blocking` 中调用
+  `BaseServices::log_dir_opener`（`LogDirectoryOpener`）打开组合根日志目录，返回 `OpenLogDirResponse { path }`；
+  端口未装配时返回 `runtime_unavailable`/503，打开失败返回结构化错误（见[帮助菜单需求](../requirements/help-menu.md)）。
 - `GET /v1/threads/{id}/trace-timeline` 的折叠中,`reasoning` /
   `assistant_message` item 不再产出独立 span:它们按 item id 折叠后作为文本片段
   挂到含其 `created_at` 的最窄模型调用窗口 `[usage.timestamp-duration, usage.timestamp]`
