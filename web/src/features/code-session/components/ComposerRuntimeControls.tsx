@@ -15,7 +15,7 @@
  * record: the pills read `stagedRuntime` and write through `onStagedChange`,
  * so workspace / model / permission / reasoning stay selectable on the page.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, useToast } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import type { MessageKey } from '../../../shared/i18n'
@@ -101,13 +101,15 @@ function FolderGlyph(): JSX.Element {
 
 /** Outside-click + Escape dismissal shared by every toolbar popover. */
 function useDismiss(open: boolean, rootRef: React.RefObject<HTMLElement | null>, close: () => void): void {
+  const closeRef = useRef(close)
+  closeRef.current = close
   useEffect(() => {
     if (!open) return
     const onDown = (event: MouseEvent): void => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) close()
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) closeRef.current()
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') close()
+      if (event.key === 'Escape') closeRef.current()
     }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
@@ -115,7 +117,7 @@ function useDismiss(open: boolean, rootRef: React.RefObject<HTMLElement | null>,
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [open, rootRef, close])
+  }, [open, rootRef])
 }
 
 /* ---------- left: amber autonomy pill ---------- */
@@ -133,7 +135,7 @@ export type RuntimePickerProps = {
   onStagedChange?: (patch: ThreadRuntimeSettings) => void
 }
 
-export function AutonomyPicker({ threadId, stagedRuntime, onStagedChange }: RuntimePickerProps): JSX.Element {
+export const AutonomyPicker = memo(function AutonomyPicker({ threadId, stagedRuntime, onStagedChange }: RuntimePickerProps): JSX.Element {
   const { t } = useI18n()
   const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
   const errorKey = commandErrorKey(threadId)
@@ -227,7 +229,7 @@ export function AutonomyPicker({ threadId, stagedRuntime, onStagedChange }: Runt
       ) : null}
     </div>
   )
-}
+})
 
 /* ---------- right: workspace project picker ---------- */
 
@@ -240,7 +242,7 @@ export function AutonomyPicker({ threadId, stagedRuntime, onStagedChange }: Runt
  * other sessions must stay free to run turns against the old default while
  * this session re-points. No path is typed by hand.
  */
-export function WorkspacePicker({ threadId, stagedRuntime, onStagedChange }: RuntimePickerProps): JSX.Element {
+export const WorkspacePicker = memo(function WorkspacePicker({ threadId, stagedRuntime, onStagedChange }: RuntimePickerProps): JSX.Element {
   const { t } = useI18n()
   const toast = useToast()
   const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
@@ -416,7 +418,7 @@ export function WorkspacePicker({ threadId, stagedRuntime, onStagedChange }: Run
       ) : null}
     </div>
   )
-}
+})
 
 /* ---------- right: context structure + manual compaction ---------- */
 
@@ -609,7 +611,7 @@ function useCompactContext(threadId: string | null): { compacting: boolean; comp
  * The ring is the compact entry point; its popover separates authoritative
  * token capacity from the runtime-estimated request composition.
  */
-export function ContextRing({
+export const ContextRing = memo(function ContextRing({
   threadId,
   stagedRuntime
 }: {
@@ -688,7 +690,7 @@ export function ContextRing({
       ) : null}
     </div>
   )
-}
+})
 
 /* ---------- right: combined provider:model / reasoning pill ---------- */
 
@@ -697,7 +699,7 @@ export function ContextRing({
  * lists providers, the right column only that provider's models; picking a
  * model pins both ids together. Reasoning effort stays in the menu footer.
  */
-export function ModelPicker({ threadId, stagedRuntime, onStagedChange }: RuntimePickerProps): JSX.Element {
+export const ModelPicker = memo(function ModelPicker({ threadId, stagedRuntime, onStagedChange }: RuntimePickerProps): JSX.Element {
   const { t } = useI18n()
   const providers = useProviders()
   const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
@@ -832,4 +834,4 @@ export function ModelPicker({ threadId, stagedRuntime, onStagedChange }: Runtime
       )}
     />
   )
-}
+})

@@ -209,4 +209,7 @@ pub trait SubagentRegistry: Send + Sync {
 
     /// Whether delegation is switched on.
     fn is_enabled(&self) -> bool;
+
+    /// Drop process-local records for a parent thread that has been deleted.
+    fn forget_parent(&self, _parent: ThreadId) {}
 }

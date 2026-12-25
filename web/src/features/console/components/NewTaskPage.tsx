@@ -19,11 +19,11 @@ import { translateNow } from '../../../shared/i18n/current'
 import { useI18n } from '../../../shared/i18n'
 import { BrandMark, Icon, useToast } from '../../../shared/ui'
 import type { ThreadRuntimeSettings } from '../../../shared/contracts'
-import { createThread, updateThread } from '../../code-session/api/threads-api'
+import { createThread, deleteThread, updateThread } from '../../code-session/api/threads-api'
 import { startTurn } from '../../code-session/api/turns-api'
 import { associateAttachment } from '../../code-session/api/attachments-api'
 import { useCodeSessionStore } from '../../code-session/state/store'
-import { NEW_TASK_DRAFT_KEY, Composer, type ComposerSubmit } from '../../code-session/components/Composer'
+import { Composer, type ComposerSubmit } from '../../code-session/components/Composer'
 import { useViewStore } from '../../workbench/state/view-slice'
 import type { ConsoleMeta } from '../hooks/use-console-meta'
 
@@ -57,30 +57,39 @@ export function NewTaskPage(_props: { meta?: ConsoleMeta }): JSX.Element {
       // `WorkspaceService::validate` rule as the composer's pick), so an
       // invalid path fails the create instead of seeding a dead override.
       const created = await createThread({ title: t('thread.list.defaultTitle'), ...(staged.workspace ? { workspace: staged.workspace } : {}) })
+      try {
+        // merge_runtime keeps omitted fields, so only what the user picked lands.
+        const overrides: ThreadRuntimeSettings = {}
+        if (staged.provider_id !== undefined) overrides.provider_id = staged.provider_id
+        if (staged.model !== undefined) overrides.model = staged.model
+        if (staged.autonomy !== undefined) overrides.autonomy = staged.autonomy
+        if (staged.reasoning_effort !== undefined) overrides.reasoning_effort = staged.reasoning_effort
+        if (Object.keys(overrides).length > 0) {
+          await updateThread(created.thread_id, { runtime: overrides })
+        }
+        // The runtime rejects turn starts that carry unassociated attachment
+        // ids, so every picked id is linked before the turn starts.
+        for (const id of attachmentIds) {
+          await associateAttachment(created.thread_id, id)
+        }
+        if (text) {
+          await startTurn(created.thread_id, { text, attachment_ids: attachmentIds })
+        }
+      } catch (error) {
+        try {
+          await deleteThread(created.thread_id)
+        } catch {
+          // The create already succeeded; a failed cleanup still surfaces the
+          // original start error and leaves the orphan visible in the rail.
+          upsertThread(created)
+        }
+        throw error
+      }
       upsertThread(created)
       setActiveThread(created.thread_id)
-      // merge_runtime keeps omitted fields, so only what the user picked lands.
-      const overrides: ThreadRuntimeSettings = {}
-      if (staged.provider_id !== undefined) overrides.provider_id = staged.provider_id
-      if (staged.model !== undefined) overrides.model = staged.model
-      if (staged.autonomy !== undefined) overrides.autonomy = staged.autonomy
-      if (staged.reasoning_effort !== undefined) overrides.reasoning_effort = staged.reasoning_effort
-      if (Object.keys(overrides).length > 0) {
-        await updateThread(created.thread_id, { runtime: overrides })
-      }
-      // The runtime rejects turn starts that carry unassociated attachment
-      // ids, so every picked id is linked before the turn starts.
-      for (const id of attachmentIds) {
-        await associateAttachment(created.thread_id, id)
-      }
-      if (text) {
-        await startTurn(created.thread_id, { text, attachment_ids: attachmentIds })
-      }
       // Delivered: the page's staged picks are now the thread's stored state.
+      // Draft clearing stays in Composer so concurrent typing is preserved.
       setStaged({})
-      useCodeSessionStore.getState().clearDraft(NEW_TASK_DRAFT_KEY)
-      // Jump into the workbench: the thread is already active in the store, so
-      // the canvas opens this session and the rail shows it under its project.
       setView('code')
       return true
     } catch (error) {

@@ -126,6 +126,33 @@ describe('foldChildEvent', () => {
     })
   })
 
+  it('merges a partial item_updated without dropping accumulated text', () => {
+    let state = seedChildTranscript([item({ status: 'streaming', text: 'hello' })], 5)
+    state = foldChildEvent(state, {
+      kind: 'item_updated',
+      seq: 6,
+      thread_id: CHILD_THREAD,
+      turn_id: TURN,
+      timestamp: '2026-10-28T00:00:02Z',
+      item: item({ status: 'streaming' })
+    })
+    expect(state.itemsById['00000000-0000-0000-0000-0000000000i1']?.text).toBe('hello')
+  })
+
+  it('materializes a live turn_failed row', () => {
+    const state = foldChildEvent(seedChildTranscript([], 3), {
+      kind: 'turn_failed',
+      seq: 4,
+      thread_id: CHILD_THREAD,
+      turn_id: TURN,
+      timestamp: '2026-10-28T00:00:03Z',
+      message: 'boom',
+      item_id: '00000000-0000-0000-0000-0000000000e1'
+    } as RuntimeEvent)
+    expect(state.itemOrder).toEqual(['00000000-0000-0000-0000-0000000000e1'])
+    expect(state.itemsById['00000000-0000-0000-0000-0000000000e1']?.kind).toBe('error')
+  })
+
   it('lifecycle events only move the watermark', () => {
     const state = seedChildTranscript([], 3)
     const kinds: RuntimeEvent['kind'][] = ['turn_started', 'turn_completed', 'child_activity']

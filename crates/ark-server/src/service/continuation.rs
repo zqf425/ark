@@ -158,7 +158,7 @@ pub async fn deliver_child_notice_now(state: AppState, thread_id: ThreadId) -> b
     if !policy_allows_auto_continue(&state) {
         return false;
     }
-    let events = match state.store.replay_child_completion_events(thread_id).await {
+    let events = match state.store.replay_auto_delivery_events(thread_id).await {
         Ok(events) => events,
         Err(error) => {
             tracing::warn!(thread = %thread_id, %error, "could not read child completion for mid-turn injection");
@@ -166,6 +166,9 @@ pub async fn deliver_child_notice_now(state: AppState, thread_id: ThreadId) -> b
         }
     };
     let seen = state.turns.active_notice_ids(thread_id);
+    if seen.len() >= 8 {
+        return false;
+    }
     let Some(notice) = ark_agent::midturn_notice_skipping(&events, &seen) else {
         return false;
     };
@@ -495,15 +498,25 @@ async fn schedule_with_delay(state: AppState, thread_id: ThreadId, delay: Durati
     tokio::spawn(async move {
         tokio::select! {
             _ = tokio::time::sleep(delay) => {
+                let mut retries = 0u32;
                 loop {
                     wait_until_idle(&state, thread_id, generation, &cancel).await;
                     if !start_if_eligible(&state, thread_id, generation, cancel.clone()).await {
                         break;
                     }
+                    retries = retries.saturating_add(1);
+                    if retries > 8 {
+                        tracing::warn!(
+                            thread = %thread_id,
+                            "automatic continuation inbox stayed unreadable; giving up this wakeup"
+                        );
+                        break;
+                    }
                     // Keep this generation reserved while transient store errors
                     // recover; otherwise the one durable wakeup would be lost.
+                    let backoff = AUTO_CONTINUE_DEBOUNCE.saturating_mul(1u32 << retries.min(4));
                     tokio::select! {
-                        _ = tokio::time::sleep(AUTO_CONTINUE_DEBOUNCE) => {}
+                        _ = tokio::time::sleep(backoff) => {}
                         _ = cancel.cancelled() => break,
                     }
                 }
@@ -566,6 +579,7 @@ async fn start_if_eligible(
         return false;
     }
     if auto_continue_paused_by_model_failures(state, thread_id).await {
+        suppress_if_epoch_is_idle(state, thread_id, observed_epoch).await;
         return false;
     }
 

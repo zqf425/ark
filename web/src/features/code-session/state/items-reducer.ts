@@ -468,10 +468,13 @@ export function applyEvent(state: ItemsSnapshot, event: RuntimeEvent): ItemsSnap
         ? draft.approvals[event.approval_id]
         : draft.base.approvals[event.approval_id]
       if (existing) {
-        if (turnHasPendingGate(draft, event.turn_id)) changePendingGateCount(draft, event.turn_id, -1)
+        if (!existing.durableResolved && turnHasPendingGate(draft, event.turn_id)) {
+          changePendingGateCount(draft, event.turn_id, -1)
+        }
         draftApprovals(draft)[event.approval_id] = {
           ...existing,
-          status: event.approved ? 'approved' : 'rejected'
+          status: event.approved ? 'approved' : 'rejected',
+          durableResolved: true
         }
       }
       return commitDraft(draft)
@@ -499,8 +502,15 @@ export function applyEvent(state: ItemsSnapshot, event: RuntimeEvent): ItemsSnap
         ? draft.userInputs[event.request_id]
         : draft.base.userInputs[event.request_id]
       if (existing) {
-        if (turnHasPendingGate(draft, event.turn_id)) changePendingGateCount(draft, event.turn_id, -1)
-        draftUserInputs(draft)[event.request_id] = { ...existing, status: 'answered', answer: event.answer }
+        if (!existing.durableResolved && turnHasPendingGate(draft, event.turn_id)) {
+          changePendingGateCount(draft, event.turn_id, -1)
+        }
+        draftUserInputs(draft)[event.request_id] = {
+          ...existing,
+          status: 'answered',
+          answer: event.answer,
+          durableResolved: true
+        }
       }
       const id = event.item_id!
       upsertItem(draft, projectUserInput(event, currentItem(draft, id)))
@@ -550,7 +560,7 @@ export function applyEvent(state: ItemsSnapshot, event: RuntimeEvent): ItemsSnap
         { turnId: event.turn_id, durationMs: measuredMs },
         draftRoundIndex(draft)
       )
-      resetDeltaWindow(draft)
+      if (!latePendingUsage) resetDeltaWindow(draft)
       return commitDraft(draft)
     }
 

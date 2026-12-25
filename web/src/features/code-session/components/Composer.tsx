@@ -256,6 +256,9 @@ export const Composer = memo(function Composer({
   const streamStatus = useCodeSessionStore((s) => s.streamStatus)
   const commandError = useCodeSessionStore((s) => s.commandErrorByThread[commandErrorKey(threadId)] ?? null)
   const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
+  const setThreadSending = useCodeSessionStore((s) => s.setThreadSending)
+  const activeTurnId = useCodeSessionStore((s) => s.activeTurnId)
+  const interrupting = useCodeSessionStore((s) => s.interrupting)
   const reportError = (message: string | null): void => {
     setThreadCommandError(commandErrorKey(threadId), message)
   }
@@ -263,6 +266,8 @@ export const Composer = memo(function Composer({
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const highlightRef = useRef<HTMLDivElement | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const uploadTicket = useRef(0)
+  const uploadsInFlight = useRef(0)
 
   // Per-thread queued drafts: filled by 「排队」 during a live turn, flushed in
   // order while idle. Transient failures retry after a short delay; permanent
@@ -315,8 +320,10 @@ export const Composer = memo(function Composer({
   // that action. Everywhere else the placeholder follows the live state.
   const pendingStart = threadId === null && onPendingStart !== undefined
   const inputDisabled = !pendingStart && !canEditComposer(threadId, draft)
-  const sendDisabled = !canSendToThread(threadId, draft, streamStatus, pendingStart)
-  const live = canInterrupt
+  const sendDisabled = !canSendToThread(threadId, draft, streamStatus, pendingStart, uploading)
+  // Live means the turn is still registered. `canInterrupt` drops during the
+  // interrupt round-trip and must not flip the composer back to send/queue.
+  const live = Boolean(threadId && activeTurnId)
   // Known skill count for the insert-menu badge; loading state hides it.
   const skillCount = skills?.length ?? 0
   // The slash-invocation shortlist: the loaded set filtered by the typed token.
@@ -367,7 +374,7 @@ export const Composer = memo(function Composer({
   }, [threadId])
 
   useEffect(() => {
-    if (!threadId || live || draft || streamStatus !== 'open' || !queuedHead) return
+    if (!threadId || live || draft || submitting.current || streamStatus !== 'open' || !queuedHead) return
     if (draining.current) return
     if (pausedHead.current?.threadId === threadId && pausedHead.current.id === queuedHead.id) return
     const retry = retryAt.current
@@ -441,7 +448,7 @@ export const Composer = memo(function Composer({
    * only takes the text, so attachments stay for the next steer/send.
    */
   const submit = async (): Promise<void> => {
-    if (!canSendToThread(threadId, draft, streamStatus, pendingStart)) return
+    if (!canSendToThread(threadId, draft, streamStatus, pendingStart, uploading)) return
     if (submitting.current) return
     const raw = draftText
     if (!raw.trim()) return
@@ -450,12 +457,14 @@ export const Composer = memo(function Composer({
       return
     }
     const text = composeWithSkills(selectedSkills, raw)
+    const ids = attachments.map((picked) => picked.id)
+    const skillsAtStart = selectedSkills
     submitting.current = true
+    setThreadSending(sendKey, true)
     try {
       // The new-task page has no thread yet: the picked attachments ride the
       // create+start delivery below (associated after the thread exists).
       if (!pendingStart) {
-        const ids = attachments.map((picked) => picked.id)
         // The runtime rejects turn starts and steers that carry unassociated
         // attachment ids, so every picked id is linked to the thread right before
         // the delivery — same flow for a fresh turn and a live steer.
@@ -467,28 +476,30 @@ export const Composer = memo(function Composer({
             return
           }
         }
-        const result = live ? await steer(text, ids) : await send(text, ids)
+        const liveNow = Boolean(threadId && useCodeSessionStore.getState().activeTurnId)
+        const result = liveNow ? await steer(text, ids) : await send(text, ids)
         if (result === 'accepted') {
           // Clear only the text that was actually sent; anything typed during the
           // request stays in the draft and a failure keeps everything.
           if (threadId && useCodeSessionStore.getState().drafts[threadId] === raw) clearDraft(threadId)
-          setAttachments([])
-          setSelectedSkills([])
+          setAttachments((current) => current.filter((picked) => !ids.includes(picked.id)))
+          setSelectedSkills((current) => current.filter((id) => !skillsAtStart.includes(id)))
           reportError(null)
         }
         return
       }
       if (!onPendingStart) return
-      const ok = await onPendingStart(text, attachments.map((picked) => picked.id))
+      const ok = await onPendingStart(text, ids)
       if (ok) {
         // Same failure rule as the thread path: only a delivered draft is
         // dropped, so a failed create keeps the text for the next attempt.
         if (useCodeSessionStore.getState().drafts[NEW_TASK_DRAFT_KEY] === raw) clearDraft(NEW_TASK_DRAFT_KEY)
-        setAttachments([])
-        setSelectedSkills([])
+        setAttachments((current) => current.filter((picked) => !ids.includes(picked.id)))
+        setSelectedSkills((current) => current.filter((id) => !skillsAtStart.includes(id)))
         reportError(null)
       }
     } finally {
+      setThreadSending(sendKey, false)
       submitting.current = false
     }
   }
@@ -501,32 +512,44 @@ export const Composer = memo(function Composer({
     resetInput()
   }
 
+  useEffect(() => () => {
+    uploadTicket.current += 1
+  }, [threadId])
+
   const pickFiles = async (files: FileList | null): Promise<void> => {
     if (!files || files.length === 0) return
+    const ticket = uploadTicket.current
+    uploadsInFlight.current += 1
     setUploading(true)
     reportError(null)
     try {
       for (const file of Array.from(files)) {
+        if (ticket !== uploadTicket.current) return
         if (file.size > MAX_ATTACHMENT_BYTES) {
           reportError(t('canvas.composer.attachmentTooLarge', { name: file.name }))
           continue
         }
         const content = await toBase64(file)
+        if (ticket !== uploadTicket.current) return
         const uploaded = await uploadAttachment({
           original_filename: file.name,
           mime_type: file.type || undefined,
           content
         })
+        if (ticket !== uploadTicket.current) return
         setAttachments((current) => [
           ...current,
           { id: uploaded.attachment.id, name: file.name, mime: file.type || undefined }
         ])
       }
     } catch (error) {
-      reportError(describeError(error, translateNow))
+      if (ticket === uploadTicket.current) reportError(describeError(error, translateNow))
     } finally {
-      setUploading(false)
-      if (fileRef.current) fileRef.current.value = ''
+      uploadsInFlight.current = Math.max(0, uploadsInFlight.current - 1)
+      if (uploadsInFlight.current === 0) {
+        setUploading(false)
+        if (fileRef.current) fileRef.current.value = ''
+      }
     }
   }
 
@@ -736,7 +759,6 @@ export const Composer = memo(function Composer({
           onScroll={(event) => syncHighlightScroll(event.currentTarget)}
           onChange={(event) => {
             const node = event.currentTarget
-            resize(node)
             if (threadId) setDraft(threadId, node.value)
             else setDraft(NEW_TASK_DRAFT_KEY, node.value)
             // Track the mention token under the caret: typing `/` opens the
@@ -745,16 +767,27 @@ export const Composer = memo(function Composer({
             setToken(nextToken)
             setTokenActive(0)
           }}
+          onSelect={(event) => {
+            const node = event.currentTarget
+            setToken(mentionTokenAt(node.value, node.selectionStart ?? node.value.length))
+          }}
+          onKeyUp={(event) => {
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home' || event.key === 'End') {
+              const node = event.currentTarget
+              setToken(mentionTokenAt(node.value, node.selectionStart ?? node.value.length))
+            }
+          }}
           onKeyDown={(event) => {
             // Token mode: the palette rides the draft, so navigation keys act
-            // on it first. Only intercept while the palette has rows.
-            if (token && tokenList.length > 0) {
-              if (event.key === 'ArrowDown' && !event.shiftKey) {
+            // on it first. An empty shortlist still owns Escape/Enter so a
+            // half-typed `/query` is not submitted as a message.
+            if (token) {
+              if (event.key === 'ArrowDown' && !event.shiftKey && tokenList.length > 0) {
                 event.preventDefault()
                 setTokenActive((current) => (current + 1) % tokenList.length)
                 return
               }
-              if (event.key === 'ArrowUp' && !event.shiftKey) {
+              if (event.key === 'ArrowUp' && !event.shiftKey && tokenList.length > 0) {
                 event.preventDefault()
                 setTokenActive((current) => (current - 1 + tokenList.length) % tokenList.length)
                 return
@@ -798,6 +831,7 @@ export const Composer = memo(function Composer({
             mode="menu"
             onPick={applySkill}
             onRefresh={reloadSkills}
+            onClose={() => setSkillsOpen(false)}
           />
         ) : null}
 
@@ -902,6 +936,7 @@ export const Composer = memo(function Composer({
                 className="ark-composer__round ark-composer__round--stop"
                 aria-label={t('canvas.composer.interrupt')}
                 title={t('canvas.composer.interrupt')}
+                disabled={!canInterrupt || interrupting}
                 onClick={() => void interrupt()}
               >
                 <StopGlyph />

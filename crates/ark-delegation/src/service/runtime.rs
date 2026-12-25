@@ -241,7 +241,7 @@ impl DelegationRuntime {
         for prepared in parked {
             let child = prepared.record.child_id;
             let handle = self.core.lock_handles().get(&child).cloned();
-            let _ = self
+            let finished = self
                 .core
                 .finish(
                     prepared.record,
@@ -250,6 +250,9 @@ impl DelegationRuntime {
                 .await;
             if let Some(handle) = handle {
                 self.core.remove_handle(child, &handle);
+            }
+            if let Ok(finished) = finished {
+                self.core.publish_finished_completion(&finished).await;
             }
             self.core.settled.notify_waiters();
         }
@@ -273,6 +276,13 @@ impl DelegationRuntime {
     /// already completed, still active — is decided here and surfaces as an
     /// error, so the client never gets an accepted-but-doomed resume.
     pub async fn prepare_child(&self, request: SubagentRequest) -> Result<ChildId> {
+        if let Some(child_id) = request.resume_child_id {
+            if self.core.lock_prepared().contains_key(&child_id) {
+                return Err(ArkError::conflict(format!(
+                    "child run {child_id} is already awaiting execution"
+                )));
+            }
+        }
         let prepared = self.core.prepare(request, true).await?;
         let child_id = prepared.record.child_id;
         // Claim the parked slot first. Installing the handle only for the winner
@@ -354,9 +364,13 @@ impl DelegationRuntime {
                     } else {
                         "child run was cancelled before it finished"
                     };
-                    core.finish(record, ChildTurnReport::failed(message))
-                        .await
-                        .map(|finished| outcome_of(&finished))
+                    match core.finish(record, ChildTurnReport::failed(message)).await {
+                        Ok(finished) => {
+                            core.publish_finished_completion(&finished).await;
+                            Ok(outcome_of(&finished))
+                        }
+                        Err(err) => Err(err),
+                    }
                 }
             };
             core.settled.notify_waiters();
@@ -576,6 +590,29 @@ impl SubagentRegistry for DelegationRuntime {
 
     fn is_enabled(&self) -> bool {
         self.policy().enabled
+    }
+
+    fn forget_parent(&self, parent: ThreadId) {
+        let ids: Vec<ChildId> = self
+            .core
+            .lock_known()
+            .values()
+            .filter(|record| record.parent_thread_id == parent)
+            .map(|record| record.child_id)
+            .collect();
+        self.core
+            .lock_known()
+            .retain(|_, record| record.parent_thread_id != parent);
+        self.core
+            .lock_handles()
+            .retain(|_, handle| handle.parent_thread_id != parent);
+        self.core
+            .lock_prepared()
+            .retain(|_, prepared| prepared.record.parent_thread_id != parent);
+        let mut deleted = self.core.lock_deleted();
+        for id in ids {
+            deleted.remove(&id);
+        }
     }
 }
 

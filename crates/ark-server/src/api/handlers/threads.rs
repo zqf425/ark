@@ -269,14 +269,17 @@ pub async fn update(
     if let Some(archived) = body.archived {
         // Archiving suppresses or re-opens continuation wakeups, which
         // `register_turn` also decides under the gate, so the write keeps it.
-        let workspace_guard = state.workspace_gate.lock().await;
-        meta = state.store.set_archived(thread_id, archived).await?;
         if archived {
+            let workspace_guard = state.workspace_gate.lock().await;
             state.continuations.suppress(thread_id);
-        } else {
-            state.continuations.allow(thread_id);
+            drop(workspace_guard);
         }
-        drop(workspace_guard);
+        meta = state.store.set_archived(thread_id, archived).await?;
+        if !archived {
+            let workspace_guard = state.workspace_gate.lock().await;
+            state.continuations.allow(thread_id);
+            drop(workspace_guard);
+        }
         if !archived {
             crate::service::schedule_auto_continuation(state.clone(), thread_id).await;
         }

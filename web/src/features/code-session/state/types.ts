@@ -123,11 +123,15 @@ export type CompactionNotice = {
  */
 export type PendingApproval = PendingApprovalView & {
   status: 'pending' | 'approved' | 'rejected'
+  /** Set only by the durable `approval_resolved` event, not by a local click. */
+  durableResolved?: boolean
 }
 
 export type PendingUserInput = PendingUserInputView & {
   status: 'pending' | 'answered'
   answer?: string
+  /** Set only by the durable `user_input_resolved` event, not by a local submit. */
+  durableResolved?: boolean
 }
 
 /** Everything the reducer owns, addressable as a plain value. */

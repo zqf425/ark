@@ -57,7 +57,8 @@
   （`authorize_turn_attachments`，回放整段事件日志）在取锁前完成。回合注册的存在性检查已移出锁外：
   `register_turn` 在锁内只复核 epoch/shutdown 并 `try_register`，拿到槽位后释放 gate 再 `get_thread`；
   槽位本身已让删除提交与 rewind 以 conflict 拒绝，因此不存在"注册到已删除线程"的窗口，检查失败则
-  `TurnRegistry::release` 归还槽位与 epoch 标记并按 store 错误应答。含 `runtime` 的
+  `TurnRegistry::release` 归还槽位与 epoch 标记并按 store 错误应答。`continuations.allow` 只在
+  `get_thread` 成功后执行，避免注册失败却提前解除 continuation 抑制。含 `runtime` 的
   `PATCH /v1/threads/{id}` 只把 runtime 的读取、合并与写回保留在 gate 内（bulk-delete 的有效
   workspace 复核依赖它），标题改名/事件追加与归档写入都不占该 gate，归档后的 continuation 排程也在
   释放 guard 之后。
@@ -83,7 +84,7 @@
   `subagents.auto_continue` 默认开启；仅当它与 `subagents.enabled` 同时开启时，同一父线程 250 ms 内的
   通知共享一个可取消 debounce，关闭任一开关会立即取消待调度 continuation。默认开启会使后台完成产生
   额外父模型调用用于汇总，显式关闭才回到仅通知模式。
-  活动回合即时注入也遵循同一策略，在读取收件箱前和入队前复核，关闭时保留未确认通知。
+  活动回合即时注入也遵循同一策略，在读取收件箱前和入队前复核，关闭时保留未确认通知；注入还遵守每回合 8 条与自动投递次数上限。
   自动续跑按 `replay_auto_delivery_events` 判断待投递项。reactor 返回后槽位停止接受
   notice 注入，迟到的 `child_completed` 改走 continuation，不再 202 进无人消费的队列。
   活动回合与手动压缩共用注册忙碌判断，

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
 import { Button, useToast } from '../../../shared/ui'
@@ -25,11 +25,13 @@ export function UserInputCard({
   const toast = useToast()
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
   const answered = request.status === 'answered'
 
   const submit = async (): Promise<void> => {
     const text = value.trim()
-    if (!text || busy) return
+    if (!text || busyRef.current) return
+    busyRef.current = true
     setBusy(true)
     try {
       await answerUserInput(request.request_id, text)
@@ -38,6 +40,7 @@ export function UserInputCard({
     } catch (error) {
       toast.push('error', t('canvas.userInput.failed'), describe(error))
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }
@@ -60,7 +63,7 @@ export function UserInputCard({
             placeholder={t('canvas.userInput.placeholder')}
             onChange={(event) => setValue(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey) {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault()
                 void submit()
               }

@@ -306,15 +306,17 @@ pub(crate) async fn delete_settled(
     expected_seq: Option<u64>,
     expected_workspace: Option<&str>,
 ) -> Result<()> {
-    let _workspace_guard = state.workspace_gate.lock().await;
-    if let Some(active) = state.turns.active_for(thread_id) {
-        return Err(ark_common::ArkError::new(
-            ArkErrorCode::Conflict,
-            format!(
-                "thread has a running turn ({}) and cannot be deleted; interrupt it first",
-                active.turn_id
-            ),
-        ));
+    {
+        let _workspace_guard = state.workspace_gate.lock().await;
+        if let Some(active) = state.turns.active_for(thread_id) {
+            return Err(ark_common::ArkError::new(
+                ArkErrorCode::Conflict,
+                format!(
+                    "thread has a running turn ({}) and cannot be deleted; interrupt it first",
+                    active.turn_id
+                ),
+            ));
+        }
     }
     if let Some(seq) = expected_seq {
         if state.store.highest_seq(thread_id).await? != seq {
@@ -333,6 +335,24 @@ pub(crate) async fn delete_settled(
             "thread workspace changed while the bulk delete was scanning",
         ));
     }
+    let _workspace_guard = state.workspace_gate.lock().await;
+    if let Some(active) = state.turns.active_for(thread_id) {
+        return Err(ark_common::ArkError::new(
+            ArkErrorCode::Conflict,
+            format!(
+                "thread has a running turn ({}) and cannot be deleted; interrupt it first",
+                active.turn_id
+            ),
+        ));
+    }
+    if let Some(seq) = expected_seq {
+        if state.store.highest_seq(thread_id).await? != seq {
+            return Err(ark_common::ArkError::new(
+                ArkErrorCode::Conflict,
+                "thread changed while the bulk delete was scanning",
+            ));
+        }
+    }
     let was_suppressed = state.continuations.suppress(thread_id);
     if let Err(error) = state.store.delete_thread(thread_id).await {
         if !was_suppressed {
@@ -345,5 +365,8 @@ pub(crate) async fn delete_settled(
     // turn-registry epoch marker exactly like the single delete route.
     state.continuations.allow(thread_id);
     state.turns.forget_thread(thread_id);
+    if let Some(registry) = state.subagents.registry.as_ref() {
+        registry.forget_parent(thread_id);
+    }
     Ok(())
 }

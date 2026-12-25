@@ -236,6 +236,17 @@ mod tests {
     }
 
     #[test]
+    fn restore_keeps_accepted_entries_even_when_the_queue_is_full() {
+        let queue = SteerQueue::with_capacity(1);
+        assert!(queue.push("accepted"));
+        let drained = queue.drain();
+        assert!(queue.push("newer"));
+        queue.restore(drained);
+        let texts: Vec<String> = queue.drain().into_iter().map(|entry| entry.text).collect();
+        assert_eq!(texts, vec!["accepted", "newer"]);
+    }
+
+    #[test]
     fn concurrent_pushes_all_survive() {
         let queue = std::sync::Arc::new(SteerQueue::with_capacity(64));
         let mut handles = Vec::new();
@@ -335,15 +346,15 @@ impl SteerQueue {
     /// Put drained corrections back at the front, preserving their order. Used
     /// when a model round is cancelled after draining but before the request
     /// was sent: a 202-accepted correction must not be silently lost (AG-02).
+    ///
+    /// Restore may temporarily exceed `capacity`: those entries were already
+    /// accepted. New `push` calls still refuse once the queue is full.
     pub fn restore(&self, entries: Vec<SteerEntry>) {
         let Ok(mut pending) = self.pending.lock() else {
             return;
         };
         for (index, entry) in entries.into_iter().enumerate() {
             let len = pending.len();
-            if len >= self.capacity {
-                break;
-            }
             pending.insert(index.min(len), entry);
         }
     }
@@ -452,13 +463,14 @@ impl NoticeQueue {
         let Ok(mut seen) = self.seen.lock() else {
             return false;
         };
-        if !entry.notification_ids.is_empty()
-            && entry
+        let mut entry = entry;
+        if !entry.notification_ids.is_empty() {
+            entry
                 .notification_ids
-                .iter()
-                .all(|id| seen.contains(id.as_str()))
-        {
-            return false;
+                .retain(|id| !seen.contains(id.as_str()));
+            if entry.notification_ids.is_empty() {
+                return false;
+            }
         }
         seen.extend(entry.notification_ids.iter().cloned());
         pending.push_back(entry);
@@ -484,15 +496,15 @@ impl NoticeQueue {
     /// Put drained notices back at the front, preserving their order. Used when
     /// a round ends without the model consuming them (abort or model-request
     /// failure): they stay unacknowledged in the durable inbox.
+    ///
+    /// Restore may temporarily exceed `capacity` so an already-staged notice is
+    /// never dropped. New `push` calls still refuse once the queue is full.
     pub fn restore(&self, entries: Vec<NoticeEntry>) {
         let Ok(mut pending) = self.pending.lock() else {
             return;
         };
         for (index, entry) in entries.into_iter().enumerate() {
             let len = pending.len();
-            if len >= self.capacity {
-                break;
-            }
             pending.insert(index.min(len), entry);
         }
     }
@@ -583,5 +595,29 @@ mod notice_queue_tests {
         let drained = queue.drain();
         assert_eq!(drained.len(), 1);
         assert_eq!(drained[0].notification_ids, vec!["n1", "n2"]);
+    }
+
+    #[test]
+    fn restore_keeps_accepted_notices_even_when_the_queue_is_full() {
+        let queue = NoticeQueue::with_capacity(1);
+        assert!(queue.push(entry("first", &["n1"])));
+        let drained = queue.drain();
+        assert!(queue.push(entry("second", &["n2"])));
+        queue.restore(drained);
+        let ids: Vec<String> = queue
+            .drain()
+            .into_iter()
+            .flat_map(|item| item.notification_ids)
+            .collect();
+        assert_eq!(ids, vec!["n1", "n2"]);
+    }
+
+    #[test]
+    fn a_partial_duplicate_notice_only_injects_unseen_ids() {
+        let queue = NoticeQueue::new();
+        queue.mark_seen(&["n1".to_string()]);
+        assert!(queue.push(entry("mixed", &["n1", "n2"])));
+        let drained = queue.drain();
+        assert_eq!(drained[0].notification_ids, vec!["n2"]);
     }
 }
