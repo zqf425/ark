@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
 import type { ChildRunSummary } from '../../../shared/contracts'
@@ -99,26 +99,33 @@ function ChildRunDetails({
   const { t } = useI18n()
   const toast = useToast()
   const [busy, setBusy] = useState<'send' | 'abort' | null>(null)
+  const busyRef = useRef(false)
   const [steerDraft, setSteerDraft] = useState('')
   if (!expanded) return null
 
   const { active, resumable } = status
   const run = async (key: 'send' | 'abort', action: () => Promise<unknown>): Promise<void> => {
+    if (busyRef.current) return
+    busyRef.current = true
     setBusy(key)
+    const sent = key === 'send' ? steerDraft : null
     try {
       await action()
-      setSteerDraft('')
+      if (key === 'send' && sent !== null) {
+        setSteerDraft((current) => (current === sent ? '' : current))
+      }
       onChanged()
     } catch (error) {
       toast.push('error', t('canvas.childRuns.actionFailed'), describe(error))
     } finally {
+      busyRef.current = false
       setBusy(null)
     }
   }
 
   const send = (): void => {
     const text = steerDraft.trim()
-    if (!text || busy) return
+    if (!text || busyRef.current) return
     const submit = active ? steerChildRun : resumeChildRun
     void run('send', () => submit(threadId, child.id, text))
   }
@@ -194,7 +201,10 @@ export function ChildRunsPanel({ threadId }: { threadId: string }): JSX.Element 
     const aSettled = statusOf(a).settled ? 1 : 0
     const bSettled = statusOf(b).settled ? 1 : 0
     if (aSettled !== bSettled) return aSettled - bSettled
-    return a.created_at < b.created_at ? 1 : -1
+    const delta = Date.parse(b.created_at) - Date.parse(a.created_at)
+    if (Number.isFinite(delta) && delta !== 0) return delta
+    if (a.created_at !== b.created_at) return a.created_at < b.created_at ? 1 : -1
+    return a.id < b.id ? 1 : a.id > b.id ? -1 : 0
   })
   const settledRows = rows.filter((child) => statusOf(child).settled)
   const hiddenFinished = showAllFinished ? 0 : Math.max(0, settledRows.length - FINISHED_VISIBLE)

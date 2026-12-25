@@ -188,7 +188,12 @@ pub fn midturn_notice_skipping(
             error,
             ..
         } if !acknowledged.contains(notification_id.as_str())
-            && !seen.contains(notification_id) =>
+            && !seen.contains(notification_id)
+            && auto_delivery_attempts(events)
+                .get(notification_id)
+                .copied()
+                .unwrap_or(0)
+                < MAX_AUTO_DELIVERY_ATTEMPTS =>
         {
             Some((notification_id, label, status, summary, error))
         }

@@ -66,6 +66,11 @@ export function ChildRunViewer({
   // and a remount (expand/collapse) starts from the authoritative snapshot.
   const generation = useRef(0)
 
+  const activeRef = useRef(active)
+  activeRef.current = active
+  const loadedKey = useRef<string | null>(null)
+  const lastSeqRef = useRef(0)
+
   useEffect(() => {
     const controller = new AbortController()
     const ticket = generation.current + 1
@@ -74,41 +79,57 @@ export function ChildRunViewer({
     // The pending poll timer, so unmount (or a deps change) does not leave a
     // callback that fires into a dead viewer.
     let timer: number | null = null
+    let failures = 0
 
     const poll = async (lastSeq: number, intervalMs: number): Promise<void> => {
       if (controller.signal.aborted) return
       try {
         const next = await getChildRunEvents(threadId, childId, lastSeq, controller.signal)
         if (!alive()) return
+        let cursor = lastSeq
         setTranscript((prev) => {
           if (!prev) return prev
           let folded = foldChildEvents(prev, next.events)
           // `highest_seq` is the store watermark: a gap-free poll must not fall
           // behind it even when every frame was display-irrelevant.
-          if (next.highest_seq > folded.lastSeq) folded = { ...folded, lastSeq: next.highest_seq }
+          const nextSeq = Math.max(prev.lastSeq, folded.lastSeq, next.highest_seq)
+          if (nextSeq > folded.lastSeq) folded = { ...folded, lastSeq: nextSeq }
+          cursor = folded.lastSeq
+          lastSeqRef.current = cursor
           return folded
         })
         setError(null)
-        if (active) timer = window.setTimeout(() => void poll(next.highest_seq, intervalMs), intervalMs)
+        failures = 0
+        if (activeRef.current) timer = window.setTimeout(() => void poll(cursor, intervalMs), intervalMs)
       } catch (requestError) {
         if (!alive() || controller.signal.aborted) return
         setError(describeError(requestError, translateNow))
-        if (active) timer = window.setTimeout(() => void poll(lastSeq, intervalMs), intervalMs)
+        failures += 1
+        if (activeRef.current && failures <= 8) {
+          const delay = Math.min(intervalMs * 2 ** (failures - 1), 15_000)
+          timer = window.setTimeout(() => void poll(lastSeq, intervalMs), delay)
+        }
       }
     }
 
     const run = async (): Promise<void> => {
-      setTranscript(null)
+      const key = `${threadId}:${childId}`
       setError(null)
       try {
-        const detail = await getChildRunThread(threadId, childId, controller.signal)
-        if (!alive()) return
-        const seeded = seedChildTranscript(detail.items, detail.summary.last_seq ?? 0)
-        setTranscript(seeded)
-        // `detail.summary.last_seq` seeds from items, while the event store may
-        // hold lifecycle events beyond the last item; resume from the highest
-        // watermark so no gap is silently skipped.
-        await poll(seeded.lastSeq, ACTIVE_POLL_INTERVAL_MS)
+        if (loadedKey.current !== key) {
+          setTranscript(null)
+          const detail = await getChildRunThread(threadId, childId, controller.signal)
+          if (!alive()) return
+          const seeded = seedChildTranscript(detail.items, detail.summary.last_seq ?? 0)
+          setTranscript(seeded)
+          loadedKey.current = key
+          lastSeqRef.current = seeded.lastSeq
+          await poll(seeded.lastSeq, ACTIVE_POLL_INTERVAL_MS)
+          return
+        }
+        // Same child became active again (resume): keep the current transcript
+        // and continue from its watermark instead of flashing back to loading.
+        await poll(lastSeqRef.current, ACTIVE_POLL_INTERVAL_MS)
       } catch (loadError) {
         if (!alive()) return
         setError(describeError(loadError, translateNow))

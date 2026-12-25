@@ -60,6 +60,20 @@ function carriesRow(event: RuntimeEvent): boolean {
     || event.kind === 'assistant_reasoning_delta'
     || event.kind === 'tool_call_started'
     || event.kind === 'tool_call_finished'
+    || event.kind === 'turn_failed'
+}
+
+function mergeItem(existing: ThreadItem | undefined, item: ThreadItem): ThreadItem {
+  if (!existing) return item
+  return {
+    ...existing,
+    ...item,
+    text: item.text ?? existing.text,
+    tool: item.tool ?? existing.tool,
+    detail: item.detail ?? existing.detail,
+    attachments: item.attachments ?? existing.attachments,
+    model: item.model ?? existing.model
+  }
 }
 
 export function foldChildEvent(state: ChildTranscript, event: RuntimeEvent): ChildTranscript {
@@ -71,7 +85,7 @@ function foldCopiedEvent(state: ChildTranscript, event: RuntimeEvent): ChildTran
   const itemOrder = state.itemOrder
   const upsert = (item: ThreadItem): void => {
     if (!itemsById[item.item_id]) itemOrder.push(item.item_id)
-    itemsById[item.item_id] = item
+    itemsById[item.item_id] = mergeItem(itemsById[item.item_id], item)
   }
 
   switch (event.kind) {
@@ -107,6 +121,16 @@ function foldCopiedEvent(state: ChildTranscript, event: RuntimeEvent): ChildTran
       upsert(projectToolCall(event, itemsById[id]))
       break
     }
+    case 'turn_failed':
+      upsert({
+        item_id: event.item_id!,
+        turn_id: event.turn_id,
+        kind: 'error',
+        status: 'failed',
+        created_at: event.timestamp,
+        text: event.message
+      })
+      break
     // Turn/child lifecycle events carry no row; they only move the watermark.
     default:
       break

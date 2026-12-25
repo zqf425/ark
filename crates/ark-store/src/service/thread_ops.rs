@@ -14,6 +14,16 @@ use ark_contract::{RuntimeEvent, ThreadItem};
 use ark_ports::{ChildRunRecord, SessionStore, SubscribeTicket, ThreadMeta};
 use std::sync::{Arc, Mutex};
 
+/// Run child-log file I/O off the async worker when the runtime can spare one.
+fn run_child_io<T>(operation: impl FnOnce() -> Result<T>) -> Result<T> {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(operation)
+        }
+        _ => operation(),
+    }
+}
+
 impl FileSessionStore {
     /// Attach the derived event watermark to a metadata row.
     ///
@@ -431,25 +441,29 @@ impl SessionStore for FileSessionStore {
         self.require_thread_file(parent)?;
         // `create_child_dir` enforces the depth policy, so a child of a child is
         // refused at the one place that can actually create directories.
-        self.with_child_log_lock(parent, || {
-            let paths = self.paths.child(&parent, &child);
-            self.registry.ensure_not_deleting(&paths)?;
-            self.child_store(parent)
-                .create_child_dir(child, label)
-                .map(|_| ())
+        run_child_io(|| {
+            self.with_child_log_lock(parent, || {
+                let paths = self.paths.child(&parent, &child);
+                self.registry.ensure_not_deleting(&paths)?;
+                self.child_store(parent)
+                    .create_child_dir(child, label)
+                    .map(|_| ())
+            })
         })
     }
 
     async fn append_child_run(&self, record: ChildRunRecord) -> Result<()> {
-        self.append_child_run_blocking(&record)
+        run_child_io(|| self.append_child_run_blocking(&record))
     }
 
     async fn list_child_runs(&self, parent: ThreadId) -> Result<Vec<ChildRunRecord>> {
         self.require_thread_file(parent)?;
-        self.with_child_log_lock(parent, || {
-            Ok(crate::store::child_store::read_child_runs_blocking(
-                &self.thread_paths(parent),
-            ))
+        run_child_io(|| {
+            self.with_child_log_lock(parent, || {
+                Ok(crate::store::child_store::read_child_runs_blocking(
+                    &self.thread_paths(parent),
+                ))
+            })
         })
     }
 

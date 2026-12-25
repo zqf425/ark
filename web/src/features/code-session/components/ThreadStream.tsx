@@ -142,10 +142,17 @@ export const ThreadStream = memo(function ThreadStream({
     setShowInherited(false)
   }, [threadId])
   const foldedCount = Math.min(inheritedCount, itemOrder.length)
-  const visibleItemView = useMemo<ItemView>(
-    () => (showInherited || foldedCount === 0 ? itemView : splitInheritedPrefix(itemView, foldedCount).visible),
-    [itemView.itemOrder, itemView.itemsById, foldedCount, showInherited]
-  )
+  const inheritedOrder = useRef<{ source: readonly string[]; count: number; sliced: string[] } | null>(null)
+  const visibleItemView = useMemo<ItemView>(() => {
+    if (showInherited || foldedCount === 0) return itemView
+    const cached = inheritedOrder.current
+    if (cached && cached.source === itemView.itemOrder && cached.count === foldedCount) {
+      return { itemOrder: cached.sliced, itemsById: itemView.itemsById }
+    }
+    const visible = splitInheritedPrefix(itemView, foldedCount).visible
+    inheritedOrder.current = { source: itemView.itemOrder, count: foldedCount, sliced: visible.itemOrder }
+    return visible
+  }, [itemView, foldedCount, showInherited])
   const turnView = useMemo<TurnView>(
     () => ({
       itemOrder: visibleItemView.itemOrder,

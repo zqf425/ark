@@ -86,8 +86,18 @@ impl Reactor {
     }
 
     pub(super) fn refresh_prompt_estimate(&mut self) {
-        let estimate = self.estimate_request(&self.request());
+        let estimate = self.estimate_live_prompt();
         self.machine.set_prompt_estimate(estimate);
+    }
+
+    /// Estimate the live prompt without cloning tool schemas or the request envelope.
+    pub(super) fn estimate_live_prompt(&self) -> u64 {
+        let mut messages = self.history.clone();
+        messages.extend(self.staged_messages());
+        messages.extend(self.staged_notice_messages());
+        messages.extend(self.dynamic_tail.iter().cloned());
+        self.estimator()
+            .estimate_messages_with_schema_costs(&messages, &self.tools_schema_cost)
     }
 
     /// Fold one provider prompt-token reading into the turn-local calibration.
@@ -135,7 +145,7 @@ impl Reactor {
             return;
         }
         self.token_scale = self.estimator().with_scale(calibrated).scale();
-        let recalculated = self.estimate_request(&self.request());
+        let recalculated = self.estimate_live_prompt();
         self.machine.set_prompt_estimate(recalculated.max(limit));
     }
 
@@ -327,7 +337,11 @@ fn microcompact_tool_outputs(messages: &mut [ModelMessage]) -> u32 {
     for index in tool_indices.into_iter().take(stale) {
         let message = &mut messages[index];
         if message.content.chars().count() <= MAX_TOOL_RESULT_CHARS
-            || message.content.lines().any(is_failure_line)
+            || message
+                .content
+                .lines()
+                .find(|line| !line.trim().is_empty())
+                .is_some_and(is_failure_line)
             || message.content.contains(MARKER)
         {
             continue;

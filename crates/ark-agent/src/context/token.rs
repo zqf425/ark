@@ -130,11 +130,17 @@ impl TokenEstimator {
         request: &ModelRequest,
         schema_costs: &[u64],
     ) -> u64 {
-        let messages: u64 = request
-            .messages
-            .iter()
-            .map(|m| self.estimate_message(m))
-            .sum();
+        self.estimate_messages_with_schema_costs(&request.messages, schema_costs)
+    }
+
+    /// Same total as [`Self::estimate_request_with_schema_costs`], without
+    /// requiring a cloned [`ModelRequest`].
+    pub fn estimate_messages_with_schema_costs(
+        &self,
+        messages: &[ModelMessage],
+        schema_costs: &[u64],
+    ) -> u64 {
+        let messages: u64 = messages.iter().map(|m| self.estimate_message(m)).sum();
         let tools: u64 = schema_costs
             .iter()
             .map(|cost| self.scale_tokens(*cost))

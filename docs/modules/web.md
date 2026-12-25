@@ -41,6 +41,8 @@
   未激活时这些面板不发请求，重新可见后再拉。流式 Markdown 在 `streaming` 期间跳过 highlight.js，
   回合块使用 `content-visibility: auto`。队列对 409/5xx 按 0.5s 起指数退避，最多 8 次后暂停队首。
   发送闸门与命令错误只存在 `sendingByThread`/`commandErrorByThread`；回退、编辑重发和运行时控件的失败也写入当前线程（无线程时用 `NEW_TASK_DRAFT_KEY`）的错误横幅。
+  Composer 以 `activeTurnId` 判断回合是否仍在运行，中断请求在途时不得把界面打回普通发送，也不得提前冲刷排队消息。
+  附件关联与新任务创建期间同样占用 `sendingByThread`；成功发送只清除本次提交的附件和技能，上传未完成时禁止发送。
   `SessionStatsBar` 的时钟只订阅运行标记与总时长。`createSessionClockSelector` 按组件实例缓存已结算时长，
   仅在 `activeTurnId` 或 `roundIndex` 引用变化（含回合结束、用量播种与重置）时重算。流式增量只更新
   运行回合的计时行和事件锚点，保持索引引用；统计条按秒通过 `roundIndex` 直接取该行与同一快照的锚点，

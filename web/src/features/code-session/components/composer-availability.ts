@@ -10,8 +10,10 @@ export function canSendToThread(
   threadId: string | null,
   sending: boolean,
   streamStatus: StreamStatus,
-  pendingStart = false
+  pendingStart = false,
+  uploading = false
 ): boolean {
+  if (uploading) return false
   if (pendingStart) return !sending
   return threadId !== null && !sending && streamStatus === 'open'
 }

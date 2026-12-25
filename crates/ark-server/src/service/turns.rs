@@ -214,7 +214,6 @@ async fn register_turn(
                 format!("thread already has a running turn: {running}"),
             ));
         };
-        state.continuations.allow(thread_id);
         registration
     };
     // Existence check outside the gate: a registered slot already answers
@@ -226,6 +225,7 @@ async fn register_turn(
         state.turns.release(thread_id, turn_id);
         return Err(error);
     }
+    state.continuations.allow(thread_id);
     Ok(registration)
 }
 
@@ -323,11 +323,25 @@ async fn persist_undelivered_steers(
         return;
     }
     for entry in leftover {
-        let item =
+        let mut item =
             ark_contract::ThreadItem::new(supervisor.turn_id, ark_contract::ItemKind::Notice)
                 .with_text(entry.text)
                 .with_marker(ark_contract::ItemMarker::UndeliveredSteering)
                 .completed();
+        if !entry.attachment_ids.is_empty() {
+            item = item.with_attachments(
+                entry
+                    .attachment_ids
+                    .into_iter()
+                    .map(|attachment_id| ark_contract::TurnAttachmentOutcome {
+                        attachment_id,
+                        original_filename: None,
+                        delivered: ark_contract::TurnAttachmentDelivery::Unavailable,
+                        detail: Some("steer was not delivered".to_string()),
+                    })
+                    .collect(),
+            );
+        }
         if let Err(error) = state
             .store
             .append_event(

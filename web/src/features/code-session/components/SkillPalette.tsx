@@ -14,7 +14,7 @@
  * insertion; the palette owns nothing durable, which resets on remount (the
  * palette only exists while open).
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../../shared/i18n'
 import type { MessageKey } from '../../../shared/i18n/messages'
 import type { SkillSummary } from '../../../shared/contracts'
@@ -104,7 +104,8 @@ export function SkillPalette({
   activeIndex = 0,
   onActiveIndexChange,
   onPick,
-  onRefresh
+  onRefresh,
+  onClose
 }: {
   skills: SkillSummary[] | null
   warnings: number
@@ -117,8 +118,10 @@ export function SkillPalette({
   onActiveIndexChange?: (index: number) => void
   onPick: (id: string) => void
   onRefresh: () => void
+  onClose?: () => void
 }): JSX.Element {
   const { t } = useI18n()
+  const rootRef = useRef<HTMLDivElement | null>(null)
   const [menuQuery, setMenuQuery] = useState('')
   const [menuActive, setMenuActive] = useState(0)
   const isToken = mode === 'token'
@@ -139,15 +142,34 @@ export function SkillPalette({
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
       if (list.length > 0) setActive((clamped - 1 + list.length) % list.length)
-    } else if (event.key === 'Enter') {
+    } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       const skill = list[clamped]
       if (skill) onPick(skill.id)
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      onClose?.()
     }
   }
 
+  useEffect(() => {
+    if (!onClose) return
+    const onDown = (event: MouseEvent): void => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) onClose()
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [onClose])
+
   return (
-    <div className="ark-skill-palette" role="listbox" aria-label={t('canvas.composer.skillsAria')}>
+    <div ref={rootRef} className="ark-skill-palette" role="listbox" aria-label={t('canvas.composer.skillsAria')}>
       {!isToken ? (
         <div className="ark-skill-palette__search">
           <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false">

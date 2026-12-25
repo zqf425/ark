@@ -112,6 +112,7 @@ export const SESSION_CANVAS_MESSAGES = {
   ],
   'canvas.composer.newTaskSend': ['开始任务', 'Start task'],
   'canvas.composer.steerAria': ['向运行中的回合补充指令', 'Add instructions to the running turn'],
+  'canvas.composer.steerEnded': ['当前回合已结束，补充指令未发送', 'The turn already ended; the steer was not sent'],
   'canvas.composer.sendAria': ['发送消息', 'Send a message'],
   'canvas.composer.interrupt': ['中断', 'Interrupt'],
   'canvas.composer.steer': ['追加', 'Steer'],

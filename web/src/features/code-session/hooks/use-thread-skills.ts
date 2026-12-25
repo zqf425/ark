@@ -45,6 +45,7 @@ export function useThreadSkills(threadId: string | null): { skills: SkillSummary
 
   useEffect(() => {
     if (!threadId) return
+    let cancelled = false
     const entry = cache.get(threadId) ?? { skills: null, warnings: 0, at: 0 }
     if (readFresh(entry)) return
     if (!entry.promise) {
@@ -53,22 +54,28 @@ export function useThreadSkills(threadId: string | null): { skills: SkillSummary
         .finally(() => {
           entry.promise = undefined
           cache.set(threadId, entry)
-          setTick((tick) => tick + 1)
         })
       cache.set(threadId, entry)
     }
     // Re-render when the shared promise lands (another subscriber may have
     // started it); the promise identity is intentionally not a dependency.
-    void entry.promise.then(() => setTick((tick) => tick + 1))
-    return undefined
+    void entry.promise.then(() => {
+      if (!cancelled) setTick((tick) => tick + 1)
+    })
+    return () => {
+      cancelled = true
+    }
   }, [threadId, version])
 
   const entry = threadId ? cache.get(threadId) : undefined
   const reload = (): void => {
     if (!threadId) return
     const current = cache.get(threadId) ?? { skills: null, warnings: 0, at: 0 }
+    const ticket = Date.now()
+    current.at = ticket
     void refreshThreadSkills(threadId)
       .then((view) => {
+        if (current.at !== ticket) return
         current.skills = [...view.base_skills, ...view.extra_skills]
         current.warnings = view.warnings.length
         current.at = Date.now()

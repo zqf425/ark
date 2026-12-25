@@ -57,7 +57,7 @@ impl RuntimeCore {
             .collect()
     }
 
-    fn lock_deleted(&self) -> std::sync::MutexGuard<'_, HashSet<ChildId>> {
+    pub(super) fn lock_deleted(&self) -> std::sync::MutexGuard<'_, HashSet<ChildId>> {
         self.deleted.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -87,6 +87,27 @@ impl RuntimeCore {
         });
         handles.insert(child_id, Arc::clone(&handle));
         handle
+    }
+
+    /// Install a cancel/steer handle before durable prepare I/O finishes.
+    fn arm_handle(
+        &self,
+        child_id: ChildId,
+        parent_thread_id: ThreadId,
+        parent_turn_id: ark_common::TurnId,
+        ctx: &ChildTurnContext,
+    ) {
+        let mut handles = self.lock_handles();
+        handles.insert(
+            child_id,
+            Arc::new(RunningChild {
+                child_id,
+                parent_thread_id,
+                parent_turn_id,
+                cancel: Arc::clone(&ctx.cancel),
+                steer: Arc::clone(&ctx.steer),
+            }),
+        );
     }
 
     /// Create the child session and its `queued` record.
@@ -125,10 +146,19 @@ impl RuntimeCore {
         } else {
             request.label.trim().to_string()
         };
+        let ctx = child_context(&request, child_id, prompt.clone());
+        // Arm the cancel handle before directory/log I/O so a parent-turn
+        // interrupt during prepare can still reach this child.
+        self.arm_handle(child_id, request.parent_thread_id, ctx.parent_turn_id, &ctx);
         // Enforces the depth policy: a child of a child is refused here.
-        self.store
+        if let Err(err) = self
+            .store
             .create_child_run(request.parent_thread_id, child_id, &label)
-            .await?;
+            .await
+        {
+            self.lock_handles().remove(&child_id);
+            return Err(err);
+        }
 
         let mut record = ChildRunRecord::queued(
             child_id,
@@ -137,18 +167,36 @@ impl RuntimeCore {
             label,
             Utc::now(),
         );
-        record.prompt = Some(prompt.clone());
+        record.prompt = Some(prompt);
         record.model = request.model.clone();
         record.provider_id = request.provider_id.clone();
         record.autonomy = request.autonomy.clone();
         record.notify_parent = notify_parent;
-        self.store.append_child_run(record.clone()).await?;
+        if let Err(err) = self.store.append_child_run(record.clone()).await {
+            self.lock_handles().remove(&child_id);
+            return Err(err);
+        }
         self.lock_known().insert(child_id, record.clone());
         self.publish_activity(&record).await;
+        if ctx.cancel.is_cancelled() {
+            if let Ok(finished) = self
+                .finish(
+                    record.clone(),
+                    ChildTurnReport::aborted("aborted during prepare"),
+                )
+                .await
+            {
+                self.publish_finished_completion(&finished).await;
+            }
+            self.lock_handles().remove(&child_id);
+            return Err(ArkError::conflict(format!(
+                "child run {child_id} was aborted during prepare"
+            )));
+        }
 
         Ok(PreparedChild {
             record,
-            ctx: child_context(&request, child_id, prompt),
+            ctx,
             policy,
         })
     }
@@ -167,6 +215,11 @@ impl RuntimeCore {
         // can append a second row with the same `resume_count` (DL-01).
         let (existing, record) = {
             let mut known = self.lock_known();
+            if self.is_deleted(child_id) {
+                return Err(ArkError::not_found(format!(
+                    "child run not found: {child_id}"
+                )));
+            }
             let existing = known
                 .get(&child_id)
                 .cloned()
@@ -196,8 +249,18 @@ impl RuntimeCore {
             record.summary = None;
             record.resume_count = Some(resume_count);
             record.prompt = Some(prompt.clone());
-            record.model = request.model.clone().or(existing.model.clone());
+            // A provider-only switch must not inherit the previous provider's
+            // model id: `resolve_for_model` would reject that pair.
+            let provider_changed =
+                request.provider_id.is_some() && request.provider_id != existing.provider_id;
             record.provider_id = request.provider_id.clone().or(existing.provider_id.clone());
+            record.model = request.model.clone().or_else(|| {
+                if provider_changed {
+                    None
+                } else {
+                    existing.model.clone()
+                }
+            });
             record.autonomy = request.autonomy.clone().or(existing.autonomy.clone());
             record.notify_parent = notify_parent;
             // Reserve before the awaited append: `known` now reports `queued`.
@@ -208,15 +271,6 @@ impl RuntimeCore {
         // The durable append is the point of no return. On failure, restore only
         // our own placeholder so a concurrent destroy is not undone and the
         // child remains resumable instead of being stuck at `queued`.
-        if let Err(err) = self.store.append_child_run(record.clone()).await {
-            let mut known = self.lock_known();
-            if known.get(&child_id) == Some(&record) {
-                known.insert(child_id, existing);
-            }
-            return Err(err);
-        }
-        self.publish_activity(&record).await;
-
         let ctx = ChildTurnContext {
             child_id,
             parent_thread_id: request.parent_thread_id,
@@ -229,6 +283,37 @@ impl RuntimeCore {
             cancel: Arc::new(ark_ports::CancelToken::new()),
             steer: Arc::new(ark_ports::SteerQueue::new()),
         };
+        self.arm_handle(
+            child_id,
+            request.parent_thread_id,
+            request.parent_turn_id,
+            &ctx,
+        );
+
+        if let Err(err) = self.store.append_child_run(record.clone()).await {
+            let mut known = self.lock_known();
+            if known.get(&child_id) == Some(&record) {
+                known.insert(child_id, existing);
+            }
+            self.lock_handles().remove(&child_id);
+            return Err(err);
+        }
+        self.publish_activity(&record).await;
+        if ctx.cancel.is_cancelled() {
+            if let Ok(finished) = self
+                .finish(
+                    record.clone(),
+                    ChildTurnReport::aborted("aborted during prepare"),
+                )
+                .await
+            {
+                self.publish_finished_completion(&finished).await;
+            }
+            self.lock_handles().remove(&child_id);
+            return Err(ArkError::conflict(format!(
+                "child run {child_id} was aborted during prepare"
+            )));
+        }
 
         Ok(PreparedChild {
             record,
@@ -270,9 +355,12 @@ impl RuntimeCore {
                     self.remove_handle(child, &handle);
                     // Never leave the `queued` record behind: a saturated budget
                     // is a caller-visible conflict, not a run that still waits.
-                    let _ = self
+                    let finished = self
                         .finish(record, ChildTurnReport::failed(err.message.clone()))
                         .await;
+                    if let Ok(finished) = finished {
+                        self.publish_finished_completion(&finished).await;
+                    }
                     self.settled.notify_waiters();
                     return Err(err);
                 }
@@ -285,6 +373,7 @@ impl RuntimeCore {
                         ChildTurnReport::aborted("aborted while waiting for a slot"),
                     )
                     .await?;
+                self.publish_finished_completion(&aborted).await;
                 self.settled.notify_waiters();
                 return Ok(outcome_of(&aborted));
             }
@@ -298,23 +387,28 @@ impl RuntimeCore {
             handle,
         };
 
-        let result = match self.run_in_slot(&mut record, ctx).await {
-            Ok(report) => self
-                .finish(record, report)
-                .await
-                .map(|row| outcome_of(&row)),
+        let finished = match self.run_in_slot(&mut record, ctx).await {
+            Ok(report) => self.finish(record, report).await,
             Err(err) => {
                 // A failed context read or running append must not strand a queued run.
-                let _ = self
+                let finished = self
                     .finish(record, ChildTurnReport::failed(err.message.clone()))
                     .await;
-                Err(err)
+                drop(slot);
+                drop(guard);
+                if let Ok(finished) = finished {
+                    self.publish_finished_completion(&finished).await;
+                }
+                self.settled.notify_waiters();
+                return Err(err);
             }
         };
         drop(slot);
         drop(guard);
         self.settled.notify_waiters();
-        result
+        let finished = finished?;
+        self.publish_finished_completion(&finished).await;
+        Ok(outcome_of(&finished))
     }
 
     async fn run_in_slot(
@@ -402,9 +496,7 @@ impl RuntimeCore {
             self.lock_known().remove(&finished.child_id);
             return Ok(finished);
         }
-        let mut terminal_durable = true;
         if let Err(err) = self.store.append_child_run(finished.clone()).await {
-            terminal_durable = false;
             tracing::warn!(
                 child = %finished.child_id,
                 error = %err.message,
@@ -414,14 +506,17 @@ impl RuntimeCore {
         self.lock_known()
             .insert(finished.child_id, finished.clone());
         self.publish_activity(&finished).await;
-        // The parent inbox must never consume a terminal state absent from
-        // `children/runs.jsonl`. Publishing here would consume the stable
-        // notification id forever, so hydrate's corrected convergence would be
-        // deduplicated away. Leave the durable active row for hydrate (DL-03).
-        if terminal_durable {
-            self.publish_completion(&finished).await;
-        }
         Ok(finished)
+    }
+
+    /// Publish `child_completed` after the run slot is released.
+    ///
+    /// `publish_completion` itself refuses a non-durable or mismatched record,
+    /// so a failed terminal append still leaves hydrate as the recovery path.
+    pub(super) async fn publish_finished_completion(&self, record: &ChildRunRecord) {
+        if record.notify_parent {
+            self.publish_completion(record).await;
+        }
     }
 
     /// Emit `child_activity` on the **parent** stream.
@@ -663,34 +758,43 @@ impl RuntimeCore {
     }
 
     pub(super) async fn destroy_child(&self, parent: ThreadId, child: ChildId) -> Result<bool> {
-        let record = self.lock_known().get(&child).cloned();
-        let Some(record) = record else {
-            return Ok(false);
-        };
-        if record.parent_thread_id != parent {
-            // Ownership is decided by the authoritative record, never the caller.
-            return Ok(false);
+        // Hold `known` through the deleted claim so `prepare_resume` cannot
+        // observe a terminal row, miss `deleted`, and resurrect the child.
+        let parked;
+        let handle;
+        {
+            let known = self.lock_known();
+            if self.is_deleted(child) {
+                return Ok(false);
+            }
+            let Some(record) = known.get(&child).cloned() else {
+                return Ok(false);
+            };
+            if record.parent_thread_id != parent {
+                // Ownership is decided by the authoritative record, never the caller.
+                return Ok(false);
+            }
+            // A prepared-but-unclaimed run has a durable `queued` row and a control
+            // handle but no worker that could observe an abort. Claim its parked
+            // entry first: after this remove, `run_child` can no longer start it,
+            // and `abort_all` can no longer converge it concurrently (DL-02).
+            parked = self.lock_prepared().remove(&child);
+            if parked.is_none() && record.is_active() {
+                return Err(ArkError::conflict(format!(
+                    "child run {child} is still {} and cannot be destroyed; abort it first",
+                    record.status.as_str()
+                )));
+            }
+            // Mark first so a late `finish()` cannot recreate the record. Keep the
+            // known record until storage succeeds so an I/O failure does not make a
+            // still-present child disappear from the API.
+            self.lock_deleted().insert(child);
+            handle = if parked.is_some() {
+                self.lock_handles().remove(&child)
+            } else {
+                None
+            };
         }
-        // A prepared-but-unclaimed run has a durable `queued` row and a control
-        // handle but no worker that could observe an abort. Claim its parked
-        // entry first: after this remove, `run_child` can no longer start it,
-        // and `abort_all` can no longer converge it concurrently (DL-02).
-        let parked = self.lock_prepared().remove(&child);
-        if parked.is_none() && (record.is_active() || self.lock_handles().contains_key(&child)) {
-            return Err(ArkError::conflict(format!(
-                "child run {child} is still {} and cannot be destroyed; abort it first",
-                record.status.as_str()
-            )));
-        }
-        // Mark first so a late `finish()` cannot recreate the record. Keep the
-        // known record until storage succeeds so an I/O failure does not make a
-        // still-present child disappear from the API.
-        self.lock_deleted().insert(child);
-        let handle = if parked.is_some() {
-            self.lock_handles().remove(&child)
-        } else {
-            None
-        };
         let removed = match self.store.delete_child_run(parent, child).await {
             Ok(removed) => removed,
             Err(err) => {

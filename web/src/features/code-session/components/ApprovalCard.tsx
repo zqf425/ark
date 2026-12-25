@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
 import { Button } from '../../../shared/ui'
@@ -25,9 +25,12 @@ export function ApprovalCard({
   const { t } = useI18n()
   const toast = useToast()
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null)
+  const busyRef = useRef(false)
   const decided = approval.status !== 'pending'
 
   const decide = async (approved: boolean): Promise<void> => {
+    if (busyRef.current || decided) return
+    busyRef.current = true
     setBusy(approved ? 'approve' : 'reject')
     try {
       await resolveApproval(approval.approval_id, approved)
@@ -35,6 +38,7 @@ export function ApprovalCard({
     } catch (error) {
       toast.push('error', t('canvas.approval.failed'), describe(error))
     } finally {
+      busyRef.current = false
       setBusy(null)
     }
   }

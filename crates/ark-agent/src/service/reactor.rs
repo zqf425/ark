@@ -12,7 +12,6 @@
 //! turn leaves its blocking call at the next boundary and lands on a terminal
 //! `Aborted` state with a `turn_aborted` event. There is no second `aborted`
 //! flag anywhere.
-
 use std::sync::Arc;
 
 use ark_common::{ArkError, AttachmentId, ItemId, Result};
@@ -485,7 +484,7 @@ impl Reactor {
         // just-persisted user message here, otherwise an oversized initial
         // prompt bypasses compaction until after it has already reached the
         // provider.
-        let estimate = self.estimate_request(&self.request());
+        let estimate = self.estimate_live_prompt();
         self.machine.set_prompt_estimate(estimate);
         Ok(())
     }
@@ -625,8 +624,6 @@ impl Reactor {
     /// same chips the live stream showed. A queue without ids produces the
     /// old bare item.
     async fn commit_steering(&mut self) -> Result<()> {
-        // Keep each entry staged until its durable item is written. If an append
-        // fails, finish() restores the current entry and every later one.
         while !self.staged_steering.is_empty() {
             let staged = self.staged_steering[0].clone();
             let mut message = ModelMessage::user(staged.text.clone());
@@ -644,8 +641,11 @@ impl Reactor {
             if !staged.outcomes.is_empty() {
                 item = item.with_attachments(staged.outcomes);
             }
-            self.writer.append(self.events.item_created(item)).await?;
+            // `turn_steered` already claims the model saw this text, so drop it
+            // from restore even if the render item fails to append.
+            let item_result = self.writer.append(self.events.item_created(item)).await;
             self.staged_steering.remove(0);
+            item_result?;
         }
         Ok(())
     }

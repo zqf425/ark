@@ -34,6 +34,8 @@ export type TurnApi = {
   interrupt: () => Promise<void>
   canSend: boolean
   canInterrupt: boolean
+  /** True while a turn is still registered, including the interrupt round-trip. */
+  turnLive: boolean
 }
 
 export function useTurn(threadId: string | null): TurnApi {
@@ -48,9 +50,11 @@ export function useTurn(threadId: string | null): TurnApi {
   const send = useCallback(
     async (text: string, attachmentIds: string[] = []): Promise<TurnSendResult> => {
       const trimmed = text.trim()
-      if (!threadId || !trimmed || sending) return 'permanent'
+      if (!threadId || !trimmed) return 'permanent'
+      const alreadySending = Boolean(useCodeSessionStore.getState().sendingByThread[threadId])
+      if (!alreadySending && sending) return 'permanent'
 
-      setThreadSending(threadId, true)
+      if (!alreadySending) setThreadSending(threadId, true)
       setThreadCommandError(threadId, null)
       try {
         await startTurn(threadId, { text: trimmed, attachment_ids: attachmentIds })
@@ -59,7 +63,7 @@ export function useTurn(threadId: string | null): TurnApi {
         setThreadCommandError(threadId, describe(error))
         return failureResult(error)
       } finally {
-        setThreadSending(threadId, false)
+        if (!alreadySending) setThreadSending(threadId, false)
       }
     },
     [sending, setThreadCommandError, setThreadSending, threadId]
@@ -81,20 +85,27 @@ export function useTurn(threadId: string | null): TurnApi {
   const steer = useCallback(
     async (text: string, attachmentIds: string[] = []): Promise<TurnSendResult> => {
       const trimmed = text.trim()
-      if (!threadId || !activeTurnId || !trimmed || sending) return 'permanent'
-      setThreadSending(threadId, true)
+      if (!threadId || !trimmed) return 'permanent'
+      const liveTurnId = useCodeSessionStore.getState().activeTurnId
+      if (!liveTurnId) {
+        setThreadCommandError(threadId, translateNow('canvas.composer.steerEnded'))
+        return 'permanent'
+      }
+      const alreadySending = Boolean(useCodeSessionStore.getState().sendingByThread[threadId])
+      if (!alreadySending && sending) return 'permanent'
+      if (!alreadySending) setThreadSending(threadId, true)
       setThreadCommandError(threadId, null)
       try {
-        await steerTurn(threadId, activeTurnId, { text: trimmed, attachment_ids: attachmentIds })
+        await steerTurn(threadId, liveTurnId, { text: trimmed, attachment_ids: attachmentIds })
         return 'accepted'
       } catch (error) {
         setThreadCommandError(threadId, describe(error))
         return failureResult(error)
       } finally {
-        setThreadSending(threadId, false)
+        if (!alreadySending) setThreadSending(threadId, false)
       }
     },
-    [activeTurnId, sending, setThreadCommandError, setThreadSending, threadId]
+    [sending, setThreadCommandError, setThreadSending, threadId]
   )
 
   return {
@@ -102,6 +113,7 @@ export function useTurn(threadId: string | null): TurnApi {
     steer,
     interrupt,
     canSend: Boolean(threadId) && streamStatus === 'open' && !sending,
-    canInterrupt: Boolean(threadId) && Boolean(activeTurnId) && !interrupting
+    canInterrupt: Boolean(threadId) && Boolean(activeTurnId) && !interrupting,
+    turnLive: Boolean(threadId) && Boolean(activeTurnId)
   }
 }

@@ -104,7 +104,7 @@ function ThreadRow({
             autoFocus
             onChange={(event) => setTitle(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') void submitRename()
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) void submitRename()
               if (event.key === 'Escape') { setEditing(false); setTitle(thread.title) }
             }}
           />
