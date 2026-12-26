@@ -76,6 +76,8 @@ PluginHostService` 注入 `BaseServices`。组合根不重新解释这些字段�
 - 组合根仅机械装配：`wiring` 把 `McpServerAdapter` 同时交给 `PluginHost::attach_mcp_servers`；
   `PluginHostService` 的 `provision_status`/`enable` 两个入口。
 
+启用、重检与撤销的单元测试位于 `service/provision/tests.rs`，通过测试替身控制命令结果和 MCP 注册。
+
 ## 生命周期
 
 目录装载的失败隔离策略是“剔除 + 诊断 + 继续启动”：`plan_local_load` 把缺依赖、版本不兼容或成环的
@@ -90,6 +92,10 @@ PluginHostService` 注入 `BaseServices`。组合根不重新解释这些字段�
 启动变得可装载的插件（依赖刚装上）、按实际启动的集合重建 provision 声明，并整体替换
 `LoadReport`。因此报告与 provision 不会停留在启动时的快照上。`unload` 同时撤销 egress 与
 `McpVisibility` 声明；`register_one` 与启动路径同规则（自依赖是环、依赖必须版本兼容）。
+
+安装时，`PluginHost` 负责清单校验与生命周期协调。私有模块 `service/host/install_copy.rs`
+检查源目录和目标位置，拒绝符号链接，累计条目数和字节数。复制到暂存目录后通过重命名发布，
+失败时尝试清理暂存目录。
 
 `PluginHostService` 的五个生命周期方法是 `async`：复制、删除与重扫是阻塞文件 IO，必须离开
 运行时 worker（`spawn_blocking`），卸载还要撤销外部 MCP server。

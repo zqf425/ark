@@ -80,6 +80,10 @@ checkpoint 的 `last_turn_id` 初始化 `current_turn`；有合法版本化 mark
 拿 suffix 覆盖 checkpoint 前缀。`ContextUsage` 是与 `Usage` 同轮写入的诊断事件，但不生成
 `UsageRecord`、不进入 `usage.jsonl`；线程用量路由通过窄事件回放单独折叠它，避免把请求估算混入供应商计费总量。
 
+条目投影的回归用例位于 `domain/items/tests.rs`，覆盖事件折叠和旧日志条目标识兼容。
+`service/thread_ops/tests.rs` 验证线程操作与子任务并发写入。两组用例均作为原模块的私有
+`tests` 子模块编译，可直接访问被测实现。
+
 ## 一致性与并发
 
 - 每个线程由一个 writer actor 分配序号并追加事件；同一数据目录由 `data/.lock` 独占。append 的
