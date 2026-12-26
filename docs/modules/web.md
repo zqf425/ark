@@ -570,6 +570,10 @@
   页面/面板目录计数）、`GET /v1/runtime/plugins`（插件贡献与失败/跳过警示）、`GET /v1/runtime/tools`
   （该路由在 Rust 侧仍是未建模 JSON，前端经 `web-only.ts` 的视图类型渲染，Rust 建模后应迁移到生成
   类型）。`/v1/runtime/tuning` 与 `/v1/runtime/model-providers` 是运行时的 501 占位路由，不是缺口。
+- **当前实现**：`Composer` 统一处理 Enter 与按钮提交，路由目标命令、排队、新建会话、普通发送及追加。
+  `ComposerEditor` 管理光标、技能候选与草稿镜像，`ComposerAttachments` 复用同一上传管线处理文件选择、
+  粘贴和拖放。`ComposerQueue` 按队首 ID 串行投递，`ComposerToolbar` 的插入和投递菜单与运行时选择器
+  复用 `useDismiss` 处理点击外部和 Escape。提交成功只清除本次快照对应的草稿、技能和附件。
 - 输入框在活跃回合提供两种非中断动作：「追加」（steer，立即注入下一轮）与「排队」（本地暂存为
   chips，空闲且 SSE `open` 时按顺序自动发送）；只有 `ApiError` 的 408/425/429/5xx 视为可重试，
   每 500ms 重试。队列 drain 把 409 也视为可重试：终态 SSE 可能早于回合槽位释放，此时 409 是收尾窗口

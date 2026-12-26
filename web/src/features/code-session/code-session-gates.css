@@ -169,7 +169,7 @@
   background: none;
   color: var(--ark-text);
   font-size: var(--ark-fs-read);
-  /* Keep in sync with the MAX_ROWS height math in Composer.tsx (22px/row). */
+  /* Keep in sync with the MAX_ROWS height math in ComposerEditor.tsx (22px/row). */
   line-height: 1.45;
   min-height: 40px;
   max-height: 180px;

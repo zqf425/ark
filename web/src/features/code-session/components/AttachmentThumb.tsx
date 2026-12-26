@@ -2,7 +2,7 @@
  * Attachment thumbnail with the shared lightbox.
  *
  * This is the single image-preview surface for both the message canvas
- * (`ThreadItem.attachments` outcomes) and the composer (`PickedAttachment`):
+ * (`ThreadItem.attachments` outcomes) and the composer's selected files:
  * an image renders as a small rounded thumbnail that opens the full-screen
  * lightbox on click; any non-image (or a broken image load) keeps the plain
  * filename chip so the row never blocks on the runtime.
