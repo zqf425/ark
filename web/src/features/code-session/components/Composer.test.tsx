@@ -201,6 +201,40 @@ describe('Composer per-thread draft persistence', () => {
     expect(turnMocks.send).not.toHaveBeenCalled()
   })
 
+  it('leaves Shift+Enter and IME confirmation alone, then keeps the selected skill on a goal', async () => {
+    vi.mocked(controlGoal).mockClear()
+    harness = await mountWithProviders(<Composer threadId={THREAD_A} />)
+    const node = input(harness.host)
+    await type(node, '/pdf')
+    await pressEnter(node)
+    await type(node, '/goal check report')
+    for (const key of [{ shiftKey: true }, { isComposing: true }]) {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...key })
+      node.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+    }
+    expect(controlGoal).not.toHaveBeenCalled()
+    await pressEnter(node)
+    expect(controlGoal).toHaveBeenCalledWith(THREAD_A, { action: 'start', goal: '/pdf check report' })
+    expect(harness.host.querySelector('.ark-composer__skills')).toBeNull()
+    expect(turnMocks.send).not.toHaveBeenCalled()
+  })
+
+  it('consumes only the submitted draft when a late send succeeds', async () => {
+    let accept!: (result: TurnSendResult) => void
+    turnMocks.send.mockImplementationOnce(() => new Promise((done) => { accept = done }))
+    harness = await mountWithProviders(<Composer threadId={THREAD_A} />)
+    const node = input(harness.host)
+    await type(node, 'sent')
+    await pressEnter(node)
+    await act(async () => {
+      useCodeSessionStore.getState().setDraft(THREAD_A, 'new draft')
+      accept('accepted')
+    })
+    expect(turnMocks.send).toHaveBeenCalledTimes(1)
+    expect(node.value).toBe('new draft')
+  })
+
   it('keeps the draft when the component remounts for another thread and back', async () => {
     harness = await mountWithProviders(<Composer threadId={THREAD_A} />)
     await type(input(harness.host), '给 A 会话的草稿')

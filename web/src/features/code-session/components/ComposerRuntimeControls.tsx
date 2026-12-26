@@ -29,6 +29,7 @@ import { getRuntimeConfig } from '../../settings/api/settings-api'
 import { useProviders } from '../../settings/hooks/use-providers'
 import { commandErrorKey } from '../state/runtime-slice'
 import { useCodeSessionStore } from '../state/store'
+import { useDismiss } from './use-composer-dismiss'
 import { canSaveRuntime } from './session-runtime-guard'
 import { useContextLimit, type ContextReading } from '../hooks/use-context-limit'
 import { useThreadRuntime } from '../hooks/use-thread-runtime'
@@ -97,27 +98,6 @@ function FolderGlyph(): JSX.Element {
       />
     </svg>
   )
-}
-
-/** Outside-click + Escape dismissal shared by every toolbar popover. */
-function useDismiss(open: boolean, rootRef: React.RefObject<HTMLElement | null>, close: () => void): void {
-  const closeRef = useRef(close)
-  closeRef.current = close
-  useEffect(() => {
-    if (!open) return
-    const onDown = (event: MouseEvent): void => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) closeRef.current()
-    }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') closeRef.current()
-    }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open, rootRef])
 }
 
 /* ---------- left: amber autonomy pill ---------- */
