@@ -106,6 +106,15 @@ impl ContinuationRegistry {
         was_suppressed
     }
 
+    /// Return whether automatic work for this ThreadId is suspended.
+    pub(crate) fn is_suppressed(&self, thread: ThreadId) -> bool {
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .suppressed
+            .contains(&thread)
+    }
+
     /// Explicit user input begins a new lifecycle epoch for this thread.
     pub fn allow(&self, thread: ThreadId) {
         let removed = {
@@ -326,7 +335,8 @@ fn auto_continue_block(state: &AppState) -> Option<AutoContinueBlock> {
     None
 }
 
-fn policy_allows_auto_continue(state: &AppState) -> bool {
+/// Return true if the AppState permits automatic child follow-ups.
+pub(crate) fn policy_allows_auto_continue(state: &AppState) -> bool {
     auto_continue_block(state).is_none()
 }
 
@@ -581,6 +591,15 @@ async fn start_if_eligible(
     if auto_continue_paused_by_model_failures(state, thread_id).await {
         suppress_if_epoch_is_idle(state, thread_id, observed_epoch).await;
         return false;
+    }
+
+    match crate::service::turns::goals::child_wake(state, thread_id, generation).await {
+        Ok(false) => {}
+        Ok(true) => return false,
+        Err(error) => {
+            tracing::warn!(%thread_id, %error, "goal child wakeup failed");
+            return false;
+        }
     }
 
     // Same pre-start seam as the explicit-input path (requirements/

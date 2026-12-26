@@ -1,6 +1,7 @@
 /** Typed HTTP surface for the Code workbench side panels. */
 import type {
   FilePreview,
+  GoalControlRequest,
   GoalRequest,
   PlanView,
   TerminalEntriesResponse,
@@ -17,6 +18,10 @@ export function getPlan(threadId: string, signal?: AbortSignal): Promise<PlanVie
 export function updateGoal(threadId: string, goal: string): Promise<PlanView> {
   const body: GoalRequest = { goal }
   return post<PlanView>(`/v1/threads/${threadId}/goal`, body)
+}
+
+export function controlGoal(threadId: string, body: GoalControlRequest): Promise<PlanView> {
+  return post<PlanView>(`/v1/threads/${threadId}/goal/control`, body)
 }
 
 export function clearGoal(threadId: string): Promise<PlanView> {

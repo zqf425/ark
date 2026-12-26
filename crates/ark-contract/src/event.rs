@@ -57,6 +57,7 @@ pub enum EventKind {
     CompactionStarted,
     CompactionCompleted,
     GoalUpdated,
+    GoalRunUpdated,
     GoalCleared,
     TodosUpdated,
     TodosCleared,
@@ -137,6 +138,7 @@ impl EventKind {
             EventKind::CompactionStarted,
             EventKind::CompactionCompleted,
             EventKind::GoalUpdated,
+            EventKind::GoalRunUpdated,
             EventKind::GoalCleared,
             EventKind::TodosUpdated,
             EventKind::TodosCleared,
@@ -191,6 +193,7 @@ impl EventKind {
             EventKind::CompactionStarted => "compaction_started",
             EventKind::CompactionCompleted => "compaction_completed",
             EventKind::GoalUpdated => "goal_updated",
+            EventKind::GoalRunUpdated => "goal_run_updated",
             EventKind::GoalCleared => "goal_cleared",
             EventKind::TodosUpdated => "todos_updated",
             EventKind::TodosCleared => "todos_cleared",
@@ -542,6 +545,14 @@ pub enum RuntimeEvent {
         thread_id: ThreadId,
         timestamp: DateTime<Utc>,
         goal: String,
+    },
+    GoalRunUpdated {
+        #[ts(as = "f64")]
+        seq: u64,
+        thread_id: ThreadId,
+        timestamp: DateTime<Utc>,
+        goal: String,
+        run: crate::dto::GoalRun,
     },
     GoalCleared {
         #[ts(as = "f64")]

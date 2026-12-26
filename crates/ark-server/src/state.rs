@@ -138,6 +138,7 @@ pub struct AppState {
     pub config: Arc<ConfigStore>,
     pub usage: Arc<UsageRecorder>,
     pub turns: Arc<TurnRegistry>,
+    pub(crate) goal_writes: Arc<crate::service::turns::goals::GoalWrites>,
     pub continuations: Arc<ContinuationRegistry>,
     /// Set before shutdown cancellation so late child completions cannot schedule
     /// fresh parent work while the listener is draining.
@@ -216,6 +217,7 @@ impl AppState {
             config,
             usage,
             turns: Arc::new(TurnRegistry::new()),
+            goal_writes: Arc::default(),
             continuations: Arc::new(ContinuationRegistry::new()),
             shutting_down: Arc::new(AtomicBool::new(false)),
             gates: Arc::new(InteractiveGates::new()),

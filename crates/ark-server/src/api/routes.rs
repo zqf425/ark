@@ -384,6 +384,10 @@ fn workbench_routes() -> Router<AppState> {
             get(crate::api::handlers::workbench::terminal),
         )
         .route(
+            "/v1/threads/{id}/goal/control",
+            post(crate::api::handlers::workbench::control_goal),
+        )
+        .route(
             "/v1/threads/{id}/goal",
             get(crate::api::handlers::workbench::plan)
                 .post(crate::api::handlers::workbench::update_goal)

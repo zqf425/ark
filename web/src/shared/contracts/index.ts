@@ -46,6 +46,7 @@ export type {
   EventKind,
   FilePreview,
   FieldPath,
+  GoalControlRequest,
   GoalRequest,
   HealthResponse,
   ItemId,

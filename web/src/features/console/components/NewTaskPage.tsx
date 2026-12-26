@@ -21,6 +21,7 @@ import { BrandMark, Icon, useToast } from '../../../shared/ui'
 import type { ThreadRuntimeSettings } from '../../../shared/contracts'
 import { createThread, deleteThread, updateThread } from '../../code-session/api/threads-api'
 import { startTurn } from '../../code-session/api/turns-api'
+import { controlGoal } from '../../workbench/api/workbench-api'
 import { associateAttachment } from '../../code-session/api/attachments-api'
 import { useCodeSessionStore } from '../../code-session/state/store'
 import { Composer, type ComposerSubmit } from '../../code-session/components/Composer'
@@ -48,7 +49,7 @@ export function NewTaskPage(_props: { meta?: ConsoleMeta }): JSX.Element {
     setStaged((current) => ({ ...current, ...patch }))
   }
 
-  const start: ComposerSubmit = async (text, attachmentIds) => {
+  const start: ComposerSubmit = async (text, attachmentIds, goal) => {
     if (busy || inFlightRef.current) return false
     inFlightRef.current = true
     setBusy(true)
@@ -72,7 +73,9 @@ export function NewTaskPage(_props: { meta?: ConsoleMeta }): JSX.Element {
         for (const id of attachmentIds) {
           await associateAttachment(created.thread_id, id)
         }
-        if (text) {
+        if (goal) {
+          await controlGoal(created.thread_id, goal)
+        } else if (text) {
           await startTurn(created.thread_id, { text, attachment_ids: attachmentIds })
         }
       } catch (error) {
@@ -87,6 +90,7 @@ export function NewTaskPage(_props: { meta?: ConsoleMeta }): JSX.Element {
       }
       upsertThread(created)
       setActiveThread(created.thread_id)
+      if (goal) useCodeSessionStore.getState().openPanel('plan')
       // Delivered: the page's staged picks are now the thread's stored state.
       // Draft clearing stays in Composer so concurrent typing is preserved.
       setStaged({})

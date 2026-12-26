@@ -11,21 +11,9 @@ use ark_contract::{
 
 use crate::api::error::ApiError;
 use crate::api::handlers::threads::parse_thread;
-use crate::service::workbench::{self, PLAN_EVENT_KINDS, TOOL_EVENT_KINDS};
+use crate::service::turns::goals;
+use crate::service::workbench::{self, TOOL_EVENT_KINDS};
 use crate::state::AppState;
-
-/// Durable rows the plan projection folds, read through the bounded vocabulary.
-async fn plan_events(
-    state: &AppState,
-    thread: ark_common::ThreadId,
-) -> Result<Vec<RuntimeEvent>, ApiError> {
-    state.store.get_thread(thread).await?;
-    Ok(state
-        .store
-        .replay_events_of_kinds(thread, PLAN_EVENT_KINDS)
-        .await?
-        .events)
-}
 
 /// Durable tool-call rows the changes, terminal and file projections fold.
 async fn tool_events(
@@ -46,7 +34,20 @@ pub async fn plan(
     Path(id): Path<String>,
 ) -> Result<Json<PlanView>, ApiError> {
     let thread = parse_thread(&id)?;
-    Ok(Json(workbench::plan(&plan_events(&state, thread).await?)))
+    Ok(Json(goals::current(&state, thread).await?))
+}
+
+/// Apply an explicit goal command and return its authoritative plan snapshot.
+///
+/// Inputs: server state, thread path and typed control request. Output: JSON plan or API error.
+pub async fn control_goal(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<ark_contract::GoalControlRequest>,
+) -> Result<Json<PlanView>, ApiError> {
+    Ok(Json(
+        goals::control(&state, parse_thread(&id)?, body).await?,
+    ))
 }
 
 /// `POST /v1/threads/{id}/goal`.
@@ -63,20 +64,9 @@ pub async fn update_goal(
             "goal must not be empty",
         ));
     }
-    state.store.get_thread(thread).await?;
-    state
-        .store
-        .append_event(
-            thread,
-            RuntimeEvent::GoalUpdated {
-                seq: 0,
-                thread_id: thread,
-                timestamp: chrono::Utc::now(),
-                goal: goal.to_string(),
-            },
-        )
-        .await?;
-    Ok(Json(workbench::plan(&plan_events(&state, thread).await?)))
+    Ok(Json(
+        goals::passive(&state, thread, Some(goal.to_string())).await?,
+    ))
 }
 
 /// `DELETE /v1/threads/{id}/goal`.
@@ -85,19 +75,7 @@ pub async fn clear_goal(
     Path(id): Path<String>,
 ) -> Result<Json<PlanView>, ApiError> {
     let thread = parse_thread(&id)?;
-    state.store.get_thread(thread).await?;
-    state
-        .store
-        .append_event(
-            thread,
-            RuntimeEvent::GoalCleared {
-                seq: 0,
-                thread_id: thread,
-                timestamp: chrono::Utc::now(),
-            },
-        )
-        .await?;
-    Ok(Json(workbench::plan(&plan_events(&state, thread).await?)))
+    Ok(Json(goals::passive(&state, thread, None).await?))
 }
 
 /// `POST /v1/threads/{id}/todos`.
@@ -123,7 +101,7 @@ pub async fn update_todos(
             },
         )
         .await?;
-    Ok(Json(workbench::plan(&plan_events(&state, thread).await?)))
+    Ok(Json(goals::current(&state, thread).await?))
 }
 
 /// `DELETE /v1/threads/{id}/todos`.
@@ -144,7 +122,7 @@ pub async fn clear_todos(
             },
         )
         .await?;
-    Ok(Json(workbench::plan(&plan_events(&state, thread).await?)))
+    Ok(Json(goals::current(&state, thread).await?))
 }
 
 /// `GET /v1/threads/{id}/changes`.

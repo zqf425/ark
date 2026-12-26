@@ -68,6 +68,7 @@ impl RuntimeEvent {
             | RuntimeEvent::UserInputRequested { seq, .. }
             | RuntimeEvent::UserInputResolved { seq, .. }
             | RuntimeEvent::GoalUpdated { seq, .. }
+            | RuntimeEvent::GoalRunUpdated { seq, .. }
             | RuntimeEvent::GoalCleared { seq, .. }
             | RuntimeEvent::TodosUpdated { seq, .. }
             | RuntimeEvent::TodosCleared { seq, .. }
@@ -109,6 +110,7 @@ impl RuntimeEvent {
             | RuntimeEvent::UserInputRequested { thread_id, .. }
             | RuntimeEvent::UserInputResolved { thread_id, .. }
             | RuntimeEvent::GoalUpdated { thread_id, .. }
+            | RuntimeEvent::GoalRunUpdated { thread_id, .. }
             | RuntimeEvent::GoalCleared { thread_id, .. }
             | RuntimeEvent::TodosUpdated { thread_id, .. }
             | RuntimeEvent::TodosCleared { thread_id, .. }
@@ -150,6 +152,7 @@ impl RuntimeEvent {
             RuntimeEvent::UserInputRequested { .. } => EventKind::UserInputRequested,
             RuntimeEvent::UserInputResolved { .. } => EventKind::UserInputResolved,
             RuntimeEvent::GoalUpdated { .. } => EventKind::GoalUpdated,
+            RuntimeEvent::GoalRunUpdated { .. } => EventKind::GoalRunUpdated,
             RuntimeEvent::GoalCleared { .. } => EventKind::GoalCleared,
             RuntimeEvent::TodosUpdated { .. } => EventKind::TodosUpdated,
             RuntimeEvent::TodosCleared { .. } => EventKind::TodosCleared,
@@ -193,6 +196,7 @@ impl RuntimeEvent {
             | RuntimeEvent::UserInputRequested { timestamp, .. }
             | RuntimeEvent::UserInputResolved { timestamp, .. }
             | RuntimeEvent::GoalUpdated { timestamp, .. }
+            | RuntimeEvent::GoalRunUpdated { timestamp, .. }
             | RuntimeEvent::GoalCleared { timestamp, .. }
             | RuntimeEvent::TodosUpdated { timestamp, .. }
             | RuntimeEvent::TodosCleared { timestamp, .. }

@@ -293,6 +293,13 @@ todo 行使用共享的 `[ ]`/`[~]`/`[x]` 词汇（`ark_server::todo_marker`）�
 非完成待办因此始终留在模型可见的最近尾部；回合内压缩生成的 checkpoint 也将 checkbox 行纳入
 结构化事实（见 ark-agent 设计），双重防遗忘。
 
+## 持续目标的回合装配（当前实现）
+
+[Goal](../requirements/goal.md) 首轮使用真实用户输入，后续复用系统续跑来源及无人值守审批，
+不重复写入用户消息。仅在当前回合 ID 与活动目标的 owner 一致时，在原计划动态尾部
+补充轮次和回复约定。非所属回合不注入该执行目标，被动计划仍按原规则注入。
+不更改静态提示和工具表，不单独调用模型判定完成。
+
 ## 定时任务装配
 
 组合根以 `<root>/tasks` 创建 `ark_store::ScheduleFileStore`,注入 `ark_ports::ScheduleStore`;

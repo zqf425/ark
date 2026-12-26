@@ -37,12 +37,24 @@ pub(crate) fn conversation_history(items: &[ark_contract::ThreadItem]) -> Vec<Mo
 /// `ark_server` — the same renderer the `todo_write` tool
 /// answers with — so the model reads one encoding wherever todos appear.
 pub(super) fn plan_seed_message(plan: &ark_contract::PlanView) -> Option<ModelMessage> {
-    if plan.goal.is_none() && plan.todos.is_empty() {
+    let goal = plan.goal.as_deref().filter(|_| {
+        plan.goal_run
+            .as_ref()
+            .map(|run| run.status == ark_contract::GoalStatus::Active)
+            .unwrap_or(true)
+    });
+    if goal.is_none() && plan.todos.is_empty() {
         return None;
     }
     let mut lines = vec!["[thread plan - current objective and progress]".to_string()];
-    if let Some(goal) = plan.goal.as_deref() {
+    if let Some(goal) = goal {
         lines.push(format!("Goal: {}", goal.trim()));
+        if let Some(run) = &plan.goal_run {
+            lines.push(format!(
+                "Persistent goal {}/{}. Continue working. Only after verifying the outcome and closing relevant todos, report evidence and end on a separate line [goal:done]. If blocked or needing input, explain and end with [goal:blocked]. Otherwise report progress and the next step.",
+                run.turns, run.max_turns
+            ));
+        }
     }
     for todo in &plan.todos {
         let mark = ark_server::todo_marker(todo.status);

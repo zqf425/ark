@@ -163,6 +163,7 @@ function resetDeltaWindow(draft: ItemsDraft): void {
 /** Runtime events that change one of the server-side workbench projections. */
 const WORKBENCH_EVENT_KINDS: ReadonlySet<RuntimeEvent['kind']> = new Set([
   'goal_updated',
+  'goal_run_updated',
   'goal_cleared',
   'todos_updated',
   'todos_cleared',
@@ -569,15 +570,19 @@ export function applyEvent(state: ItemsSnapshot, event: RuntimeEvent): ItemsSnap
       draft.contextUsageSeq = event.seq
       return commitDraft(draft)
 
+    case 'goal_run_updated':
     case 'goal_updated': {
       const plan = draftPlan(draft)
       plan.goal = event.goal
+      if (event.kind === 'goal_run_updated') plan.goal_run = event.run
+      else delete plan.goal_run
       return commitDraft(draft)
     }
 
     case 'goal_cleared': {
       const plan = draftPlan(draft)
       delete plan.goal
+      delete plan.goal_run
       return commitDraft(draft)
     }
 

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
-import type { PlanView, TodoEntry, TodoStatus } from '../../../shared/contracts'
+import type { GoalControlRequest, PlanView, TodoEntry, TodoStatus } from '../../../shared/contracts'
 import { Button, EmptyState, useToast } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import { useCodeSessionStore } from '../../code-session/state/store'
-import { clearGoal, getPlan, updateGoal, updateTodos } from '../api/workbench-api'
+import { clearGoal, controlGoal, getPlan, updateGoal, updateTodos } from '../api/workbench-api'
+import { GoalControls } from './GoalControls'
 import { adoptServerGoal, beginPlanFetch, isLatestPlanRequest, isPlanOwner, resetPlanOwnership, shouldApplyPlanResponse, type PlanOwnership } from './plan-ownership'
 
 function describe(error: unknown): string {
@@ -136,43 +137,23 @@ export function PlanPanel({ active = true }: { active?: boolean }): JSX.Element 
     }
   }
 
-  const saveGoal = async (): Promise<void> => {
-    const text = goal.trim()
-    if (!text) return
+  const writeGoal = async (request: GoalControlRequest | 'save' | 'clear'): Promise<void> => {
     const generation = beginWrite()
     if (generation === null) return
     try {
-      const next = await updateGoal(threadId, text)
+      const next = await (request === 'clear' ? clearGoal(threadId)
+        : request === 'save' ? updateGoal(threadId, goal.trim())
+          : controlGoal(threadId, request))
       if (!canWrite(generation)) return
       ownership.current = { ...ownership.current, serverGoal: next.goal ?? '' }
       setPlan(next)
-      setGoal(next.goal ?? '')
+      if (typeof request !== 'object' || request.action !== 'pause') setGoal(next.goal ?? '')
       setError(null)
     } catch (reason) {
       if (!canWrite(generation)) return
       const message = describe(reason)
       setError(message)
-      toast.push('error', t('workbench.plan.saveGoalFailed'), message)
-    } finally {
-      endWrite(generation)
-    }
-  }
-
-  const removeGoal = async (): Promise<void> => {
-    const generation = beginWrite()
-    if (generation === null) return
-    try {
-      const next = await clearGoal(threadId)
-      if (!canWrite(generation)) return
-      ownership.current = { ...ownership.current, serverGoal: next.goal ?? '' }
-      setPlan(next)
-      setGoal('')
-      setError(null)
-    } catch (reason) {
-      if (!canWrite(generation)) return
-      const message = describe(reason)
-      setError(message)
-      toast.push('error', t('workbench.plan.clearGoalFailed'), message)
+      toast.push('error', t(request === 'clear' ? 'workbench.plan.clearGoalFailed' : 'workbench.plan.saveGoalFailed'), message)
     } finally {
       endWrite(generation)
     }
@@ -192,19 +173,21 @@ export function PlanPanel({ active = true }: { active?: boolean }): JSX.Element 
         id="plan-goal"
         className="ark-textarea"
         rows={3}
-        value={goal}
+        value={plan?.goal_run?.status === 'active' ? plan.goal : goal}
         disabled={busy}
+        readOnly={plan?.goal_run?.status === 'active'}
         placeholder={t('workbench.plan.goalPlaceholder')}
         onChange={(event) => setGoal(event.target.value)}
       />
-      <div className="ark-panel__actions">
-        <Button size="sm" variant="primary" disabled={busy || !goal.trim()} onClick={() => void saveGoal()}>
-          {t('workbench.plan.saveGoal')}
-        </Button>
-        <Button size="sm" disabled={busy || !plan?.goal} onClick={() => void removeGoal()}>
-          {t('workbench.plan.clear')}
-        </Button>
-      </div>
+      {plan ? (
+        <GoalControls
+          key={`${threadId}:${plan.goal_run?.max_turns ?? ''}`}
+          plan={plan}
+          goal={goal.trim()}
+          busy={busy}
+          onWrite={writeGoal}
+        />
+      ) : null}
 
       <div className="ark-plan__list">
         {todos.map((todo) => (

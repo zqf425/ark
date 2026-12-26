@@ -156,6 +156,13 @@ incomplete 不补零。provider/model cache capability 进入配置 wire。不�
 output、凭据或原始 provider 错误体。旧事件保持可读，新增字段需同步 `with_seq`、TS 生成根与 barrel。
 该计划尚未实现。
 
+## 持续目标（当前实现）
+
+[Goal](../requirements/goal.md) 在 `PlanView` 上增加可选 `goal_run`。缺省仍是被动计划。
+`GoalControlRequest` 的 `start/pause/resume/edit` 与旧保存目标请求分离，`GoalRunUpdated`
+原子携带目标文本和执行状态。状态、回合上限、已用回合数、可选所属回合 ID 与原因随事件重放。
+`GoalUpdated`、`GoalCleared` 终止此前的持续状态，老事件无需迁移。
+
 ## 类型生成
 
 - Rust 类型派生 `serde` 与 `ts-rs`（JSON Schema 导出所需的 `schemars` 派生属计划，尚未引入）；

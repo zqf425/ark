@@ -303,6 +303,19 @@
   导出：仅含摘要元数据与升序 `seq` 的完整权威事件日志，不含导出时间戳、凭证、API key、header 或
   附件载荷；相同 store 状态两次导出字节一致。
 
+## 持续目标（当前实现）
+
+`POST /v1/threads/{id}/goal/control` 是显式的启动、暂停、编辑和恢复入口，
+复用原计划投影、回合注册与 SSE。原被动目标写入仍不启动模型。
+`service/turns/goals` 只串行化同一线程的目标状态读改写，调用 pre-start hook 前释放；
+回合注册仍在 workspace_gate 内复核生命周期及子任务通知代次。只有拥有执行权的回合
+可以结算目标。用户停止、归档、更新、清除及新的回合均优先于未开始的自动续跑。
+跨进程或 fork 中失效的活动记录在读侧显示暂停，用户需显式恢复。
+
+Goal 回合正常结束后检查当前最终回复、本次目标待办、子代理交付及剩余额度。需等待子代理时
+复用原有 completion inbox 唤醒，禁止同时启动普通 child continuation。模型错误直接阻塞，
+避免与普通 AutoRecovery 叠加。完成判据及范围见 [持续目标](../requirements/goal.md)。
+
 ## 会话标题：首轮开始时命名
 
 `service/thread_titles.rs` 在首个显式用户回合**启动时**（回合已注册、worker 尚未运行），把占位标题替换为

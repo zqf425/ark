@@ -291,7 +291,16 @@ impl AgentTurnRunner {
             .replay_events_of_kinds(job.thread_id, ark_server::PLAN_EVENT_KINDS)
             .await?
             .events;
-        let plan = ark_server::plan(&plan_events);
+        let mut plan = ark_server::plan(&plan_events);
+        // Replayed, paused or superseded goals must never steer another turn.
+        if plan
+            .goal_run
+            .as_ref()
+            .is_some_and(|run| run.owner_turn_id != Some(job.turn_id))
+        {
+            plan.goal_run = None;
+            plan.goal = None;
+        }
         let thread = self.store.get_thread(job.thread_id).await?;
         let workspace = self.workspace_for_runtime(&thread.runtime)?;
         let snapshot = self.config.snapshot();

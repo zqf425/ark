@@ -186,6 +186,12 @@ impl RuntimeEvent {
                 timestamp,
                 goal
             },
+            GoalRunUpdated {
+                thread_id,
+                timestamp,
+                goal,
+                run
+            },
             GoalCleared {
                 thread_id,
                 timestamp

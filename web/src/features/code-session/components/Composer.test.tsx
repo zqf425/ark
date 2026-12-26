@@ -13,8 +13,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import { useCodeSessionStore } from '../state/store'
 import { Composer } from './Composer'
+import { clearGoal, controlGoal } from '../../workbench/api/workbench-api'
 import { associateAttachment, uploadAttachment } from '../api/attachments-api'
 import type { TurnSendResult } from '../hooks/use-turn'
+
+vi.mock('../../workbench/api/workbench-api', () => ({ controlGoal: vi.fn(), clearGoal: vi.fn() }))
 
 vi.mock('./ComposerRuntimeControls', () => ({
   AutonomyPicker: () => null,
@@ -139,6 +142,63 @@ describe('Composer per-thread draft persistence', () => {
   afterEach(async () => {
     await harness?.unmount()
     harness = null
+  })
+
+  it('adds the goal prefix to an existing draft from the insert menu without executing it', async () => {
+    harness = await mountWithProviders(<Composer threadId={THREAD_A} />)
+    const node = input(harness.host)
+    await type(node, 'keep this')
+    await click(harness.host.querySelector<HTMLButtonElement>('.ark-composer__pick > button')!)
+    const shortcut = [...harness.host.querySelectorAll<HTMLButtonElement>('[role=menuitem]')]
+      .find((item) => item.textContent?.includes('/goal'))
+    expect(shortcut).toBeDefined()
+    await click(shortcut!)
+    expect(node.value).toBe('/goal keep this')
+    expect(turnMocks.send).not.toHaveBeenCalled()
+  })
+
+  it('opens the plan for /goal and routes commands around send, steer and the live queue', async () => {
+    useCodeSessionStore.setState({ activeThreadId: THREAD_A, rightCollapsed: true, activePanel: 'changes' })
+    harness = await mountWithProviders(<Composer threadId={THREAD_A} />)
+    const node = input(harness.host)
+    await type(node, '/goal')
+    await pressEnter(node)
+    expect(useCodeSessionStore.getState()).toMatchObject({ activePanel: 'plan', rightCollapsed: false })
+    expect(node.value).toBe('')
+    await type(node, '/goal test\nand review')
+    await pressEnter(node)
+    expect(controlGoal).toHaveBeenLastCalledWith(THREAD_A, { action: 'start', goal: 'test\nand review' })
+    await act(async () => { useCodeSessionStore.setState({ activeTurnId: 'running' }) })
+    await type(node, '/goal pause')
+    expect(harness.host.querySelector('.ark-composer__delivery-trigger')).toBeNull()
+    await pressEnter(node)
+    expect(controlGoal).toHaveBeenLastCalledWith(THREAD_A, { action: 'pause' })
+    await act(async () => { useCodeSessionStore.setState({ activeTurnId: null }) })
+    await type(node, '/goal edit new goal')
+    await pressEnter(node)
+    expect(controlGoal).toHaveBeenLastCalledWith(THREAD_A, { action: 'edit', goal: 'new goal' })
+    await type(node, '/goal resume')
+    await pressEnter(node)
+    expect(controlGoal).toHaveBeenLastCalledWith(THREAD_A, { action: 'resume' })
+    await type(node, '/goal clear')
+    await pressEnter(node)
+    expect(clearGoal).toHaveBeenCalledWith(THREAD_A)
+    expect(turnMocks.steer).not.toHaveBeenCalled()
+    expect(turnMocks.send).not.toHaveBeenCalled()
+    await type(node, '/goalkeeper check')
+    await pressEnter(node)
+    expect(turnMocks.send).toHaveBeenCalledWith('/goalkeeper check', [])
+  })
+
+  it('keeps the command draft on rejection without forwarding it to the model', async () => {
+    vi.mocked(controlGoal).mockRejectedValueOnce(new Error('busy'))
+    harness = await mountWithProviders(<Composer threadId={THREAD_A} />)
+    const node = input(harness.host)
+    await type(node, '/goal resume')
+    await pressEnter(node)
+    expect(node.value).toBe('/goal resume')
+    expect(harness.host.querySelector('[role="alert"]')?.textContent).toContain('busy')
+    expect(turnMocks.send).not.toHaveBeenCalled()
   })
 
   it('keeps the draft when the component remounts for another thread and back', async () => {
@@ -511,6 +571,20 @@ describe('Composer attachment parity (steer, paste, drop)', () => {
     })
     await settle()
   }
+
+  it('preserves attachments and the goal draft rather than dropping unsupported input', async () => {
+    vi.mocked(controlGoal).mockClear()
+    harness = await mountWithProviders(<Composer threadId={THREAD_A} />)
+    await pickPng('00000000-0000-0000-0000-0000000000a1')
+    const node = input(harness.host)
+    await type(node, '/goal verify')
+    await pressEnter(node)
+    expect(harness.host.querySelector('[role=alert]')?.textContent).toContain('附件')
+    expect(node.value).toBe('/goal verify')
+    expect(harness.host.querySelector('.ark-composer__attachments')).not.toBeNull()
+    expect(controlGoal).not.toHaveBeenCalled()
+    expect(turnMocks.send).not.toHaveBeenCalled()
+  })
 
   it('a live turn steers with the picked attachments and clears them after', async () => {
     useCodeSessionStore.setState({ activeTurnId: '00000000-0000-0000-0000-0000000000t1' })

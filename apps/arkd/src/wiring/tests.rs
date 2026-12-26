@@ -248,6 +248,7 @@ fn plan_seed_restates_goal_and_todo_status() {
     use ark_contract::{PlanView, TodoEntry, TodoStatus};
     let plan = PlanView {
         goal: Some("repair the parser".into()),
+        goal_run: None,
         todos: vec![
             TodoEntry {
                 id: "1".into(),
@@ -275,6 +276,31 @@ fn plan_seed_restates_goal_and_todo_status() {
         super::history::plan_seed_message(&PlanView::default()),
         None
     );
+}
+
+#[test]
+fn persistent_goal_prompt_is_opt_in_and_stays_compact() {
+    use ark_contract::{GoalRun, GoalStatus, PlanView};
+    let mut plan = PlanView {
+        goal: Some("ship".into()),
+        ..PlanView::default()
+    };
+    let passive = super::history::plan_seed_message(&plan).unwrap();
+    assert!(!passive.content.contains("[goal:"));
+    plan.goal_run = Some(GoalRun {
+        turns: 2,
+        max_turns: 8,
+        status: GoalStatus::Active,
+        owner_turn_id: None,
+        reason: None,
+    });
+    let active = super::history::plan_seed_message(&plan).unwrap();
+    assert!(active.content.contains("[goal:done]"));
+    assert!(active.content.contains("[goal:blocked]"));
+    assert!(active.content.contains("2/8"));
+    assert!(active.content.len() - passive.content.len() < 400);
+    plan.goal_run.as_mut().unwrap().status = GoalStatus::Paused;
+    assert!(super::history::plan_seed_message(&plan).is_none());
 }
 
 #[test]

@@ -29,7 +29,8 @@ import { useTurn } from '../hooks/use-turn'
 import { useRuntimeSkills, useThreadSkills } from '../hooks/use-thread-skills'
 import { associateAttachment, uploadAttachment } from '../api/attachments-api'
 import { canEditComposer, canSendToThread } from './composer-availability'
-import type { ThreadRuntimeSettings } from '../../../shared/contracts'
+import type { GoalControlRequest, ThreadRuntimeSettings } from '../../../shared/contracts'
+import { parseGoalCommand, submitGoalCommand } from './goal-command'
 import { composeWithSkills, filterSkills, mentionTokenAt, type MentionToken } from './skill-mention'
 import { AutonomyPicker, WorkspacePicker, ContextRing, ModelPicker } from './ComposerRuntimeControls'
 import { SkillPalette } from './SkillPalette'
@@ -224,7 +225,7 @@ function DeliveryChooser({
  * steer path; on the new-task page (`threadId = null` + `onPendingStart`) it
  * creates the thread first and then starts its first turn.
  */
-export type ComposerSubmit = (text: string, attachmentIds: string[]) => Promise<boolean>
+export type ComposerSubmit = (text: string, attachmentIds: string[], goal?: GoalControlRequest) => Promise<boolean>
 
 export const Composer = memo(function Composer({
   threadId,
@@ -290,7 +291,9 @@ export const Composer = memo(function Composer({
    * caret inside it). Non-null summons the palette in token mode; the draft
    * textarea stays the input, so the palette renders without its own filter.
    */
-  const [token, setToken] = useState<MentionToken | null>(null)
+  const [mention, setToken] = useState<MentionToken | null>(null)
+  const goalCommand = useMemo(() => parseGoalCommand(draftText), [draftText])
+  const token = goalCommand && mention?.query === 'goal' ? null : mention
   const [tokenActive, setTokenActive] = useState(0)
   /** Skill ids picked from the palette, shown as chips; folded into the body on send. */
   const [selectedSkills, setSelectedSkills] = useState<string[]>([])
@@ -452,7 +455,7 @@ export const Composer = memo(function Composer({
     if (submitting.current) return
     const raw = draftText
     if (!raw.trim()) return
-    if (live && deliveryMode === 'queue') {
+    if (!goalCommand && live && deliveryMode === 'queue') {
       queueDraft()
       return
     }
@@ -462,6 +465,19 @@ export const Composer = memo(function Composer({
     submitting.current = true
     setThreadSending(sendKey, true)
     try {
+      if (goalCommand) {
+        if (ids.length) return reportError(t('workbench.plan.commandAttachments'))
+        try {
+          if (!await submitGoalCommand(goalCommand, threadId, selectedSkills, onPendingStart)) return
+          const key = threadId ?? NEW_TASK_DRAFT_KEY
+          if (useCodeSessionStore.getState().drafts[key] === raw) clearDraft(key)
+          setSelectedSkills((current) => current.filter((id) => !skillsAtStart.includes(id)))
+          reportError(null)
+        } catch (error) {
+          reportError(describeError(error, translateNow))
+        }
+        return
+      }
       // The new-task page has no thread yet: the picked attachments ride the
       // create+start delivery below (associated after the thread exists).
       if (!pendingStart) {
@@ -654,7 +670,9 @@ export const Composer = memo(function Composer({
 
   // Primary-action label follows the delivery mode during a live turn, like
   // The button and Enter both submit through the chosen channel.
-  const primaryActionLabel = pendingStart
+  const primaryActionLabel = goalCommand
+    ? t('workbench.plan.commandSend')
+    : pendingStart
     ? t('canvas.composer.newTaskSend')
     : live
     ? deliveryMode === 'steer'
@@ -903,6 +921,15 @@ export const Composer = memo(function Composer({
                   >
                     {uploading ? t('canvas.composer.attachUploading') : t('canvas.composer.attach')}
                   </button>
+                  <button type="button" className="ark-composer__option" role="menuitem" onClick={() => {
+                    setMenuOpen(false)
+                    setSkillsOpen(false)
+                    setToken(null)
+                    if (!goalCommand) setDraft(threadId ?? NEW_TASK_DRAFT_KEY, `/goal ${draftText}`)
+                    inputRef.current?.focus()
+                  }}>
+                    {t('workbench.plan.commandInsert')}
+                  </button>
                   <button
                     type="button"
                     className="ark-composer__option"
@@ -929,7 +956,7 @@ export const Composer = memo(function Composer({
             {/* Running state, mirroring the composer design: the rightmost
                 control has one job at a time — interrupt while the draft is
                 empty, submit (with a steer/queue chooser) once the user types. */}
-            {showDeliveryChooser ? <DeliveryChooser mode={deliveryMode} onModeChange={setDeliveryMode} /> : null}
+            {showDeliveryChooser && !goalCommand ? <DeliveryChooser mode={deliveryMode} onModeChange={setDeliveryMode} /> : null}
             {live && !showDeliveryChooser ? (
               <button
                 type="button"

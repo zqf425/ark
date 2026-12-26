@@ -351,8 +351,52 @@ pub struct TodoEntry {
 pub struct PlanView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal_run: Option<GoalRun>,
     #[serde(default)]
     pub todos: Vec<TodoEntry>,
+}
+
+/// Explicit opt-in actions, separate from the legacy passive goal editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalAction {
+    Start,
+    Pause,
+    Resume,
+    Edit,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
+pub struct GoalControlRequest {
+    pub action: GoalAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_turns: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalStatus {
+    Active,
+    Paused,
+    Blocked,
+    Completed,
+}
+
+/// The owner prevents a late terminal event from advancing a newer goal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(optional_fields)]
+pub struct GoalRun {
+    pub status: GoalStatus,
+    pub turns: u32,
+    pub max_turns: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_turn_id: Option<TurnId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// `POST /v1/threads/{id}/goal`.
@@ -867,6 +911,19 @@ pub struct ChildRunEventsResponse {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn goal_run_survives_plan_round_trip_and_legacy_plans_stay_passive() {
+        let legacy = serde_json::json!({"goal":"ship", "todos":[]});
+        let plan: super::PlanView = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(plan).unwrap(), legacy);
+        let mut active = legacy;
+        active["goal_run"] = serde_json::json!({
+            "status":"active", "turns":1, "max_turns":8
+        });
+        let plan: super::PlanView = serde_json::from_value(active.clone()).unwrap();
+        assert_eq!(serde_json::to_value(plan).unwrap(), active);
+    }
+
     use super::*;
 
     #[test]

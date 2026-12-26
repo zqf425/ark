@@ -20,6 +20,7 @@ pub const MAX_TODO_TITLE_CHARS: usize = 500;
 /// Durable kinds [`plan`] folds, so a plan read never replays a transcript.
 pub const PLAN_EVENT_KINDS: &[EventKind] = &[
     EventKind::GoalUpdated,
+    EventKind::GoalRunUpdated,
     EventKind::GoalCleared,
     EventKind::TodosUpdated,
     EventKind::TodosCleared,
@@ -33,8 +34,18 @@ pub fn plan(events: &[RuntimeEvent]) -> PlanView {
     let mut view = PlanView::default();
     for event in events {
         match event {
-            RuntimeEvent::GoalUpdated { goal, .. } => view.goal = Some(goal.clone()),
-            RuntimeEvent::GoalCleared { .. } => view.goal = None,
+            RuntimeEvent::GoalRunUpdated { goal, run, .. } => {
+                view.goal = Some(goal.clone());
+                view.goal_run = Some(run.clone());
+            }
+            RuntimeEvent::GoalUpdated { goal, .. } => {
+                view.goal = Some(goal.clone());
+                view.goal_run = None;
+            }
+            RuntimeEvent::GoalCleared { .. } => {
+                view.goal = None;
+                view.goal_run = None;
+            }
             RuntimeEvent::TodosUpdated { todos, .. } => view.todos = todos.clone(),
             RuntimeEvent::TodosCleared { .. } => view.todos.clear(),
             _ => {}

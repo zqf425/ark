@@ -994,3 +994,6 @@ async fn a_failed_recovery_start_preserves_the_attempt() {
         "{ev:?}"
     );
 }
+
+#[path = "tests/goals.rs"]
+mod goals;

@@ -37,6 +37,15 @@
   `ReasoningBlock` 流式期间只从尾部倒序取末尾 3 行，整段行数只在结算时统计一次；`LiveActivity`
   的最新流式行同样从 `itemOrder` 尾部倒序扫描，`reasoningTrail` 用原生 `trim()` 去除首尾空白后
   以 `slice()` 保留尾部，连续空白不再逐字符调用正则。
+- **当前实现**：计划面板显示线程目标、执行状态、剩余预算和暂停原因。保存普通目标继续走
+  `POST /v1/threads/{id}/goal`，仅显式启动、暂停、恢复或编辑持续目标时调用
+  `POST /v1/threads/{id}/goal/control`。启动和恢复由服务端开回合，前端不再重复投递。
+  清除沿用 `DELETE /v1/threads/{id}/goal`。`goal_run_updated` 更新 plan 并触发面板按需刷新，
+  `goal_updated` 和 `goal_cleared` 移除旧运行状态。完成标签仅表示模型报告完成。
+  输入框加号菜单可在原草稿前插入 `/goal`。开头独立的 `/goal` 优先于技能选择、排队、steer 和普通消息。
+  `/goal` 打开计划，`/goal <目标>` 启动，`pause`、`resume`、`edit <新目标>`、`clear`
+  为子命令。新任务页只接受启动，先创建线程并写入用户选择的运行配置。控制请求不接收附件，
+  带附件的命令提示用户并保留草稿。
 - Plan、Changes、File、Terminal 面板订阅 `workbenchRevision` 而非 `lastSeq`。右栏收起或 tab
   未激活时这些面板不发请求，重新可见后再拉。流式 Markdown 在 `streaming` 期间跳过 highlight.js，
   回合块使用 `content-visibility: auto`。队列对 409/5xx 按 0.5s 起指数退避，最多 8 次后暂停队首。

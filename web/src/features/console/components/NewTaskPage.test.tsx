@@ -16,6 +16,9 @@ import { useCodeSessionStore } from '../../code-session/state/store'
 import { NEW_TASK_DRAFT_KEY } from '../../code-session/components/Composer'
 import { useViewStore } from '../../workbench/state/view-slice'
 import { NewTaskPage } from './NewTaskPage'
+import { controlGoal } from '../../workbench/api/workbench-api'
+
+vi.mock('../../workbench/api/workbench-api', () => ({ controlGoal: vi.fn() }))
 
 vi.mock('../../code-session/api/threads-api', () => ({
   createThread: vi.fn(),
@@ -134,6 +137,26 @@ describe('NewTaskPage composer delivery', () => {
     expect(send!.getAttribute('aria-label')).toBe('开始任务')
     // The Code/Plan/Review mode cards are gone from the page.
     expect(harness.host.querySelector('.console-new__modes')).toBeNull()
+  })
+
+  it('starts a new thread with one Goal request and opens its plan', async () => {
+    vi.mocked(createThread).mockResolvedValue({
+      thread_id: THREAD, title: 'Goal', created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(), archived: false, running: false, children_active: false
+    })
+    harness = await mountWithProviders(<NewTaskPage />)
+    const node = input(harness.host)
+    await type(node, '/goal pause')
+    await pressEnter(node)
+    expect(createThread).not.toHaveBeenCalled()
+    expect(node.value).toBe('/goal pause')
+    await type(node, '/goal verify the API')
+    await pressEnter(node)
+    await settle()
+    expect(controlGoal).toHaveBeenCalledWith(THREAD, { action: 'start', goal: 'verify the API' })
+    expect(startTurn).not.toHaveBeenCalled()
+    expect(useCodeSessionStore.getState()).toMatchObject({ activeThreadId: THREAD, activePanel: 'plan', rightCollapsed: false })
+    expect(useViewStore.getState().view).toBe('code')
   })
 
   it('Enter creates the thread, starts the first turn and lands on the canvas', async () => {

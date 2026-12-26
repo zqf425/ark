@@ -9,6 +9,8 @@
 
 use std::sync::Arc;
 
+pub(crate) mod goals;
+
 use ark_agent::CancelToken;
 use ark_common::{ThreadId, TurnId};
 use ark_contract::{TurnSummary, MAX_TURN_TEXT_BYTES};
@@ -115,7 +117,8 @@ async fn start_turn_as_inner(
     run_pre_start_hook(state, thread_id, turn_id, &source).await?;
     let attachment_ids =
         crate::service::authorize_turn_attachments(state, thread_id, requested_attachments).await?;
-    let registration = register_turn(state, thread_id, turn_id, &cancel, expected_epoch).await?;
+    let registration =
+        register_turn(state, thread_id, turn_id, &cancel, expected_epoch, None).await?;
     name_user_thread(state, thread_id, &source, &raw_text).await;
     let job = TurnJob {
         thread_id,
@@ -178,6 +181,7 @@ async fn register_turn(
     turn_id: TurnId,
     cancel: &CancelToken,
     expected_epoch: Option<TurnId>,
+    goal: Option<goals::Wake>,
 ) -> ark_common::Result<crate::state::TurnRegistration> {
     // The gate covers the in-memory registry decision only (AGENTS 7.5): the
     // slot it hands out is what makes a concurrent delete or rewind refuse, so
@@ -189,6 +193,9 @@ async fn register_turn(
                 ark_common::ArkErrorCode::Conflict,
                 "turn lifecycle changed while the automatic follow-up was waiting",
             ));
+        }
+        if let Some(wake) = goal {
+            wake.check(state, thread_id)?;
         }
         if state.is_shutting_down() {
             return Err(ark_common::ArkError::new(
@@ -214,6 +221,9 @@ async fn register_turn(
                 format!("thread already has a running turn: {running}"),
             ));
         };
+        // Clear the previous suppression in the same critical section as
+        // registration. Never undo an interrupt arriving during the store read.
+        state.continuations.allow(thread_id);
         registration
     };
     // Existence check outside the gate: a registered slot already answers
@@ -225,7 +235,6 @@ async fn register_turn(
         state.turns.release(thread_id, turn_id);
         return Err(error);
     }
-    state.continuations.allow(thread_id);
     Ok(registration)
 }
 
@@ -275,6 +284,10 @@ impl TurnSupervisor {
 
 /// Run the turn in the background and fold the outcome back into the registry.
 pub fn spawn_turn(state: AppState, job: TurnJob) {
+    spawn_registered(state, job, false);
+}
+
+fn spawn_registered(state: AppState, job: TurnJob, goal: bool) {
     let supervisor = TurnSupervisor::from_job(&job);
     let runner = Arc::clone(&state.runner);
     tokio::spawn(async move {
@@ -303,7 +316,11 @@ pub fn spawn_turn(state: AppState, job: TurnJob) {
             return;
         }
         state.turns.finish(supervisor.turn_id, &end);
-        schedule_after_turn(state, supervisor, end).await;
+        if goal {
+            goals::settle(&state, supervisor.thread_id, supervisor.turn_id, &end).await;
+        } else {
+            schedule_after_turn(state, supervisor, end).await;
+        }
     });
 }
 

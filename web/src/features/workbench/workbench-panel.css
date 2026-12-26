@@ -186,6 +186,47 @@
   overflow-wrap: anywhere;
 }
 
+.ark-plan__goal {
+  display: grid;
+  gap: var(--ark-space-2);
+  padding-bottom: var(--ark-space-3);
+  border-bottom: 1px solid var(--ark-border-muted);
+}
+
+.ark-plan__goal p {
+  margin: 0;
+  color: var(--ark-text-dim);
+  font-size: var(--ark-fs-meta);
+  line-height: 1.5;
+}
+
+.ark-plan__goal .ark-panel__actions {
+  flex-wrap: wrap;
+}
+
+.ark-plan__goal .ark-panel__label,
+.ark-plan__progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ark-space-2);
+}
+
+.ark-plan__goal .ark-field__input {
+  width: 5em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ark-plan__progress {
+  font-size: var(--ark-fs-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--ark-text-dim);
+}
+
+.ark-plan__progress.is-active strong { color: var(--ark-accent); }
+.ark-plan__progress.is-blocked strong { color: var(--ark-error); }
+.ark-plan__progress.is-completed strong { color: var(--ark-ok); }
+
 .ark-plan__todo {
   display: flex;
   align-items: center;
