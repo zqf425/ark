@@ -1,29 +1,16 @@
 [CmdletBinding()]
-param()
+param(
+    [switch]$Changed,
+    [switch]$Staged
+)
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
-# Keep in sync with AGENTS.md section 4: the repo-wide limit is 1000 lines.
-# No file may exceed it; the previous single grandfathered entry
-# (crates/ark-agent/src/service/reactor.rs) was split back under the limit.
-$exceptions = [System.Collections.Generic.HashSet[string]]::new([string[]]@())
-$violations = [System.Collections.Generic.List[string]]::new()
-
-Get-ChildItem -Path (Join-Path $root 'crates'), (Join-Path $root 'apps') -Recurse -File -Filter '*.rs' |
-    ForEach-Object {
-        $relative = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
-        $lineCount = (Get-Content -LiteralPath $_.FullName).Count
-        if ($lineCount -gt 1000 -and -not $exceptions.Contains($relative)) {
-            $violations.Add("[max-lines] $relative has $lineCount lines (limit: 1000)")
-        }
-        if ((Get-Content -Raw -LiteralPath $_.FullName) -match 'pub use \*;') {
-            $violations.Add("[no-glob-reexport] $relative exports a glob")
-        }
-    }
-
-if ($violations.Count -gt 0) {
-    $violations | ForEach-Object { Write-Error $_ }
-    exit 1
+# Use the same file classification, line counter and reporting as the renderer.
+$arguments = @((Join-Path $PSScriptRoot 'check-code-size.mjs'), '--rust')
+if ($Changed) { $arguments += '--changed' }
+if ($Staged) { $arguments += '--staged' }
+& node @arguments
+if ($LASTEXITCODE -ne 0) {
+    throw "Rust architecture check failed (exit $LASTEXITCODE)."
 }
-
 Write-Host 'Architecture checks passed.'

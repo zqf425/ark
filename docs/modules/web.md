@@ -7,6 +7,10 @@
 
 ## 约束
 
+- 规模检查与 Rust 共用 [分级规则](../requirements/ai-friendly-engineering-foundation.md)。
+  TSX 文件和组件函数分别评估，组件内事件处理仍按业务函数评估。生成目录只豁免规模，
+  `check:rules` 仍验证其生成头并禁止手写重复契约。
+
 - 不手写 Rust 已拥有的 DTO、错误码 union 或类型别名；未建模的请求组合和纯 UI 状态仅放在
   `src/shared/contracts/web-only.ts`。
 - 运行时请求集中在 feature API/client 层；组件不直接裸 `fetch('/v1/...')`。

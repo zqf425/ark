@@ -28,16 +28,38 @@
   desktop job 通过同一脚本执行 Rust host `cargo check`、Node 宿主测试和 Vite 生产构建。
 - `scripts/change-impact.json` 是机器可读的影响矩阵。每条规则声明路径、应阅读的模块设计和最小验证命令；它是辅助导航，不替代修改前阅读实际受影响模块的义务。当前覆盖全部 workspace member（21 个 crate 与 2 个 app 组合）。
 - `scripts/check-change-impact.mjs` 是该矩阵的覆盖自检：解析根 `Cargo.toml` 的 `members`，断言每个 member 至少命中一个 area、每条 area 的设计文档真实存在且声明了验证命令；新增 crate 漏登记会直接失败。运行 `node scripts/check-change-impact.mjs`。
-- `scripts/check-architecture.ps1` 检查 Rust 文件规模和禁止 glob re-export。上限与 `AGENTS.md` 第 4 节一致，为 1000 行；豁免表当前为空（最后一个豁免 `crates/ark-agent/src/service/reactor.rs` 已拆分回限内），超线即失败。
+- `scripts/check-architecture.ps1` 和 `web/scripts/check-hard-rules.mjs` 复用同一个规模检查器。
+  Rust 侧仍拦截 glob re-export，Web 侧仍强制执行 API 边界、UI、样式和契约规则。
 - 工具批次在调用执行器前为每个调用持久化 `ToolCallStarted`，再在获得执行结果后持久化 `ToolCallFinished`。这保证正在执行的副作用在事件日志中可见。
+
+## 分级规模检查（当前实现）
+
+- [阈值配置](../../scripts/code-size-policy.json) 区分推荐值、预警值和硬上限，严格大于阈值才触发。
+  两端共用 `scripts/code-size.mjs` 统计物理行。空文件为 0，LF、CRLF、CR 等价，保留空行和注释，
+  最后的行终止符不增加一行。检查器收集完所有结果再决定退出码。
+- 生产代码覆盖 `crates/`、`apps/` 的 Rust 和 `web/src` 的 TS、TSX、CSS。独立测试优先识别
+  `test/`、`tests/`、Rust 的 `tests.rs`、`*_tests.rs` 及单数形式，前端还识别 `__tests__/`、
+  `*.test.*`、`*.spec.*`。混合源文件仍用生产文件限额。国际化放宽仅限
+  `web/src/shared/i18n/catalogs/` 的词条表。生成目录 `web/src/generated/` 与 Tauri 的 `gen/`
+  免规模检查，生成头、类型真源和契约差异检查照常执行。
+- 前端函数使用 Web 已有的 TypeScript 编译器识别具名函数、Hook、含 JSX 的组件和测试用例。
+  Rust 按 rustfmt 常规函数声明、正文括号及测试属性定位，跳过字符串和注释。宏生成的函数、
+  非标准排版、匿名回调与纯声明式表格仍需人工判断。组件、测试函数只报告预警。
+- `npm run check:size:changed` 对比 HEAD 与工作区，含未跟踪且未忽略的新文件。
+  `npm run check:size:staged` 对比 HEAD 与 Git 索引，部分暂存时不读取未暂存的版本。
+  增量模式以同路径文件及其同名函数为参考，新增或增长且超硬上限的业务函数、Hook 和文件会阻断，
+  存量未增大的问题只告警。重命名按新文件处理。检查不安装 Git 钩子，不写入单独的基线或豁免表。
+- CI 在 Web 依赖安装后用 `npm run check:size` 扫描全仓，完整报告两端。文件超过硬上限或出现
+  Rust glob re-export 时失败。全量检查没有差异基线，函数超长逐一预警。独立运行 Rust 检查只需要
+  PowerShell 和 Node，Web 函数分析依赖 `npm --prefix web ci`，无需另装分析器。
 
 ## 验收与验证
 
 - Rust agent 回归测试证明执行器启动时已存在对应的 `ToolCallStarted`。
 - `verify.ps1` 的每个 scope 必须可独立运行，CI 使用同一脚本而不是重复编写命令。
 - 契约 scope 执行 TypeScript 导出并验证生成物无漂移；web 与 desktop scope 保留各自真实构建/测试，并分别强制执行 typecheck 与 Rust host `cargo check`；core 的严格 Clippy 失败会直接阻断 CI。
-- 架构检查对超长 Rust 文件或 `pub use *` 失败；如未来需要豁免，必须在脚本中显式登记并说明理由，保持可审查。
-- 影响矩阵自检对未覆盖的 workspace member、缺失的设计文档或空验证命令失败；门禁口径（1000 行）与 `AGENTS.md`、`web/scripts/check-hard-rules.mjs` 保持一致。
+- `node --test scripts/code-size.test.mjs` 验证阈值、换行、分类、生成目录、函数和 Git 部分暂存。
+- 影响矩阵自检对未覆盖的 workspace member、缺失的设计文档或空验证命令失败。
 
 ## 后续待决
 

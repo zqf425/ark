@@ -20,6 +20,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
+      # Report both languages even when one hard limit would stop its scope.
+      - run: npm run check:size
       - shell: pwsh
         run: ./scripts/verify.ps1 -Scope core
       - shell: pwsh

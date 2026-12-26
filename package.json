@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.4.5",
   "scripts": {
+    "check:size": "node scripts/check-code-size.mjs",
+    "check:size:changed": "node scripts/check-code-size.mjs --changed",
+    "check:size:staged": "node scripts/check-code-size.mjs --staged",
     "dev": "npm --prefix apps/ark-desktop run dev",
     "build": "npm --prefix apps/ark-desktop run build --"
   }

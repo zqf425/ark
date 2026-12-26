@@ -1,0 +1,16 @@
+{
+  "files": {
+    "rust":     { "recommended": 500, "warning": 800,  "maximum": 1000 },
+    "ts":       { "recommended": 400, "warning": 600,  "maximum": 1000 },
+    "tsx":      { "recommended": 500, "warning": 800,  "maximum": 1000 },
+    "css":      { "recommended": 800, "warning": 1000, "maximum": 1500 },
+    "test":     { "recommended": 800, "warning": 1000, "maximum": 1500 },
+    "messages": { "warning": 1500 }
+  },
+  "functions": {
+    "business":  { "recommended": 50,  "maximum": 80 },
+    "hook":      { "recommended": 80,  "maximum": 150 },
+    "component": { "recommended": 150, "warning": 300 },
+    "test":      { "recommended": 100, "warning": 100 }
+  }
+}

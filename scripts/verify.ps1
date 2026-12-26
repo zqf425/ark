@@ -351,6 +351,7 @@ function Invoke-CoreChecks {
 }
 
 function Invoke-WebChecks {
+    Invoke-CheckedNative node @('--test', 'scripts/code-size.test.mjs')
     Invoke-CheckedNative npm @('--prefix', 'web', 'test')
     Invoke-CheckedNative npm @('--prefix', 'web', 'run', 'typecheck')
     Invoke-CheckedNative npm @('--prefix', 'web', 'run', 'check:rules')

@@ -1,16 +1,12 @@
-/**
- * Local approximation of the CI gates in design §7.10.2.
- *
- * Runs without extra dependencies so it works before `npm install`. CI replaces
- * this with eslint + the generated-contract diff check, but the rules themselves
- * must be identical; this script is the executable statement of them.
- */
+// The local web gate and CI share this entry point. The function-size
+// check reuses the TypeScript compiler installed with the renderer.
+import { inspectSize, reportSize } from '../../scripts/code-size.mjs'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
 const ROOT = process.cwd()
 const SRC = join(ROOT, 'src')
-const MAX_LINES = 1000
+const sizes = []
 
 /** @type {{rule: string, file: string, detail: string}[]} */
 const violations = []
@@ -33,13 +29,9 @@ const toPosix = (p) => relative(ROOT, p).split(sep).join('/')
 for (const file of files) {
   const rel = toPosix(file)
   const source = readFileSync(file, 'utf8')
-  const lines = source.split('\n')
-
-  // Rule 1: single file <= 1000 lines (eslint-max-lines equivalent; matches the
-  // repo-wide AGENTS.md limit).
-  if (lines.length > MAX_LINES) {
-    violations.push({ rule: 'max-lines', file: rel, detail: `${lines.length} 行 > ${MAX_LINES}` })
-  }
+  // Exemptions apply only to size. Even generated files must pass the
+  // contract, API boundary and UI checks below.
+  sizes.push(...inspectSize('web/' + rel, source))
 
   // Rule 2: no bare `fetch(` outside features/<x>/api and shared/api.
   const isApiLayer = /^src\/features\/[^/]+\/api\//.test(rel) || rel.startsWith('src/shared/api/')
@@ -158,7 +150,8 @@ for (const file of walk(contractsDir)) {
   }
 }
 
-if (violations.length > 0) {
+const oversize = reportSize(sizes)
+if (violations.length > 0 || oversize) {
   console.error('web 硬约束检查失败：')
   for (const v of violations) console.error(`  [${v.rule}] ${v.file} — ${v.detail}`)
   process.exit(1)
