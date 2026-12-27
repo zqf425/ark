@@ -122,10 +122,16 @@ impl ProviderService for Providers {
 
     fn context_window_for(
         &self,
-        _id: Option<&str>,
-        _model: Option<&str>,
+        id: Option<&str>,
+        model: Option<&str>,
     ) -> Option<ark_contract::ProviderContextWindow> {
-        None
+        (id == Some("known") && model == Some("small")).then(|| {
+            ark_contract::ProviderContextWindow {
+                model: "small".into(),
+                context_window_tokens: Some(4096),
+                compaction_threshold_tokens: Some(ark_common::compaction_threshold(4096, 3072)),
+            }
+        })
     }
 }
 
@@ -161,3 +167,62 @@ mod list_and_projection_tests;
 mod runtime_override_tests;
 mod speech_provider_tests;
 mod workspace_tests;
+
+#[tokio::test]
+async fn manual_compaction_uses_the_selected_models_threshold_and_preserves_history_on_rejection() {
+    let dir = test_dir("manual-budget");
+    let state = state(dir.path());
+    let thread_id = state
+        .store
+        .create_thread("compact")
+        .await
+        .unwrap()
+        .thread_id;
+    let turn_id = TurnId::new();
+    let item = ark_contract::ThreadItem::new(turn_id, ark_contract::ItemKind::UserMessage)
+        .with_text("original goal")
+        .completed();
+    state
+        .store
+        .append_event(
+            thread_id,
+            ark_contract::RuntimeEvent::ItemCreated {
+                seq: 0,
+                thread_id,
+                turn_id,
+                timestamp: chrono::Utc::now(),
+                item,
+            },
+        )
+        .await
+        .unwrap();
+    state
+        .store
+        .set_thread_runtime(
+            thread_id,
+            ark_contract::ThreadRuntimeSettings {
+                provider_id: Some("known".into()),
+                model: Some("small".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let error = crate::service::ensure_checkpoint(&state, thread_id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ark_common::ArkErrorCode::ValidationError);
+    let items = state.store.read_items(thread_id).await.unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(ark_agent::model_history(&items)[0].content, "original goal");
+
+    state
+        .store
+        .set_thread_runtime(thread_id, Default::default())
+        .await
+        .unwrap();
+    crate::service::ensure_checkpoint(&state, thread_id)
+        .await
+        .expect("reservation released");
+}

@@ -70,7 +70,9 @@
 - 手动 `/compact` 在 gate 内通过 `TurnRegistry::reserve_compaction` 预留线程压缩位，活动回合或已有
   压缩预留时返回 `Conflict`；预留同时阻止新回合与第二次压缩，随后释放 gate，全量历史读取、checkpoint
   生成和持久 Notice 写入均在磁盘 I/O 期间不持 gate。RAII 守卫在成功、错误和取消路径都释放预留。
-  手动路径复用 `ark_agent::model_history` 与 checkpoint 提取规则，并按当前 provider 阈值限制 checkpoint；
+  手动路径复用 `ark_agent::model_history` 与 checkpoint 提取规则，按 `ProviderService::context_window_for`
+  返回的当前模型压缩阈值扣除 1024 token 安全余量。没有可用模型时按共享默认窗口计算。
+  无可用事实或预算容不下最小有效摘要时返回 `ValidationError`，不写 Notice，不推进回放边界。
   下一回合的完整请求预算仍由自动压缩按实际工具 schema 和动态 seed 计算。
 - `/v1/shutdown`、Ctrl-C 和任务 panic 走同一收敛流程：先阻止新的 completion wakeup，再取消待调度
   continuation 与活动回合，等待有限时间、落终态并清理 registry。终态补偿的日志回放、缺失

@@ -1,44 +1,98 @@
+use std::collections::{HashMap, HashSet};
+
 use super::{tool_evidence::truncate_middle, MAX_FAILURE_LINE_CHARS};
 
-/// Append one failure line, collapsing numeric variants of an entry already
-/// present instead of spending a new quota slot on them. Counting misses like
-/// `actionCount=27, actual 28` re-fire per module and per rerun; session
-/// cb274b9d filled its `[failed attempts]` section with near-duplicates.
-///
-/// The match key strips any `(repeated xN)` counter first: the same diagnostic arriving
-/// through a different channel (tool result vs. an absorbed checkpoint whose
-/// entry was already bumped) must still merge, or the counter semantics break
-/// down into duplicate entries (review findings S2/S3).
-///
-/// Takes a `&mut Vec<String>`, a diagnostic `&str` and a `usize` character
-/// limit. Updates the list in place and returns `()`.
-pub(super) fn push_failure(vec: &mut Vec<String>, line: &str, max_chars: usize) {
-    let line = truncate_middle(line, max_chars);
-    let key = failure_match_key(&line);
-    if let Some(existing) = vec
-        .iter_mut()
-        .find(|existing| failure_match_key(existing) == key)
-    {
-        bump_failure_count(existing);
-        return;
+/// The ordered rows keep the first spelling of a diagnostic. All passes use
+/// the same bounded, normalized key, including a later checkpoint absorption.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(super) struct FailureLog {
+    pub(super) rows: Vec<(String, String)>,
+    by_key: HashMap<String, usize>,
+}
+
+impl FailureLog {
+    /// Add a diagnostic (&str). Absorbed checkpoint rows already include the
+    /// occurrences they summarize. Return the cached match key (&str).
+    pub(super) fn add(&mut self, line: &str, absorbed: bool) -> &str {
+        let (bare, count) = strip_failure_counter(line);
+        let mut line = truncate_middle(bare, MAX_FAILURE_LINE_CHARS);
+        let key = failure_match_key(&line);
+        if count > 1 {
+            line.push_str(&format!(" (repeated x{count})"));
+        }
+        let index = self.insert(key, line, absorbed);
+        &self.rows[index].0
     }
-    vec.push(line);
+
+    /// Merge an extracted key and diagnostic (String, String), returning the
+    /// row index (usize). Absorption restores status without adding occurrences.
+    pub(super) fn insert(&mut self, key: String, line: String, absorbed: bool) -> usize {
+        if let Some(&index) = self.by_key.get(&key) {
+            if !absorbed {
+                let (_, incoming) = strip_failure_counter(&line);
+                bump_failure_count(&mut self.rows[index].1, incoming.max(1));
+            }
+            return index;
+        }
+        let index = self.rows.len();
+        self.by_key.insert(key.clone(), index);
+        self.rows.push((key, line));
+        index
+    }
+}
+
+/// A successful retry resolves a diagnostic only when no other tool
+/// signature still owns it. Track owner counts instead of scanning all other
+/// signatures for every line of each successful retry.
+#[derive(Default)]
+pub(super) struct PendingFailures {
+    by_signature: HashMap<String, HashSet<String>>,
+    owners: HashMap<String, usize>,
+}
+
+impl PendingFailures {
+    /// Update pending keys for a signature (String) and its &FailureLog.
+    /// Add newly resolved keys to &mut HashSet<String> and return ().
+    pub(super) fn observe(
+        &mut self,
+        signature: String,
+        failures: &FailureLog,
+        resolved: &mut HashSet<String>,
+    ) {
+        if !failures.rows.is_empty() {
+            let owned = self.by_signature.entry(signature).or_default();
+            for (key, _) in &failures.rows {
+                if owned.insert(key.clone()) {
+                    *self.owners.entry(key.clone()).or_default() += 1;
+                }
+            }
+            return;
+        }
+        if let Some(keys) = self.by_signature.remove(&signature) {
+            for key in keys {
+                if let Some(count) = self.owners.get_mut(&key) {
+                    *count -= 1;
+                    if *count == 0 {
+                        self.owners.remove(&key);
+                        resolved.insert(key);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Collapse digit runs to a placeholder so numeric variants compare equal —
 /// but only in counting contexts (`count=`, `actual 28`, `got 27`). Semantic
 /// numbers elsewhere (error codes `A3`/`A4`, HTTP statuses `401`/`500`, asset
 /// versions `v2`/`v3`) must stay distinct: they are exactly what tells the
-/// next model which case not to repeat (review M3). The trailing `(repeated xN)`
-/// counter is stripped first so entries bumped in an earlier generation still
-/// match their bare form arriving from another channel (review S2/S3).
+/// next model which case not to repeat (review M3).
 ///
 /// Takes a diagnostic `&str` and returns its normalized `String` key.
-pub(super) fn failure_match_key(line: &str) -> String {
-    let (bare, _) = strip_failure_counter(line);
-    // Raw journal rows and previously rendered rows must converge on the same
-    // bounded representation before numeric normalization.
-    let lower = truncate_middle(bare, MAX_FAILURE_LINE_CHARS).to_ascii_lowercase();
+fn failure_match_key(line: &str) -> String {
+    // The caller has already removed the counter and applied the shared
+    // head/tail bound before this one normalization pass.
+    let lower = line.to_ascii_lowercase();
     let chars: Vec<char> = lower.chars().collect();
     let mut normalized = String::with_capacity(lower.len());
     let mut index = 0usize;
@@ -133,7 +187,10 @@ fn strip_failure_counter(entry: &str) -> (&str, u32) {
 /// Bump or add the trailing occurrence counter on a collapsed failure entry.
 /// A bare entry already represents one occurrence, so the first merge shows
 /// `(repeated x2)`; an existing counter increments.
-fn bump_failure_count(entry: &mut String) {
+fn bump_failure_count(entry: &mut String, incoming: u32) {
     let (text, count) = strip_failure_counter(entry);
-    *entry = format!("{text} (repeated x{})", count.max(1) + 1);
+    *entry = format!(
+        "{text} (repeated x{})",
+        count.max(1).saturating_add(incoming)
+    );
 }

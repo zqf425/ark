@@ -23,10 +23,10 @@
 2. 项目指令、skill、用户 memory、委派策略、完成收件箱和持久计划等动态系统上下文不得被 checkpoint
    折叠；它们仍不进入 prompt-cache 静态前缀。
 3. 自动压缩后的完整请求估算必须低于触发阈值，并为估算误差保留 1024 token 安全余量；工具 schema、
-   system 前缀、保护上下文、staged steering、checkpoint、计划重述、最近尾部、消息与请求 framing
+   system 前缀、保护上下文、待发送的追加指令和子任务结果、checkpoint、计划重述、最近尾部、消息与请求 framing
    都必须计入同一预算。
 4. 最近尾部按 token 预算和消息条数上限共同约束，切分保留完整 tool call/result 配对，不产生孤儿结果。
-5. checkpoint 保持零额外模型调用；摘要失败、空摘要和摘要模型费用不属于当前实现的失败路径。
+5. checkpoint 保持零额外模型调用。没有可用事实或无法保留最小有效摘要时，不得写入占位标题覆盖回放边界。
 6. 微压缩只在预算装不下请求的尾部时执行，且必须晚于 checkpoint 提取：它只缩短过期成功工具结果，
    保留最近 3 条工具结果与全部失败结果，不拆散 tool call/result；原始输出仍只由权威事件日志保存。
    先缩短会让保留尾部指纹失配并让 typed 证据摘要到截断标记。
@@ -59,6 +59,8 @@
 8. 自动压缩持久化带 `ContextCheckpoint` 标记的 Notice；手动压缩使用相同历史投影与 checkpoint 提取
    规则，按当前 provider 阈值约束 checkpoint。手动路径不预知下一回合的工具 schema 与动态 seed，因此
    完整请求预算仍由下一回合的自动压缩负责。
+9. 已有 checkpoint 的后缀为空或只有一条请求时，允许按当前预算重绘更短的摘要。当前请求保留原文，
+   新边界吸收该请求以供下一回合回放。若移除零条对话行且仍然超限，停止重复折叠。
 
 ## 信息保真
 
@@ -80,10 +82,15 @@
 1. handler 解析线程 id 后调用 `service::compaction::ensure_checkpoint`，不在 HTTP 层执行历史编排。
 2. service 短暂持有 `workspace_gate`，通过 `TurnRegistry::reserve_compaction` 检查活动回合和已有压缩，
    冲突返回 `Conflict`，成功取得 RAII 预留位后立即释放 gate。
-3. 读取线程 provider 配置、全部 durable items，生成并持久化 marked checkpoint；成功、失败和取消路径
-   都由预留守卫释放线程。
+3. 通过 `ProviderService::context_window_for` 读取线程当前模型阈值，与实际回合使用同一选择和兜底规则。
+   读取全部 durable items，成功时持久化 marked checkpoint。没有可用事实、预算仅够标题或装不下必要请求
+   时返回校验错误并保留原边界。成功、失败和取消路径都由预留守卫释放线程。
 
 ## 验收
+
+- 八条子任务结果同时到达时，实际请求只包含每条结果一次，预算规划计入全部结果并保留安全余量。
+- 切换到较小窗口后，仅含旧摘要和一条新请求的历史可重新压缩，仍可回放原始目标与最新请求。
+- 失败行按规范化键索引，多个消息中的重复次数正确相加，重新吸收已压缩历史不重复计数。
 
 - 巨型工具 schema、超长 system 前缀和巨型最近工具结果下，自动压缩要么得到低于阈值的完整请求，
   要么明确返回预算耗尽，不出现压缩后继续超限调用。

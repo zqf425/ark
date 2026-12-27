@@ -474,3 +474,153 @@ fn checkpoint_yields_space_to_the_minimum_legal_tail() {
     assert_eq!(reactor.history.last().unwrap().content, last.content);
     assert!(reactor.estimate_request(&reactor.request()) <= 2000 - 1024);
 }
+
+#[test]
+fn compaction_counts_staged_child_results_once_when_planning_the_tail() {
+    let mut r = reactor(Arc::new(MemoryWriter::new()));
+    r.machine = TurnMachine::new(crate::domain::TurnLimits {
+        context_limit_tokens: 6200,
+        ..Default::default()
+    });
+    r.history = vec![ModelMessage::system("rules")];
+    for i in 0..12 {
+        r.history.push(ModelMessage::user(format!(
+            "old user {i} {}",
+            "test ".repeat(270)
+        )));
+        r.history.push(ModelMessage::assistant(format!(
+            "answer {i} {}",
+            "text ".repeat(270)
+        )));
+    }
+    r.history.push(ModelMessage::user("please continue"));
+    for i in 0..8 {
+        r.staged_notices.push(NoticeEntry {
+            text: format!("[child result {i}] {}", "\u{5b8c}\u{6210}".repeat(192)),
+            notification_ids: vec![format!("child:{i}")],
+        });
+    }
+
+    let (removed, _, _) = r.compact_history(12);
+    assert!(removed > 0);
+    let actual = r.estimate_request(&r.request());
+    assert!(actual <= 6200 - 1024, "actual request costs {actual}");
+    assert_eq!(actual, r.estimate_live_prompt());
+    assert_eq!(
+        r.request()
+            .messages
+            .iter()
+            .filter(|m| m.content.starts_with("[child result"))
+            .count(),
+        8
+    );
+    assert_eq!(r.staged_notices.len(), 8);
+    assert!(r
+        .history
+        .iter()
+        .all(|m| !m.content.starts_with("[child result")));
+}
+
+#[tokio::test]
+async fn compaction_can_shrink_a_checkpoint_before_one_new_request_and_replay_it() {
+    let writer = Arc::new(MemoryWriter::new());
+    let mut r = reactor(writer.clone());
+    r.machine = TurnMachine::new(crate::domain::TurnLimits {
+        context_limit_tokens: 2000,
+        ..Default::default()
+    });
+    let previous = (0..36)
+        .map(|i| ModelMessage::user(format!("request {i} {}", "facts ".repeat(94))))
+        .collect::<Vec<_>>();
+    let old = crate::context::ContextCheckpoint::from_compaction_history(&previous).render();
+    let new_request = ModelMessage::user("inspect the new workspace");
+    r.history = vec![
+        ModelMessage::system("rules"),
+        ModelMessage::system(old),
+        new_request.clone(),
+    ];
+    assert!(r.estimate_live_prompt() >= 2000);
+    let input = r.compact(12).await.unwrap();
+    assert!(matches!(
+        step(crate::domain::TurnState::Compacting, &input),
+        Action::CallModel { .. }
+    ));
+    assert!(r.estimate_live_prompt() <= 2000 - 1024);
+    assert_eq!(r.history.last(), Some(&new_request));
+    let items = writer
+        .recorded()
+        .into_iter()
+        .filter_map(|event| match event {
+            ark_contract::RuntimeEvent::ItemCreated { item, .. }
+                if item.is_context_checkpoint() =>
+            {
+                Some(item)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let replay = crate::context::model_history(&items);
+    assert_eq!(replay.len(), 1);
+    assert!(replay[0].content.contains("request 0 "));
+    assert!(replay[0].content.contains("inspect the new workspace"));
+}
+
+#[tokio::test]
+async fn compaction_does_not_repeat_an_impossible_fold_or_persist_a_placeholder() {
+    let writer = Arc::new(MemoryWriter::new());
+    let mut r = reactor(writer.clone());
+    r.machine = TurnMachine::new(crate::domain::TurnLimits {
+        context_limit_tokens: 1200,
+        ..Default::default()
+    });
+    r.history = vec![
+        ModelMessage::user("first goal ".repeat(700)),
+        ModelMessage::assistant("x".repeat(350)),
+        ModelMessage::user("latest request ".repeat(11)),
+    ];
+    let original = r.history.clone();
+    let input = r.compact(12).await.unwrap();
+    assert_eq!(r.history, original);
+    assert!(matches!(
+        step(crate::domain::TurnState::Compacting, &input),
+        Action::Finish { .. }
+    ));
+    assert!(!writer.recorded().iter().any(|event| matches!(event,
+        ark_contract::RuntimeEvent::ItemCreated{item,..} if item.is_context_checkpoint())));
+}
+
+#[test]
+fn compaction_many_failure_keys_keep_order_counts_and_absorbed_evidence() {
+    let data = (1000..2000)
+        .map(|i| format!("error: E{i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let first = crate::context::ContextCheckpoint::from_compaction_history(&[
+        ModelMessage::assistant(data),
+        ModelMessage::assistant("error: E1999\nerror: E1999"),
+    ])
+    .render();
+    assert!(first.contains("error: E1999 (repeated x3)"));
+    assert!(first.find("error: E1998").unwrap() < first.find("error: E1999").unwrap());
+    assert!(!first.contains("error: E1000"));
+    let next = crate::context::ContextCheckpoint::from_compaction_history(&[
+        ModelMessage::system(first),
+        ModelMessage::assistant("error: E1999"),
+    ])
+    .render();
+    assert!(next.contains("error: E1999 (repeated x4)"));
+}
+
+#[test]
+fn compaction_bounds_a_structured_user_goal_without_reserving_it_twice() {
+    let messages = [
+        ModelMessage::user(format!("Goal: BEGIN-{}-END", "x".repeat(20_000))),
+        ModelMessage::user("continue"),
+    ];
+    let checkpoint = crate::context::ContextCheckpoint::from_compaction_history(&messages);
+    let estimator = TokenEstimator::new();
+    let text = checkpoint.render_for_compaction(100, &estimator).unwrap();
+    assert!(text.contains("BEGIN-") && text.contains("-END") && text.contains("continue"));
+    assert!(estimator.estimate_text(&text) <= 100);
+    assert_eq!(checkpoint.render_with_token_limit(0), "");
+}

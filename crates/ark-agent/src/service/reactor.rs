@@ -517,7 +517,7 @@ impl Reactor {
 
     fn request(&self) -> ModelRequest {
         ModelRequest {
-            messages: self.request_messages(),
+            messages: self.request_messages(&self.history),
             tools: self.tools_schema.clone(),
             temperature: self.temperature,
             max_tokens: self.max_tokens,
@@ -529,8 +529,8 @@ impl Reactor {
     /// the in-flight round, then the per-turn dynamic tail. Split out so a
     /// caller that already built the request can refresh only the messages
     /// after the history changed.
-    fn request_messages(&self) -> Vec<ModelMessage> {
-        let mut messages = self.history.clone();
+    fn request_messages(&self, history: &[ModelMessage]) -> Vec<ModelMessage> {
+        let mut messages = history.to_vec();
         messages.extend(self.staged_messages());
         // Child results are system context: they ride the request but are never
         // presented to the model as something the user said.

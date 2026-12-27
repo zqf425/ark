@@ -168,8 +168,14 @@ HTTP 侧批准一条策略表明确拒绝的调用。
   `上下文长度|窗口|上限` 与 `prompt is too long`）；`too many tokens`、`reduce the length`、`输入长度`
   这类只谈体积的措辞必须与 context/上下文共现才算，429、rate limit、TPM 与 quota 一律不算——为它们
   折叠历史是不可逆的损失且毫无收益。
-- 压缩按完整请求估算分配预算：静态 system 前缀、动态保护上下文、工具 schema、staged steering、
-  checkpoint、计划重述、最近尾部、消息/请求 framing 和 1024 token 安全余量都计入同一阈值。
+- 实际请求、完整估算与压缩规划共用请求消息构造。固定开销包括静态 system 前缀、动态保护上下文、
+  工具 schema、待发送的追加指令与子任务结果。checkpoint、计划重述、最近尾部、消息/请求 framing
+  和 1024 token 安全余量都计入同一阈值，规划不会确认或消费子任务结果。
+- 已有生成的 checkpoint 且其后仅有一条新请求或没有对话行时，允许收紧旧摘要。新请求在内存中
+  原样保留，持久摘要继续包含它。此时可移除零条对话行，仍要写入更短的有效边界。
+  若移除零条后仍超限，直接以 `ContextExhausted` 终止，避免重复尝试相同输入。
+- 预算不足以保留有效内容或原始与最新的用户请求时，保留现有边界。裁剪时先为这两条有界请求和
+  候选事实中的最新目标、约束预留空间，再按原优先级和顺序填充其他行。
 - 最近尾部同时受 `keep_recent_messages` 与剩余 token 预算约束，在预算内选择最大合法后缀；不能以
   孤立 `Tool` 结果开头，必要时回退到声明调用的 assistant 行。若连合法最小尾部与 checkpoint 都无法装下，
   不生成空边界，交由预算状态机返回 `ContextExhausted`。
@@ -181,7 +187,9 @@ HTTP 侧批准一条策略表明确拒绝的调用。
 - 同一回合的正文 delta 与 reasoning delta 使用各自稳定的 item ID；两类内容不得合并为同一个渲染条目，
   以保证默认折叠的 reasoning 不会遮蔽用户可见正文。
 - 每个模型轮次创建的正文和 reasoning 条目在该轮结算时写入最终文本并完成；失败、取消和其它回合终态也会完成仍打开的条目，工具循环的下一轮使用新的 item ID。正文条目以 provider 最终响应文本为权威：即使已流式输出过 delta，完成条目也替换为最终文本；provider 不输出 delta 但最终文本非空时，仍创建并完成正文条目。
-- checkpoint 的用户请求、结构化事实和标识符去重使用伴随 `Vec` 的 `HashSet`，保持原有顺序与输出语义，避免长历史上反复 `Vec::contains` 的平方级扫描。
+- checkpoint 的用户请求、结构化事实和标识符去重使用伴随 `Vec` 的 `HashSet`。失败诊断用规范化键索引
+  有序行，跨消息累加实际出现次数，吸收已生成的摘要不重复计数。按工具签名维护未解决诊断的归属，
+  只有最后一个相关签名成功后，才把该诊断归入已解决记录。
 - 工具批次在任何执行器启动前持久化全部 `ToolCallStarted`。若后续 Started/Finished 追加失败，reactor 只对已经 durable 的 Started 调用尽力补写配对 Finished，避免重放留下永久孤儿；补偿失败保留原始存储错误。
 - reactor 在回合开始时从注入的 `ModelClient` 取 `provider:model` 快照（`model_label_of`），盖在开场的
   `UserMessage` item 与 steer 补写的用户 item 上（`ThreadItem.model`）：标签是回合时快照，模型切换只影响

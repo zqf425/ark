@@ -5,7 +5,7 @@ use ark_ports::{ModelMessage, ModelRole};
 mod failure_merge;
 mod sections;
 mod tool_evidence;
-use failure_merge::{failure_match_key, push_failure};
+use failure_merge::{FailureLog, PendingFailures};
 use sections::{recent, recent_refs, CheckpointSection};
 use tool_evidence::{tool_call_evidence, tool_result_evidence, tool_signature, truncate_middle};
 
@@ -50,7 +50,7 @@ pub struct ContextCheckpoint {
     /// Short identifiers (quoted values, build ids, `key=value`).
     identifiers: Vec<String>,
     /// Failure evidence: errors, rejected attempts, stack-trace lines.
-    failures: Vec<String>,
+    failures: FailureLog,
     /// Bounded typed evidence from tool calls and their results.
     tool_evidence: Vec<String>,
     /// Failure keys superseded by a later successful identical tool call.
@@ -77,7 +77,7 @@ impl ContextCheckpoint {
     pub fn from_messages(messages: &[ModelMessage]) -> Self {
         let mut out = Self::default();
         let mut call_signatures = std::collections::HashMap::<String, String>::new();
-        let mut failed_by_signature = std::collections::HashMap::<String, Vec<String>>::new();
+        let mut pending = PendingFailures::default();
         for message in messages {
             let text = message.content.as_str();
             if is_generated_checkpoint(message) {
@@ -87,11 +87,15 @@ impl ContextCheckpoint {
             // A tool row's identifiers are dropped on purpose (see below), so
             // the per-line pass must not pay for extracting them.
             let extracted = Self::from_texts_inner([text], message.role != ModelRole::Tool);
-            let failure_keys: Vec<String> = extracted
-                .failures
-                .iter()
-                .map(|line| failure_match_key(line))
-                .collect();
+            if let ModelRole::Tool = message.role {
+                let signature = message
+                    .tool_call_id
+                    .as_ref()
+                    .and_then(|id| call_signatures.get(id))
+                    .cloned()
+                    .unwrap_or_else(|| message.name.clone().unwrap_or_else(|| "tool".into()));
+                pending.observe(signature, &extracted.failures, &mut out.resolved_failures);
+            }
             out.merge(extracted);
             if let ModelRole::User = message.role {
                 for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
@@ -114,33 +118,6 @@ impl ContextCheckpoint {
                 );
             }
             if message.role == ModelRole::Tool {
-                let signature = message
-                    .tool_call_id
-                    .as_ref()
-                    .and_then(|id| call_signatures.get(id))
-                    .cloned()
-                    .unwrap_or_else(|| message.name.clone().unwrap_or_else(|| "tool".into()));
-                if failure_keys.is_empty() {
-                    if let Some(keys) = failed_by_signature.remove(&signature) {
-                        for key in keys {
-                            // The same diagnostic can be produced by different
-                            // tools. Resolve it only after no other unresolved
-                            // signature still owns that failure line.
-                            if !failed_by_signature
-                                .values()
-                                .flatten()
-                                .any(|pending| pending == &key)
-                            {
-                                out.resolved_failures.insert(key);
-                            }
-                        }
-                    }
-                } else {
-                    failed_by_signature
-                        .entry(signature)
-                        .or_default()
-                        .extend(failure_keys);
-                }
                 if let Some(evidence) = tool_result_evidence(message) {
                     push_bounded(
                         &mut out.tool_evidence,
@@ -230,7 +207,7 @@ impl ContextCheckpoint {
                     push_unique(&mut out.entries, &mut out.seen_entries, line.to_owned());
                 }
                 if is_failure_line(line) {
-                    push_failure(&mut out.failures, line, MAX_FAILURE_LINE_CHARS);
+                    out.failures.add(line, false);
                     failure_armed = true;
                 } else if failure_armed {
                     // Not a failure and not structured: a code continuation.
@@ -304,32 +281,16 @@ impl ContextCheckpoint {
                                 content.to_owned(),
                             );
                         }
-                        (CheckpointSection::Failures, Some(content)) => {
-                            // Absorption must never bump a count: an older
-                            // checkpoint already subsumes the occurrences of
-                            // the rows it folded. Re-reading the full journal
-                            // (manual /compact) would otherwise inflate the
-                            // count once per compaction (review S3). Fresh
-                            // rows after the checkpoint still bump via
-                            // `from_texts`, which is the recurrence signal.
-                            if is_failure_line(content)
-                                && !self.failures.iter().any(|existing| {
-                                    failure_match_key(existing) == failure_match_key(content)
-                                })
-                            {
-                                push_failure(&mut self.failures, content, MAX_FAILURE_LINE_CHARS);
+                        (
+                            CheckpointSection::Failures | CheckpointSection::ResolvedFailures,
+                            Some(content),
+                        ) if is_failure_line(content) => {
+                            let key = self.failures.add(content, true);
+                            if section == CheckpointSection::ResolvedFailures {
+                                self.resolved_failures.insert(key.to_owned());
+                            } else {
+                                self.resolved_failures.remove(key);
                             }
-                            self.resolved_failures.remove(&failure_match_key(content));
-                        }
-                        (CheckpointSection::ResolvedFailures, Some(content)) => {
-                            if is_failure_line(content)
-                                && !self.failures.iter().any(|existing| {
-                                    failure_match_key(existing) == failure_match_key(content)
-                                })
-                            {
-                                push_failure(&mut self.failures, content, MAX_FAILURE_LINE_CHARS);
-                            }
-                            self.resolved_failures.insert(failure_match_key(content));
                         }
                         (CheckpointSection::ToolEvidence, Some(content)) => {
                             push_bounded(
@@ -372,9 +333,9 @@ impl ContextCheckpoint {
                 MAX_USER_LINE_CHARS,
             );
         }
-        for line in other.failures {
-            push_failure(&mut self.failures, &line, MAX_FAILURE_LINE_CHARS);
-            self.resolved_failures.remove(&failure_match_key(&line));
+        for (key, line) in other.failures.rows {
+            self.resolved_failures.remove(&key);
+            self.failures.insert(key, line, false);
         }
         for line in other.tool_evidence {
             push_bounded(
@@ -390,7 +351,7 @@ impl ContextCheckpoint {
         self.entries.is_empty()
             && self.identifiers.is_empty()
             && self.user_lines.is_empty()
-            && self.failures.is_empty()
+            && self.failures.rows.is_empty()
             && self.tool_evidence.is_empty()
     }
 
@@ -536,34 +497,91 @@ impl ContextCheckpoint {
         max_tokens: u64,
         estimator: &TokenEstimator,
     ) -> String {
+        self.render_for_compaction(max_tokens, estimator)
+            .unwrap_or_else(|| {
+                let title = format!("{CHECKPOINT_PREFIX}: truncated]");
+                if estimator.estimate_text(&title) <= max_tokens {
+                    title
+                } else {
+                    String::new()
+                }
+            })
+    }
+
+    /// Return an Option<String> fit for a durable boundary. Given a u64 token
+    /// budget and the request's &TokenEstimator, reject a header-only summary
+    /// or a cut that cannot retain the original goal and newest request.
+    pub fn render_for_compaction(
+        &self,
+        max_tokens: u64,
+        estimator: &TokenEstimator,
+    ) -> Option<String> {
+        if self.is_empty() || max_tokens == 0 {
+            return None;
+        }
         let rendered = self.render();
         if estimator.estimate_text(&rendered) <= max_tokens {
-            return rendered;
+            return Some(rendered);
         }
+
+        let lines = self.prioritized_entries_with_sections();
+        let mut required = Vec::new();
+        if let Some(last) = lines
+            .iter()
+            .rposition(|(section, _)| *section == "[user requests]")
+        {
+            required.push(0);
+            if last > 0 {
+                required.push(last);
+            }
+        }
+        for prefix in ["Goal:", "Constraint:"] {
+            if let Some(index) = lines.iter().rposition(|(_, line)| line.starts_with(prefix)) {
+                // A user line can also be extracted as a structured fact.
+                // One copy is enough when only the minimum summary fits.
+                if !required
+                    .iter()
+                    .any(|&user| lines[user].1.strip_prefix("- ") == Some(lines[index].1.as_str()))
+                {
+                    required.push(index);
+                }
+            }
+        }
+        required.sort_unstable();
 
         let mut limited = format!("{CHECKPOINT_PREFIX}: truncated]");
         let mut emitted_title = "";
-        for (section, line) in self.prioritized_entries_with_sections() {
-            // The section title only counts as emitted when its line actually
-            // fits: advancing the pointer before the fit check would leave a
-            // skipped section's later (shorter) lines dangling under the
-            // previous title, and absorption would then reassign them to the
-            // wrong section (recheck N3).
-            let needs_title = section != emitted_title;
-            let candidate = if needs_title {
-                format!("{limited}\n{section}\n{line}")
-            } else {
-                format!("{limited}\n{line}")
-            };
+        for (index, (section, _)) in lines.iter().enumerate() {
+            // Reserve later anchors while considering optional rows. Keep
+            // chronological order so repeated absorption still finds the
+            // original goal first and the most recent steering last.
+            let mut candidate = limited.clone();
+            let mut title = emitted_title;
+            let mut end = 0;
+            for i in std::iter::once(index).chain(required.iter().copied().filter(|&i| i > index)) {
+                let (next, text) = &lines[i];
+                if *next != title {
+                    candidate.push('\n');
+                    candidate.push_str(next);
+                    title = next;
+                }
+                candidate.push('\n');
+                candidate.push_str(text);
+                if i == index {
+                    end = candidate.len();
+                }
+            }
             if estimator.estimate_text(&candidate) > max_tokens {
+                if required.contains(&index) {
+                    return None;
+                }
                 continue;
             }
+            candidate.truncate(end);
             limited = candidate;
-            if needs_title {
-                emitted_title = section;
-            }
+            emitted_title = section;
         }
-        limited
+        (!emitted_title.is_empty()).then_some(limited)
     }
 
     /// [`Self::prioritized_entries`] with the owning section attached per line,
@@ -580,7 +598,7 @@ impl ContextCheckpoint {
             lines.push((USER, format!("- {line}")));
         }
         for entry in recent(&self.entries, MAX_SECTION_LINES) {
-            lines.push((ENTRIES, entry.clone()));
+            lines.push((ENTRIES, truncate_middle(entry, MAX_USER_LINE_CHARS)));
         }
         let (unresolved, resolved) = self.bounded_failures();
         for failure in unresolved {
@@ -602,16 +620,15 @@ impl ContextCheckpoint {
     /// unresolved quota is filled first; resolved failures only use leftover
     /// slots so old successes cannot crowd out current blockers.
     fn bounded_failures(&self) -> (Vec<&String>, Vec<&String>) {
-        let unresolved: Vec<&String> = self
-            .failures
-            .iter()
-            .filter(|line| !self.resolved_failures.contains(&failure_match_key(line)))
-            .collect();
-        let resolved: Vec<&String> = self
-            .failures
-            .iter()
-            .filter(|line| self.resolved_failures.contains(&failure_match_key(line)))
-            .collect();
+        let mut unresolved = Vec::new();
+        let mut resolved = Vec::new();
+        for (key, line) in &self.failures.rows {
+            if self.resolved_failures.contains(key) {
+                resolved.push(line);
+            } else {
+                unresolved.push(line);
+            }
+        }
         let unresolved = recent_refs(&unresolved, MAX_SECTION_LINES);
         let remaining = MAX_SECTION_LINES.saturating_sub(unresolved.len());
         let resolved = recent_refs(&resolved, remaining);

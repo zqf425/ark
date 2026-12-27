@@ -307,6 +307,25 @@ mod tests {
         let state = state(dir.path(), Arc::new(CountingRunner(AtomicUsize::new(0))));
         let thread = state.store.create_thread("compact").await.expect("thread");
 
+        let turn_id = TurnId::new();
+        let item = ark_contract::ThreadItem::new(turn_id, ark_contract::ItemKind::UserMessage)
+            .with_text("keep this request")
+            .completed();
+        state
+            .store
+            .append_event(
+                thread.thread_id,
+                RuntimeEvent::ItemCreated {
+                    seq: 0,
+                    thread_id: thread.thread_id,
+                    turn_id,
+                    timestamp: chrono::Utc::now(),
+                    item,
+                },
+            )
+            .await
+            .unwrap();
+
         let response = compact(State(state.clone()), Path(thread.thread_id.to_string()))
             .await
             .expect("idle thread compacts");

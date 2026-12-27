@@ -92,10 +92,7 @@ impl Reactor {
 
     /// Estimate the live prompt without cloning tool schemas or the request envelope.
     pub(super) fn estimate_live_prompt(&self) -> u64 {
-        let mut messages = self.history.clone();
-        messages.extend(self.staged_messages());
-        messages.extend(self.staged_notice_messages());
-        messages.extend(self.dynamic_tail.iter().cloned());
+        let messages = self.request_messages(&self.history);
         self.estimator()
             .estimate_messages_with_schema_costs(&messages, &self.tools_schema_cost)
     }
@@ -180,7 +177,7 @@ impl Reactor {
         // fold that brought the prefix back under the limit is the threshold
         // working as designed and may repeat as the turn grows.
         let estimator = self.estimator();
-        request.messages = self.request_messages();
+        request.messages = self.request_messages(&self.history);
         let estimate = self.estimate_request(&request);
         self.machine.set_prompt_estimate(estimate);
         if estimate >= self.machine.limits().context_limit_tokens {
@@ -189,9 +186,9 @@ impl Reactor {
         let checkpoint_chars = checkpoint
             .as_ref()
             .map_or(0, |text| text.chars().count() as u32);
-        if removed > 0 {
+        if let Some(text) = checkpoint {
             let item = ThreadItem::new(self.events.turn_id, ItemKind::Notice)
-                .with_text(checkpoint.expect("removed context has a checkpoint"))
+                .with_text(text)
                 .with_marker(ark_contract::item::ItemMarker::ContextCheckpoint)
                 .completed();
             self.writer.append(self.events.item_created(item)).await?;
@@ -219,7 +216,14 @@ impl Reactor {
     /// Returns `(removed, checkpoint, microcompacted tool results)`.
     pub(super) fn compact_history(&mut self, keep_recent: usize) -> (u32, Option<String>, u32) {
         let mut parts = partition_history(&self.history);
-        if parts.foldable.len() < 2 {
+        // A previous checkpoint can itself exceed a smaller model's budget
+        // even with only the new request after it. Keep that suffix verbatim.
+        let resize = parts.foldable.len() < 2;
+        let previous = self
+            .history
+            .iter()
+            .rfind(|row| is_generated_checkpoint(row));
+        if resize && previous.is_none() {
             return (0, None, 0);
         }
         // Extraction reads the untouched history on purpose: the retained-tail
@@ -229,43 +233,18 @@ impl Reactor {
         let checkpoint = crate::context::ContextCheckpoint::from_compaction_history(&self.history);
         let plan = checkpoint.plan_restate();
         let estimator = self.estimator();
-        let mut fixed_tokens = self.estimate_request(&self.fixed_request(&parts.protected));
-        if let Some(plan) = &plan {
-            fixed_tokens += estimator.estimate_message(&ModelMessage::system(plan.clone()));
-        }
-        let target = self
-            .machine
-            .limits()
-            .context_limit_tokens
-            .saturating_sub(COMPACTION_SAFETY_TOKENS);
-        // A suffix starting with a tool result must also keep the assistant
-        // declaration. Reserve the whole last group before sizing the note.
-        let Some(start) = parts
-            .foldable
-            .iter()
-            .rposition(|row| row.role != ModelRole::Tool)
+        let Some((checkpoint_text, tail_budget)) =
+            self.budget_checkpoint(&parts, &checkpoint, plan.as_deref(), &estimator)
         else {
             return (0, None, 0);
         };
-        let minimum_tail: u64 = parts.foldable[start..]
-            .iter()
-            .map(|row| estimator.estimate_message(row))
-            .sum();
-        let note_reserve = estimator.estimate_message(&ModelMessage::system(format!(
-            "\n{}",
-            checkpoint_bookkeeping(parts.foldable.len(), parts.foldable.len(), 0)
-        )));
-        let checkpoint_budget = target.saturating_sub(fixed_tokens + note_reserve + minimum_tail);
-        let checkpoint_text =
-            checkpoint.render_with_token_limit_and_estimator(checkpoint_budget, &estimator);
-        let checkpoint_cost = estimator.estimate_message(&ModelMessage::system(format!(
-            "{checkpoint_text}\n{}",
-            checkpoint_bookkeeping(parts.foldable.len(), parts.foldable.len(), 0)
-        )));
-        let tail_budget = target.saturating_sub(fixed_tokens + checkpoint_cost);
         let requested = keep_recent.max(1);
         let maximum = max_tail_count(&parts.foldable, requested);
-        let mut retained = legal_tail_count(&parts.foldable, requested, tail_budget, &estimator);
+        let mut retained = if resize {
+            Some(parts.foldable.len())
+        } else {
+            legal_tail_count(&parts.foldable, requested, tail_budget, &estimator)
+        };
         let mut microcompacted = 0;
         if !matches!(retained, Some(count) if count >= maximum) {
             // The budget cannot hold the tail the caller asked for. Shortening
@@ -286,6 +265,13 @@ impl Reactor {
                 retained_tail_fingerprint(&parts.foldable[parts.foldable.len() - retained..])
             )
         );
+        if resize
+            && previous.is_some_and(|old| {
+                estimator.estimate_text(&rendered) >= estimator.estimate_text(&old.content)
+            })
+        {
+            return (0, None, 0);
+        }
         self.history = parts.protected;
         self.history.push(ModelMessage::system(rendered.clone()));
         self.history
@@ -296,21 +282,51 @@ impl Reactor {
         (removed as u32, Some(rendered), microcompacted)
     }
 
-    fn fixed_request(&self, protected: &[ModelMessage]) -> ModelRequest {
-        // Built from the protected rows directly: cloning the whole history just
-        // to throw it away again is what the request builder used to do here.
-        let mut messages = protected.to_vec();
-        messages.extend(self.staged_messages());
-        // The dynamic tail is not foldable and rides every request, so the
-        // budget must count it or the fold would overshoot the threshold.
-        messages.extend(self.dynamic_tail.iter().cloned());
-        ModelRequest {
-            messages,
-            tools: self.tools_schema.clone(),
-            temperature: self.temperature,
-            max_tokens: self.max_tokens,
-            reasoning_effort: self.reasoning_effort.clone(),
+    fn budget_checkpoint(
+        &self,
+        parts: &CompactionParts,
+        checkpoint: &crate::context::ContextCheckpoint,
+        plan: Option<&str>,
+        estimator: &TokenEstimator,
+    ) -> Option<(String, u64)> {
+        // The same builder feeds the real model request and both estimates,
+        // so newly staged child notices, steering and dynamic context agree.
+        let mut fixed = self.request_messages(&parts.protected);
+        if let Some(plan) = plan {
+            fixed.push(ModelMessage::system(plan));
         }
+        let fixed_tokens =
+            estimator.estimate_messages_with_schema_costs(&fixed, &self.tools_schema_cost);
+        let target = self
+            .machine
+            .limits()
+            .context_limit_tokens
+            .saturating_sub(COMPACTION_SAFETY_TOKENS);
+        // A suffix starting with a tool result must keep the declaration.
+        // Reserve that entire last group before sizing the checkpoint.
+        let start = if parts.foldable.is_empty() {
+            0
+        } else {
+            parts
+                .foldable
+                .iter()
+                .rposition(|row| row.role != ModelRole::Tool)?
+        };
+        let minimum_tail: u64 = parts.foldable[start..]
+            .iter()
+            .map(|row| estimator.estimate_message(row))
+            .sum();
+        let ledger = checkpoint_bookkeeping(parts.foldable.len(), parts.foldable.len(), 0);
+        let note_reserve = estimator.estimate_message(&ModelMessage::system(format!("\n{ledger}")));
+        let available = target.checked_sub(fixed_tokens + minimum_tail)?;
+        let text =
+            checkpoint.render_for_compaction(available.checked_sub(note_reserve)?, estimator)?;
+        let cost = estimator.estimate_message(&ModelMessage::system(format!("{text}\n{ledger}")));
+        // Calibrated token counts can round when joining text and bookkeeping.
+        if cost > available {
+            return None;
+        }
+        Some((text, target - fixed_tokens - cost))
     }
 }
 

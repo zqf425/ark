@@ -268,6 +268,23 @@ fn after_user_input(input: &TurnInput) -> Action {
 /// If the prefix still overflows and budget remains, compact again; otherwise
 /// let the shared budget gate allow or refuse the model call.
 fn after_compaction(input: &TurnInput) -> Action {
+    // A second deterministic fold of an unchanged prefix cannot free any
+    // space. A resized checkpoint can remove zero dialogue rows and still fit.
+    // A successful resize spends no retry. If staging a child notice just
+    // changed that request, the second gate must plan the new prefix.
+    if input.progress.compactions > 0
+        && matches!(
+            input.kind,
+            InputKind::CompactionSettled { removed_items: 0 }
+        )
+        && TurnBudget::new(input.limits).needs_compaction(input.progress.prompt_estimate)
+    {
+        return finish(TurnOutcome::failed(
+            BudgetVerdict::ContextExhausted
+                .message()
+                .expect("exhaustion has a reason"),
+        ));
+    }
     compact_or_call(input)
 }
 
@@ -779,6 +796,23 @@ mod tests {
         let kind = InputKind::CompactionSettled { removed_items: 3 };
         let action = step(TurnState::Compacting, &input(Progress::default(), kind));
         assert_eq!(action, Action::CallModel { round: 1 });
+    }
+
+    #[test]
+    fn compaction_can_replan_after_new_input_follows_a_successful_resize() {
+        let mut settled = input(
+            Progress::default(),
+            InputKind::CompactionSettled { removed_items: 0 },
+        );
+        assert!(matches!(
+            step(TurnState::Compacting, &settled),
+            Action::CallModel { .. }
+        ));
+        settled.progress.prompt_estimate = settled.limits.context_limit_tokens;
+        assert!(matches!(
+            step(TurnState::Compacting, &settled),
+            Action::Compact { .. }
+        ));
     }
 
     #[test]
