@@ -77,6 +77,7 @@ export const createItemsSlice: StateCreator<ItemsSlice, [], [], ItemsSlice> = (s
     detailOwner: null,
     detailStatus: 'idle',
     detailError: null,
+    streamStatus: 'closed',
     streamError: null
   })),
 

@@ -72,6 +72,7 @@ macro_rules! define_id {
 
 define_id!(ThreadId);
 define_id!(TurnId);
+define_id!(TurnRequestId);
 define_id!(ItemId);
 define_id!(ChildId);
 define_id!(RunId);

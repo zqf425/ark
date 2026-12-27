@@ -21,9 +21,7 @@ pub async fn start(
     Json(body): Json<TurnRequest>,
 ) -> Result<(StatusCode, Json<TurnSummary>), ApiError> {
     let thread_id = parse_thread(&id)?;
-    let summary =
-        crate::service::turns::start_turn(&state, thread_id, body.text, body.attachment_ids)
-            .await?;
+    let summary = crate::service::turns::start_user_request(&state, thread_id, body).await?;
     Ok((StatusCode::ACCEPTED, Json(summary)))
 }
 
@@ -169,6 +167,93 @@ mod tests {
     use axum::http::StatusCode;
 
     use super::*;
+
+    #[tokio::test]
+    async fn queued_request_reuses_accepted_turn_even_after_completion() {
+        let dir = test_dir();
+        let runner = Arc::new(CountingRunner(AtomicUsize::new(0)));
+        let app = state(dir.path(), runner.clone());
+        let thread = app.store.create_thread("queued").await.unwrap().thread_id;
+        let request = |text: &str| {
+            let body = serde_json::from_value(serde_json::json!({
+                "text":text,"request_id":"fc4abbc1-d98d-467c-bfc9-cfc827192669"
+            }))
+            .unwrap();
+            start(State(app.clone()), Path(thread.to_string()), Json(body))
+        };
+        let first = request("work").await.unwrap().1.turn_id;
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while app.turns.active_for(thread).is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let again = request("work").await.unwrap().1.turn_id;
+        assert_eq!(again, first);
+        assert_eq!(runner.0.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            request("different").await.unwrap_err().0.code,
+            ark_common::ArkErrorCode::ValidationError
+        );
+    }
+
+    #[tokio::test]
+    async fn queued_start_is_not_abandoned_by_a_disconnected_client() {
+        let dir = test_dir();
+        let runner = Arc::new(CountingRunner(AtomicUsize::new(0)));
+        let mut app = state(dir.path(), runner.clone());
+        let thread = app
+            .store
+            .create_thread("New thread")
+            .await
+            .unwrap()
+            .thread_id;
+        let gated = crate::api::handlers::test_support::GatedStore::new(Arc::clone(&app.store));
+        app.store = gated.clone();
+        gated.rename.enable();
+        let body = TurnRequest {
+            request_id: Some(ark_common::TurnRequestId::new()),
+            text: "test request".into(),
+            ..Default::default()
+        };
+        let pending = tokio::spawn(start(
+            State(app.clone()),
+            Path(thread.to_string()),
+            Json(body.clone()),
+        ));
+        let deadline = std::time::Duration::from_secs(3);
+        tokio::time::timeout(deadline, gated.rename.entered.notified())
+            .await
+            .unwrap();
+        let registered = app.turns.active_for(thread).unwrap().turn_id;
+        pending.abort();
+        let _ = pending.await;
+        gated.rename.disable();
+        gated.rename.resume();
+        let replay = tokio::time::timeout(
+            deadline,
+            start(State(app.clone()), Path(thread.to_string()), Json(body)),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(replay.1.turn_id, registered);
+        tokio::time::timeout(deadline, async {
+            while app.turns.active_for(thread).is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(runner.0.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn request_id_rejects_non_uuid_input() {
+        let invalid = serde_json::json!({"text":"queue","request_id":"x".repeat(8192)});
+        assert!(serde_json::from_value::<TurnRequest>(invalid).is_err());
+    }
 
     struct EmptyTools;
 
@@ -368,6 +453,7 @@ mod tests {
             State(state),
             Path(thread.thread_id.to_string()),
             Json(TurnRequest {
+                request_id: None,
                 text,
                 attachment_ids: Vec::new(),
             }),
@@ -395,6 +481,7 @@ mod tests {
             State(app_state.clone()),
             Path((thread.thread_id.to_string(), turn.to_string())),
             Json(TurnRequest {
+                request_id: None,
                 text: "x".repeat(1024 * 1024 + 1),
                 attachment_ids: Vec::new(),
             }),

@@ -84,3 +84,7 @@ re-export）与 `arkd`（子代理封顶）都从这里消费；任何一层不�
 - 进程树终止在 Unix 上真实派生孙进程（`sh -c 'sleep 30 & echo $! > …; wait'`）验证：只杀直接子进程时
   孙进程必须存活，`kill_group` 后必须退出；armed 句柄 drop 也必须杀掉孙进程；`kill_tree` 在组不存在时
   仍执行回退。Windows 分支只有编译覆盖，实际行为需在 Windows 上另行验证。
+
+## 队列请求身份（当前实现）
+
+TurnRequestId 是客户端为一次提交生成的 UUID，区别于服务端分配的 TurnId。

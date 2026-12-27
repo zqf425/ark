@@ -282,6 +282,8 @@ pub struct PendingUserInputView {
 #[ts(optional_fields)]
 pub struct TurnRequest {
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<ark_common::TurnRequestId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachment_ids: Vec<ark_common::AttachmentId>,
 }

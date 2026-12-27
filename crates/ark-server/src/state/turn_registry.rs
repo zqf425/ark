@@ -25,6 +25,7 @@ pub(super) const TERMINAL_TURNS_RETAINED: usize = 8;
 
 /// Live turn bookkeeping (state + the cancel handle used by `/interrupt`).
 pub struct TurnRegistry {
+    pub(crate) receipts: crate::service::turns::TurnReceipts,
     inner: Mutex<TurnRegistryState>,
     latest_by_thread: Mutex<HashMap<ThreadId, TurnId>>,
     idle: tokio::sync::Notify,
@@ -110,6 +111,7 @@ impl TurnRegistry {
     pub fn new() -> Self {
         Self {
             inner: Mutex::new(TurnRegistryState::new()),
+            receipts: Default::default(),
             latest_by_thread: Mutex::new(HashMap::new()),
             idle: tokio::sync::Notify::new(),
         }
@@ -280,6 +282,7 @@ impl TurnRegistry {
     /// succeeded: clearing earlier would break the `is_latest_for` ABA guard.
     /// Slots are a separate lifecycle and stay untouched.
     pub fn forget_thread(&self, thread_id: ThreadId) {
+        self.receipts.forget(thread_id);
         self.latest_by_thread
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

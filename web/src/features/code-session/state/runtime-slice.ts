@@ -1,9 +1,14 @@
-import type { StateCreator } from 'zustand'
+import type { StateCreator, StoreApi } from 'zustand'
+import type { AttachmentPreview } from '../components/attachment-preview-model'
 import { loadPersistedDrafts, persistDrafts } from './draft-storage'
 
 declare const queuedMessageBrand: unique symbol
 export type QueuedMessageId = string & { readonly [queuedMessageBrand]: true }
-export type QueuedMessage = { id: QueuedMessageId; text: string }
+export type QueueDelivery =
+  | { state: 'sending' }
+  | { state: 'waiting'; attempt: number; retryAt: number }
+  | { state: 'paused' | 'uncertain' }
+export type QueuedMessage = { id: QueuedMessageId; text: string; delivery?: QueueDelivery }
 
 /**
  * Store key holding the new-task page's unsent draft. It rides the same
@@ -17,11 +22,15 @@ export function commandErrorKey(threadId: string | null): string {
   return threadId ?? NEW_TASK_DRAFT_KEY
 }
 
-let fallbackQueueId = 0
 function nextQueuedMessageId(): QueuedMessageId {
-  const id = globalThis.crypto?.randomUUID?.() ??
-    `queued-${Date.now().toString(36)}-${(++fallbackQueueId).toString(36)}`
-  return id as QueuedMessageId
+  if (globalThis.crypto.randomUUID) return globalThis.crypto.randomUUID() as QueuedMessageId
+  // Non-secure LAN origins can expose getRandomValues but not randomUUID.
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  return Array.from(bytes, (value, i) =>
+    ([4, 6, 8, 10].includes(i) ? '-' : '') + value.toString(16).padStart(2, '0')
+  ).join('') as QueuedMessageId
 }
 
 export type RuntimeSlice = {
@@ -38,6 +47,9 @@ export type RuntimeSlice = {
   commandErrorByThread: Record<string, string | null>
   /** Unsent composer drafts keyed by thread id (survive thread switches). */
   drafts: Record<string, string>
+  /** Keep uploaded references across thread switches without persisting them. */
+  attachmentDrafts: Record<string, AttachmentPreview[]>
+  updateAttachmentDraft: (threadId: string, update: (current: AttachmentPreview[]) => AttachmentPreview[]) => void
   /** ID-based delivery queues keyed by thread id; UI state, never wire state. */
   queuedMessages: Record<string, QueuedMessage[]>
   /** Restore the persisted draft mirror into the store (once at mount). */
@@ -50,6 +62,7 @@ export type RuntimeSlice = {
   setDraft: (threadId: string, text: string) => void
   clearDraft: (threadId: string) => void
   queueMessage: (threadId: string, text: string) => void
+  updateQueueHead: (threadId: string, expected: QueuedMessage, delivery?: QueueDelivery) => QueuedMessage | undefined
   removeQueuedMessage: (threadId: string, id: QueuedMessageId) => void
   /** Remove the accepted head only if it is still the message being drained. */
   dequeueMessage: (threadId: string, id: QueuedMessageId) => void
@@ -67,6 +80,7 @@ export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice
   sendingByThread: {},
   commandErrorByThread: {},
   drafts: {},
+  attachmentDrafts: {},
   queuedMessages: {},
 
   // The renderer reloads outside the app's control (arkd restart tears the
@@ -118,6 +132,24 @@ export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice
     persistDrafts(next)
   },
 
+  ...createDeliveryActions(set, get)
+})
+
+type DeliveryActions = Pick<RuntimeSlice,
+  'updateAttachmentDraft' | 'queueMessage' | 'updateQueueHead' | 'removeQueuedMessage' | 'dequeueMessage'>
+
+const createDeliveryActions = (
+  set: StoreApi<RuntimeSlice>['setState'],
+  get: StoreApi<RuntimeSlice>['getState']
+): DeliveryActions => ({
+  updateAttachmentDraft: (threadId, update) => set((state) => {
+    const attachmentDrafts = { ...state.attachmentDrafts }
+    const updated = update(attachmentDrafts[threadId] ?? [])
+    if (updated.length) attachmentDrafts[threadId] = updated
+    else delete attachmentDrafts[threadId]
+    return { attachmentDrafts }
+  }),
+
   queueMessage: (threadId, text) =>
     set((state) => ({
       queuedMessages: {
@@ -125,6 +157,16 @@ export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice
         [threadId]: [...(state.queuedMessages[threadId] ?? []), { id: nextQueuedMessageId(), text }]
       }
     })),
+  // The queue item, rather than the mounted composer, owns the in-flight
+  // lease. A late callback can only replace the exact snapshot it claimed.
+  updateQueueHead: (threadId, expected, delivery) => {
+    const queues = get().queuedMessages
+    const queue = queues[threadId]
+    if (queue?.[0] !== expected) return
+    const updated = { ...expected, delivery }
+    set({ queuedMessages: { ...queues, [threadId]: [updated, ...queue.slice(1)] } })
+    return updated
+  },
   removeQueuedMessage: (threadId, id) =>
     set((state) => {
       const queue = state.queuedMessages[threadId]

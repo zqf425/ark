@@ -3,6 +3,7 @@ import { describeError } from '../../../shared/api/error-describe'
 import { useI18n } from '../../../shared/i18n'
 import { translateNow } from '../../../shared/i18n/current'
 import { uploadAttachment } from '../api/attachments-api'
+import { useCodeSessionStore } from '../state/store'
 import type { AttachmentPreview } from './attachment-preview-model'
 import { AttachmentThumb } from './AttachmentThumb'
 
@@ -28,7 +29,13 @@ export function useComposerAttachments(
   const fileRef = useRef<HTMLInputElement | null>(null)
   const uploadTicket = useRef(0)
   const uploadsInFlight = useRef(0)
-  const [attachments, setAttachments] = useState<AttachmentPreview[]>([])
+  const [pending, setPending] = useState<AttachmentPreview[]>([])
+  const uploadedDraft = useCodeSessionStore((s) => threadId ? s.attachmentDrafts[threadId] : undefined)
+  const attachments = uploadedDraft ?? pending
+  const setAttachments = (update: (current: AttachmentPreview[]) => AttachmentPreview[]): void => {
+    if (threadId) useCodeSessionStore.getState().updateAttachmentDraft(threadId, update)
+    else setPending(update)
+  }
   const [uploading, setUploading] = useState(false)
   /** Visual drop-target state while a file drag hovers over the composer. */
   const [dragOver, setDragOver] = useState(false)

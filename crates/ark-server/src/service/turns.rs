@@ -18,6 +18,9 @@ use ark_ports::{HookScope, TurnOutcomeFact};
 
 use crate::state::{AppState, TurnEnd, TurnJob, TurnSource};
 
+mod receipts;
+pub(crate) use receipts::{start_user_request, TurnReceipts};
+
 /// Shared turn-start core: validate the text, register the turn, spawn the
 /// worker, with the source recorded as explicit user input.
 ///

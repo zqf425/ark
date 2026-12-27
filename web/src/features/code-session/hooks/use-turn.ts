@@ -16,7 +16,7 @@ function describe(error: unknown): string {
   return describeError(error, translateNow)
 }
 
-export type TurnSendResult = 'accepted' | 'retry' | 'conflict' | 'permanent'
+export type TurnSendResult = 'accepted' | 'retry' | 'conflict' | 'permanent' | 'uncertain'
 
 function failureResult(error: unknown): TurnSendResult {
   // A transport failure can happen after arkd accepted the turn. Resending
@@ -29,7 +29,7 @@ function failureResult(error: unknown): TurnSendResult {
 }
 
 export type TurnApi = {
-  send: (text: string, attachmentIds?: string[]) => Promise<TurnSendResult>
+  send: (text: string, attachmentIds?: string[], requestId?: string) => Promise<TurnSendResult>
   steer: (text: string, attachmentIds?: string[]) => Promise<TurnSendResult>
   interrupt: () => Promise<void>
   canSend: boolean
@@ -48,7 +48,7 @@ export function useTurn(threadId: string | null): TurnApi {
   const activeTurnId = useCodeSessionStore((s) => s.activeTurnId)
 
   const send = useCallback(
-    async (text: string, attachmentIds: string[] = []): Promise<TurnSendResult> => {
+    async (text: string, attachmentIds: string[] = [], requestId?: string): Promise<TurnSendResult> => {
       const trimmed = text.trim()
       if (!threadId || !trimmed) return 'permanent'
       const alreadySending = Boolean(useCodeSessionStore.getState().sendingByThread[threadId])
@@ -57,10 +57,13 @@ export function useTurn(threadId: string | null): TurnApi {
       if (!alreadySending) setThreadSending(threadId, true)
       setThreadCommandError(threadId, null)
       try {
-        await startTurn(threadId, { text: trimmed, attachment_ids: attachmentIds })
+        await startTurn(threadId, {
+          text: trimmed, attachment_ids: attachmentIds, ...(requestId ? { request_id: requestId } : {})
+        })
         return 'accepted'
       } catch (error) {
         setThreadCommandError(threadId, describe(error))
+        if (requestId && !(error instanceof ApiError)) return 'uncertain'
         return failureResult(error)
       } finally {
         if (!alreadySending) setThreadSending(threadId, false)
@@ -86,8 +89,8 @@ export function useTurn(threadId: string | null): TurnApi {
     async (text: string, attachmentIds: string[] = []): Promise<TurnSendResult> => {
       const trimmed = text.trim()
       if (!threadId || !trimmed) return 'permanent'
-      const liveTurnId = useCodeSessionStore.getState().activeTurnId
-      if (!liveTurnId) {
+      const state = useCodeSessionStore.getState()
+      if (!activeTurnId || state.activeTurnId !== activeTurnId || state.activeThreadId !== threadId) {
         setThreadCommandError(threadId, translateNow('canvas.composer.steerEnded'))
         return 'permanent'
       }
@@ -96,7 +99,7 @@ export function useTurn(threadId: string | null): TurnApi {
       if (!alreadySending) setThreadSending(threadId, true)
       setThreadCommandError(threadId, null)
       try {
-        await steerTurn(threadId, liveTurnId, { text: trimmed, attachment_ids: attachmentIds })
+        await steerTurn(threadId, activeTurnId, { text: trimmed, attachment_ids: attachmentIds })
         return 'accepted'
       } catch (error) {
         setThreadCommandError(threadId, describe(error))
@@ -105,7 +108,7 @@ export function useTurn(threadId: string | null): TurnApi {
         if (!alreadySending) setThreadSending(threadId, false)
       }
     },
-    [sending, setThreadCommandError, setThreadSending, threadId]
+    [activeTurnId, sending, setThreadCommandError, setThreadSending, threadId]
   )
 
   return {

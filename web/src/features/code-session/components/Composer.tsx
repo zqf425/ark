@@ -12,7 +12,7 @@ import { associateAttachment } from '../api/attachments-api'
 import { useTurn } from '../hooks/use-turn'
 import { commandErrorKey } from '../state/runtime-slice'
 import { useCodeSessionStore } from '../state/store'
-import { canEditComposer, canSendToThread } from './composer-availability'
+import { canEditComposer, canSendToThread, threadReady } from './composer-availability'
 import { ComposerAttachments, useComposerAttachments } from './ComposerAttachments'
 import { DictationButton, DictationStatus, useDictation } from './ComposerDictation'
 import { ComposerEditor, useComposerDraft } from './ComposerEditor'
@@ -39,7 +39,7 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
   const sendKey = commandErrorKey(threadId)
   const sending = useCodeSessionStore((s) => Boolean(s.sendingByThread[sendKey]))
   const setThreadSending = useCodeSessionStore((s) => s.setThreadSending)
-  const streamStatus = useCodeSessionStore((s) => s.streamStatus)
+  const streamStatus = useCodeSessionStore((s) => threadId && threadReady(s, threadId) ? 'open' : 'closed')
   const commandError = useCodeSessionStore((s) => s.commandErrorByThread[sendKey] ?? null)
   const setThreadCommandError = useCodeSessionStore((s) => s.setThreadCommandError)
   const reportError = (message: string | null): void => setThreadCommandError(sendKey, message)
@@ -48,7 +48,8 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
   // an interrupt request, when canInterrupt is already false.
   const pendingStart = threadId === null && onPendingStart !== undefined
   const inputDisabled = !pendingStart && !canEditComposer(threadId, sending)
-  const live = useCodeSessionStore((s) => Boolean(threadId && s.activeTurnId))
+  const targetTurn = useCodeSessionStore((s) => threadId && s.activeTurnId)
+  const live = Boolean(targetTurn)
   const interrupting = useCodeSessionStore((s) => s.interrupting)
   const { send, steer, interrupt, canInterrupt } = useTurn(threadId)
   const draft = useComposerDraft(threadId)
@@ -75,9 +76,21 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
     const text = composeWithSkills(selectedSkills, draftText)
     if (!threadId) return onPendingStart ? onPendingStart(text, ids) : false
 
-    // A running turn may have ended while attachments were being associated.
-    for (const id of ids) await associateAttachment(threadId, id)
-    const dispatch = useCodeSessionStore.getState().activeTurnId ? steer : send
+    // Never reinterpret a steer as a new task (or the reverse) while linking files.
+    const owner = useCodeSessionStore.getState().detailOwner
+    const stillCurrent = (): boolean => {
+      const state = useCodeSessionStore.getState()
+      return threadReady(state, threadId) && state.detailOwner === owner && state.activeTurnId === targetTurn
+    }
+    for (const id of ids) {
+      if (!stillCurrent()) break
+      await associateAttachment(threadId, id)
+    }
+    if (!stillCurrent()) {
+      reportError(t('canvas.composer.targetChanged'))
+      return false
+    }
+    const dispatch = targetTurn ? steer : send
     return (await dispatch(text, ids)) === 'accepted'
   }
 

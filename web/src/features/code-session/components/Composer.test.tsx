@@ -132,6 +132,7 @@ describe('Composer per-thread draft persistence', () => {
 
   beforeEach(() => {
     installBrowserStubs()
+    useCodeSessionStore.setState({ activeThreadId: THREAD_A, detailOwner: { threadId: THREAD_A }, detailStatus: 'ready' })
     useCodeSessionStore.setState({ drafts: {}, queuedMessages: {}, sendingByThread: {}, streamStatus: 'open', activeTurnId: null })
     turnMocks.send.mockClear()
     turnMocks.steer.mockClear()
@@ -372,7 +373,8 @@ describe('Composer per-thread draft persistence', () => {
     useCodeSessionStore.setState({ activeTurnId: null })
     await settle()
 
-    expect(turnMocks.send).toHaveBeenCalledWith('失败也不能丢', [])
+    const queued = useCodeSessionStore.getState().queuedMessages[THREAD_A]![0]!
+    expect(turnMocks.send).toHaveBeenCalledWith('失败也不能丢', [], queued.id)
     expect(harness.text()).toContain('失败也不能丢')
   })
 
@@ -566,6 +568,8 @@ describe('Composer attachment parity (steer, paste, drop)', () => {
     turnMocks.steer.mockResolvedValue('accepted')
     vi.mocked(uploadAttachment).mockReset()
     vi.mocked(associateAttachment).mockReset()
+    useCodeSessionStore.setState({ attachmentDrafts: {} })
+    useCodeSessionStore.setState({ activeThreadId: THREAD_A, detailOwner: { threadId: THREAD_A }, detailStatus: 'ready' })
     useCodeSessionStore.setState({ drafts: {}, queuedMessages: {}, sendingByThread: {}, streamStatus: 'open', activeTurnId: null })
     turnMocks.send.mockClear()
     turnMocks.steer.mockClear()
@@ -618,6 +622,36 @@ describe('Composer attachment parity (steer, paste, drop)', () => {
     expect(harness.host.querySelector('.ark-composer__attachments')).not.toBeNull()
     expect(controlGoal).not.toHaveBeenCalled()
     expect(turnMocks.send).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [THREAD_A, 'A2'], [THREAD_A, null], [THREAD_B, 'B1'], [THREAD_B, null]
+  ])('keeps the draft when attachment linking finishes on %s / %s', async (threadId, turnId) => {
+    useCodeSessionStore.setState({ activeTurnId: 'A1' })
+    harness = await mountWithProviders(<Composer threadId={THREAD_A} />)
+    await pickPng('00000000-0000-0000-0000-0000000000p1')
+    const node = input(harness.host)
+    await type(node, 'only for A1')
+    vi.mocked(associateAttachment).mockImplementationOnce(async () => {
+      useCodeSessionStore.setState({ activeThreadId: threadId, activeTurnId: turnId })
+    })
+    await pressEnter(node)
+    await settle()
+    expect(associateAttachment).toHaveBeenCalled()
+    expect(turnMocks.steer).not.toHaveBeenCalled()
+    expect(turnMocks.send).not.toHaveBeenCalled()
+    expect(node.value).toBe('only for A1')
+    expect(harness.host.querySelector('.ark-composer__attachments')).not.toBeNull()
+    expect(useCodeSessionStore.getState().commandErrorByThread[THREAD_A]).toBeTruthy()
+  })
+
+  it('keeps uploaded references with the thread across a keyed remount', async () => {
+    harness = await mountWithProviders(<Composer threadId={THREAD_A} />)
+    await pickPng('00000000-0000-0000-0000-0000000000p1')
+    await harness.render(<Composer key={THREAD_B} threadId={THREAD_B} />)
+    expect(harness.host.querySelector('.ark-composer__attachments')).toBeNull()
+    await harness.render(<Composer key={THREAD_A} threadId={THREAD_A} />)
+    expect(harness.host.querySelector('.ark-composer__attachments')).not.toBeNull()
   })
 
   it('a live turn steers with the picked attachments and clears them after', async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import { useCodeSessionStore } from '../state/store'
 import { ApiError } from '../../../shared/api/client'
@@ -23,9 +23,16 @@ vi.mock('../api/skills-api', () => ({
 }))
 
 const THREAD_ID = '00000000-0000-0000-0000-00000000000a'
+const OTHER = '00000000-0000-0000-0000-00000000000b'
 
 describe('Composer turn delivery recovery', () => {
   let harness: ReactHarness | null = null
+
+  beforeEach(() => {
+    useCodeSessionStore.setState({
+      activeThreadId: THREAD_ID, detailOwner: { threadId: THREAD_ID }, detailStatus: 'ready'
+    })
+  })
 
   afterEach(async () => {
     await harness?.unmount()
@@ -52,6 +59,35 @@ describe('Composer turn delivery recovery', () => {
     })
     expect(startTurn).toHaveBeenCalledTimes(1)
     expect(useCodeSessionStore.getState().queuedMessages[THREAD_ID]).toHaveLength(1)
+    const requestId = useCodeSessionStore.getState().queuedMessages[THREAD_ID]![0]!.id
+    await harness.render(<Composer key={OTHER} threadId={OTHER} />)
+    await harness.render(<Composer key={THREAD_ID} threadId={THREAD_ID} />)
+    await settle()
+    expect(startTurn).toHaveBeenCalledTimes(1)
+    const retry = harness.host.querySelector<HTMLButtonElement>('.ark-composer__retry')
+    expect(retry).not.toBeNull()
+    await act(async () => retry!.click())
+    await settle()
+    expect(startTurn).toHaveBeenCalledTimes(2)
+    for (const [, body] of vi.mocked(startTurn).mock.calls) expect(body).toMatchObject({ request_id: requestId })
+  })
+
+  it('waits for both the selected thread detail and its open stream before draining', async () => {
+    installBrowserStubs()
+    useCodeSessionStore.setState({
+      drafts: {}, queuedMessages: {}, sendingByThread: {}, commandErrorByThread: {},
+      activeThreadId: OTHER, streamStatus: 'open', activeTurnId: null
+    })
+    useCodeSessionStore.getState().queueMessage(OTHER, 'wait for owner')
+    vi.mocked(startTurn).mockResolvedValue({ turn_id: 't2', thread_id: OTHER, state: 'running', started_at: '2026-01-01T00:00:00Z' })
+    harness = await mountWithProviders(<Composer threadId={OTHER} />)
+    await settle()
+    expect(startTurn).not.toHaveBeenCalled()
+    await act(async () => { useCodeSessionStore.setState({ detailOwner: { threadId: OTHER }, streamStatus: 'closed' }) })
+    expect(startTurn).not.toHaveBeenCalled()
+    await act(async () => useCodeSessionStore.getState().setStreamStatus('open'))
+    await settle()
+    expect(startTurn).toHaveBeenCalledTimes(1)
   })
 
   it('retries a queued drain after HTTP 409 and does not pause the head', async () => {
@@ -134,5 +170,9 @@ describe('Composer turn delivery recovery', () => {
     await settle()
     expect(startTurn).toHaveBeenCalledTimes(9)
     expect(useCodeSessionStore.getState().queuedMessages[THREAD_ID]).toHaveLength(1)
+    await harness.render(<Composer key={OTHER} threadId={OTHER} />)
+    await harness.render(<Composer key={THREAD_ID} threadId={THREAD_ID} />)
+    await settle()
+    expect(startTurn).toHaveBeenCalledTimes(9)
   })
 })

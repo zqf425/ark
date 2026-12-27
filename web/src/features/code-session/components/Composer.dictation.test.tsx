@@ -62,7 +62,7 @@ describe('desktop Mandarin dictation in the shared composer', () => {
     vi.stubGlobal('__TAURI_INTERNALS__', { invoke })
     useCodeSessionStore.setState({
       drafts: {}, queuedMessages: {}, commandErrorByThread: {}, sendingByThread: {},
-      activeThreadId: THREAD, streamStatus: 'open', activeTurnId: null
+      activeThreadId: THREAD, detailOwner: { threadId: THREAD }, detailStatus: 'ready', streamStatus: 'open', activeTurnId: null
     })
   })
 

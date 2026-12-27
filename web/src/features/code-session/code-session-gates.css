@@ -481,10 +481,17 @@
 
 .ark-composer__queue .ark-chip {
   gap: 6px;
-  max-width: 360px;
+  max-width: min(100%, 420px);
+  white-space: nowrap;
+}
+
+.ark-composer__queued-text {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.ark-composer__retry {
+  flex-shrink: 0;
 }
 
 /* One picked attachment: thumbnail (image) or filename pill (other), with the
