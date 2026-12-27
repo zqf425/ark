@@ -9,6 +9,8 @@
         color-scheme: dark;
         --ink: #fff7fb;
         --muted: rgba(255, 247, 251, 0.72);
+        --mx: 0px;
+        --my: 0px;
       }
 
       * { box-sizing: border-box; }
@@ -23,36 +25,40 @@
         background: #05040c;
       }
 
-      .stage, .beam, .noise, .orb, .ring {
+      .stage, .beam, .noise, .orb, .ring, .particles {
         position: fixed;
         pointer-events: none;
       }
 
       .stage {
-        inset: 0;
+        inset: -4%;
         background:
-          radial-gradient(circle at 12% 18%, rgba(255, 64, 148, 0.42), transparent 26%),
-          radial-gradient(circle at 88% 8%, rgba(64, 196, 255, 0.34), transparent 24%),
-          radial-gradient(circle at 70% 88%, rgba(168, 84, 255, 0.36), transparent 28%),
+          radial-gradient(circle at 12% 18%, rgba(255, 64, 148, 0.46), transparent 26%),
+          radial-gradient(circle at 88% 8%, rgba(64, 196, 255, 0.38), transparent 24%),
+          radial-gradient(circle at 70% 88%, rgba(168, 84, 255, 0.4), transparent 28%),
           linear-gradient(165deg, #070512 0%, #160824 46%, #06141c 100%);
+        transform: translate3d(calc(var(--mx) * -0.35), calc(var(--my) * -0.35), 0);
+        animation: wash 12s ease-in-out infinite;
       }
 
       .beam {
-        inset: -20%;
-        background: conic-gradient(from 90deg, transparent, rgba(255, 120, 190, 0.18), transparent 28%, rgba(90, 210, 255, 0.16), transparent 62%, rgba(190, 120, 255, 0.18), transparent);
+        inset: -24%;
+        background: conic-gradient(from 90deg, transparent, rgba(255, 120, 190, 0.22), transparent 28%, rgba(90, 210, 255, 0.18), transparent 62%, rgba(190, 120, 255, 0.2), transparent);
         filter: blur(28px);
-        animation: spin 22s linear infinite;
+        transform: translate3d(calc(var(--mx) * 0.55), calc(var(--my) * 0.55), 0);
+        animation: spin 16s linear infinite;
       }
 
       .noise {
         inset: 0;
-        opacity: 0.18;
+        opacity: 0.2;
         background-image:
           linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
           linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
         background-size: 42px 42px;
         mask-image: radial-gradient(circle at center, black 30%, transparent 78%);
-        animation: drift 18s linear infinite;
+        transform: translate3d(calc(var(--mx) * 0.2), calc(var(--my) * 0.2), 0);
+        animation: drift 14s linear infinite;
       }
 
       .orb {
@@ -61,22 +67,45 @@
         border-radius: 50%;
         filter: blur(10px);
         mix-blend-mode: screen;
-        animation: float 10s ease-in-out infinite;
+        animation: float 8s ease-in-out infinite;
       }
 
-      .orb.a { top: 8%; left: 4%; background: radial-gradient(circle, rgba(255, 92, 168, 0.95), transparent 68%); }
-      .orb.b { right: 2%; bottom: 8%; background: radial-gradient(circle, rgba(72, 196, 255, 0.9), transparent 68%); animation-delay: -4s; }
+      .orb.a {
+        top: 8%;
+        left: 4%;
+        background: radial-gradient(circle, rgba(255, 92, 168, 0.95), transparent 68%);
+        transform: translate3d(calc(var(--mx) * 0.8), calc(var(--my) * 0.8), 0);
+      }
+
+      .orb.b {
+        right: 2%;
+        bottom: 8%;
+        background: radial-gradient(circle, rgba(72, 196, 255, 0.9), transparent 68%);
+        animation-delay: -3s;
+        transform: translate3d(calc(var(--mx) * -0.7), calc(var(--my) * -0.7), 0);
+      }
 
       .ring {
         width: 520px;
         height: 520px;
         left: 50%;
         top: 46%;
-        border: 1px solid rgba(255, 255, 255, 0.12);
+        border: 1px solid rgba(255, 255, 255, 0.14);
         border-radius: 50%;
-        transform: translate(-50%, -50%);
-        box-shadow: 0 0 80px rgba(255, 110, 180, 0.12), inset 0 0 80px rgba(90, 190, 255, 0.08);
-        animation: pulse 6s ease-in-out infinite;
+        box-shadow: 0 0 80px rgba(255, 110, 180, 0.16), inset 0 0 80px rgba(90, 190, 255, 0.1);
+        animation: pulse 5s ease-in-out infinite;
+      }
+
+      .particles { inset: 0; overflow: hidden; }
+
+      .dot {
+        position: absolute;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 0 14px 3px rgba(255, 180, 220, 0.8);
+        animation: riseDot linear infinite;
       }
 
       main {
@@ -91,7 +120,7 @@
 
       header {
         text-align: center;
-        animation: rise 800ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+        animation: enterTitle 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
       }
 
       .kicker {
@@ -112,7 +141,7 @@
         -webkit-background-clip: text;
         background-clip: text;
         color: transparent;
-        animation: shine 6s linear infinite;
+        animation: shine 4.5s linear infinite;
       }
 
       .lead {
@@ -130,6 +159,7 @@
         grid-template-columns: 0.86fr 1.18fr 0.86fr;
         gap: 18px;
         align-items: end;
+        perspective: 1200px;
       }
 
       .shot {
@@ -142,7 +172,8 @@
         box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
         backdrop-filter: blur(16px);
         transform-origin: center bottom;
-        animation: rise 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+        transition: transform 280ms ease, box-shadow 280ms ease, filter 280ms ease;
+        animation: enterCard 980ms cubic-bezier(0.16, 1, 0.3, 1) both;
       }
 
       .shot img {
@@ -151,6 +182,7 @@
         aspect-ratio: 3 / 4;
         object-fit: cover;
         border-radius: 18px;
+        transition: transform 420ms ease, filter 420ms ease;
       }
 
       .shot figcaption {
@@ -161,42 +193,86 @@
         color: rgba(255, 247, 251, 0.78);
       }
 
-      .shot.left { transform: rotate(-6deg) translateY(18px); animation-delay: 80ms; }
+      .shot.left {
+        --rest: rotate(-6deg) translateY(18px);
+        animation-name: enterLeft;
+        animation-delay: 180ms;
+      }
+
       .shot.center {
+        --rest: translateY(-10px) scale(1.04);
         padding: 16px;
-        transform: translateY(-10px) scale(1.04);
         background: linear-gradient(145deg, #f6d7a4, #c4843d 30%, #f3e2b8 54%, #a86a30 78%, #f0d2a0);
         box-shadow: 0 30px 70px rgba(0, 0, 0, 0.45), 0 0 40px rgba(255, 176, 214, 0.22);
-        animation-delay: 160ms;
+        animation-name: enterCenter;
+        animation-delay: 360ms;
       }
-      .shot.right { transform: rotate(6deg) translateY(18px); animation-delay: 240ms; }
+
+      .shot.right {
+        --rest: rotate(6deg) translateY(18px);
+        animation-name: enterRight;
+        animation-delay: 540ms;
+      }
 
       .shot.center figcaption { color: #4a2d12; font-weight: 600; }
 
-      @keyframes spin { to { transform: rotate(360deg) scale(1.12); } }
+      .shot:hover {
+        z-index: 2;
+        filter: saturate(1.12);
+        box-shadow: 0 28px 70px rgba(255, 110, 180, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.28);
+      }
+
+      .shot.left:hover { transform: rotate(-2deg) translateY(-8px) scale(1.05); }
+      .shot.center:hover { transform: translateY(-22px) scale(1.08); }
+      .shot.right:hover { transform: rotate(2deg) translateY(-8px) scale(1.05); }
+      .shot:hover img { transform: scale(1.06); filter: brightness(1.06); }
+
+      @keyframes spin { to { transform: translate3d(calc(var(--mx) * 0.55), calc(var(--my) * 0.55), 0) rotate(360deg) scale(1.12); } }
       @keyframes drift { to { background-position: 42px 42px; } }
       @keyframes float {
-        0%, 100% { transform: translate3d(0, 0, 0); }
-        50% { transform: translate3d(16px, -24px, 0); }
+        0%, 100% { translate: 0 0; }
+        50% { translate: 18px -26px; }
       }
       @keyframes pulse {
-        0%, 100% { opacity: 0.45; transform: translate(-50%, -50%) scale(0.96); }
-        50% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.04); }
+        0%, 100% { opacity: 0.4; transform: translate(-50%, -50%) scale(0.94); }
+        50% { opacity: 0.95; transform: translate(-50%, -50%) scale(1.06); }
       }
-      @keyframes rise {
-        from { opacity: 0; transform: translateY(28px); }
-        to { opacity: 1; }
+      @keyframes wash {
+        0%, 100% { filter: saturate(1) brightness(1); }
+        50% { filter: saturate(1.18) brightness(1.08); }
       }
       @keyframes shine { to { background-position: 220% 0; } }
+      @keyframes enterTitle {
+        from { opacity: 0; transform: translateY(28px) scale(0.96); filter: blur(8px); }
+        to { opacity: 1; transform: none; filter: none; }
+      }
+      @keyframes enterLeft {
+        from { opacity: 0; transform: translate(-48px, 56px) rotate(-14deg) scale(0.86); }
+        to { opacity: 1; transform: rotate(-6deg) translateY(18px); }
+      }
+      @keyframes enterCenter {
+        from { opacity: 0; transform: translateY(70px) scale(0.78); }
+        to { opacity: 1; transform: translateY(-10px) scale(1.04); }
+      }
+      @keyframes enterRight {
+        from { opacity: 0; transform: translate(48px, 56px) rotate(14deg) scale(0.86); }
+        to { opacity: 1; transform: rotate(6deg) translateY(18px); }
+      }
+      @keyframes riseDot {
+        from { transform: translateY(110vh) scale(0.4); opacity: 0; }
+        12% { opacity: 0.9; }
+        to { transform: translateY(-12vh) scale(1.15); opacity: 0; }
+      }
 
       @media (max-width: 860px) {
         .gallery { grid-template-columns: 1fr; }
-        .shot.left, .shot.center, .shot.right { transform: none; }
+        .shot.left, .shot.center, .shot.right,
+        .shot.left:hover, .shot.center:hover, .shot.right:hover { transform: none; }
         .ring { width: 320px; height: 320px; }
       }
 
       @media (prefers-reduced-motion: reduce) {
-        *, *::before, *::after { animation: none !important; }
+        *, *::before, *::after { animation: none !important; transition: none !important; }
       }
     </style>
   </head>
@@ -207,6 +283,7 @@
     <div class="orb a"></div>
     <div class="orb b"></div>
     <div class="ring"></div>
+    <div class="particles" aria-hidden="true"></div>
     <main>
       <header>
         <p class="kicker">Our moments</p>
@@ -228,5 +305,29 @@
         </figure>
       </section>
     </main>
+    <script>
+      const root = document.documentElement;
+      const particles = document.querySelector(".particles");
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      if (!reduce) {
+        for (let i = 0; i < 28; i += 1) {
+          const dot = document.createElement("span");
+          dot.className = "dot";
+          dot.style.left = Math.random() * 100 + "%";
+          dot.style.animationDuration = 7 + Math.random() * 8 + "s";
+          dot.style.animationDelay = -Math.random() * 10 + "s";
+          dot.style.opacity = String(0.35 + Math.random() * 0.6);
+          particles.appendChild(dot);
+        }
+
+        window.addEventListener("pointermove", (event) => {
+          const x = (event.clientX / window.innerWidth - 0.5) * 28;
+          const y = (event.clientY / window.innerHeight - 0.5) * 28;
+          root.style.setProperty("--mx", x + "px");
+          root.style.setProperty("--my", y + "px");
+        });
+      }
+    </script>
   </body>
 </html>
