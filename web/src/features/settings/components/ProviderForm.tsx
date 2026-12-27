@@ -13,7 +13,7 @@
  * the default, so it stays a deliberate action on the list row or in
  * Settings -> 通用, never a side effect of adding a provider.
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import {
@@ -186,19 +186,65 @@ export type ProviderFormProps = {
   onDiscover: (request: ProviderModelCatalogRequest) => Promise<ProviderModelCatalogResponse>
 }
 
+function useCatalogImport(draft: ProviderDraft, editing: boolean, onDiscover: ProviderFormProps['onDiscover']) {
+  const { t } = useI18n()
+  const [catalog, setCatalog] = useState<{ token: object; models: ProviderModelSummary[] } | null>(null)
+  const [catalogError, setCatalogError] = useState<string | null>(null)
+  const current = useRef<object | null>(null)
+  const dismiss = (): void => {
+    current.current = null
+    setCatalog(null)
+  }
+  const invalidate = (): void => {
+    if (current.current) setCatalogError(t('settings.providers.catalogConnectionChanged'))
+    dismiss()
+  }
+  const openImport = async (): Promise<void> => {
+    dismiss()
+    const built = buildCatalogRequest(draft, editing)
+    if (!built.ok) {
+      setCatalogError(built.error)
+      return
+    }
+    setCatalogError(null)
+    // A fresh token also invalidates a response for A after switching A → B → A.
+    const token = {}
+    current.current = token
+    try {
+      const { models } = await onDiscover(built.request)
+      if (current.current !== token) return
+      if (models.length === 0) {
+        dismiss()
+        setCatalogError(t('settings.providers.catalogEmpty'))
+        return
+      }
+      setCatalog({ token, models })
+    } catch (thrown) {
+      if (current.current !== token) return
+      dismiss()
+      setCatalogError(thrown instanceof Error ? thrown.message : t('settings.providers.catalogQueryFailedShort'))
+    }
+  }
+  const accept = (): boolean => {
+    if (!catalog || catalog.token !== current.current) return false
+    dismiss()
+    return true
+  }
+  return { catalog, catalogError, dismiss, invalidate, openImport, accept }
+}
+
 export function ProviderForm({ editing, initial, busy, catalogBusy, onCancel, onSubmit, onTest, onDiscover }: ProviderFormProps): JSX.Element {
   const { t } = useI18n()
   const [draft, setDraft] = useState<ProviderDraft>(initial)
   const [advanced, setAdvanced] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [catalog, setCatalog] = useState<ProviderModelSummary[]>([])
-  const [catalogError, setCatalogError] = useState<string | null>(null)
-  const [importing, setImporting] = useState(false)
+  const { catalog, catalogError, dismiss, invalidate, openImport, accept } = useCatalogImport(draft, editing, onDiscover)
   const primaryChat = !draft.speech && !!draft.model.trim()
   const otherChatIndex = primaryChat ? -1 : draft.models.findIndex((item) => !item.speech && item.id.trim())
   const hasSpeech = draft.speech || draft.models.some((item) => item.speech)
   const speechOnly = hasSpeech && !primaryChat && otherChatIndex === -1
   const patch = <K extends keyof ProviderDraft>(key: K, value: ProviderDraft[K]): void => {
+    if (['id', 'base_url', 'api_key', 'endpoint_format', 'headers_text'].includes(key)) invalidate()
     setDraft((current) => ({ ...current, [key]: value }))
   }
 
@@ -217,30 +263,6 @@ export function ProviderForm({ editing, initial, busy, catalogBusy, onCancel, on
     }
     setError(null)
     return built.entry
-  }
-
-  // One merged entry point: fetch the remote catalog, then open the picker
-  // over it. A failed or empty fetch keeps the dialog closed and reports
-  // inline, so the operator never confirms against a stale list.
-  const openImport = async (): Promise<void> => {
-    const built = buildCatalogRequest(draft, editing)
-    if (!built.ok) {
-      setCatalogError(built.error)
-      return
-    }
-    setCatalogError(null)
-    try {
-      const response = await onDiscover(built.request)
-      setCatalog(response.models)
-      if (response.models.length === 0) {
-        setCatalogError(t('settings.providers.catalogEmpty'))
-        return
-      }
-      setImporting(true)
-    } catch (thrown) {
-      setCatalog([])
-      setCatalogError(thrown instanceof Error ? thrown.message : t('settings.providers.catalogQueryFailedShort'))
-    }
   }
 
   return (
@@ -424,14 +446,13 @@ export function ProviderForm({ editing, initial, busy, catalogBusy, onCancel, on
         </div>
       ) : null}
 
-      {importing ? (
+      {catalog ? (
         <ProviderModelImportDialog
-          catalog={catalog}
+          catalog={catalog.models}
           draft={draft}
-          onCancel={() => setImporting(false)}
+          onCancel={dismiss}
           onConfirm={(rows) => {
-            setDraft((current) => mergeImportedModels(current, rows))
-            setImporting(false)
+            if (accept()) setDraft((current) => mergeImportedModels(current, rows))
           }}
         />
       ) : null}

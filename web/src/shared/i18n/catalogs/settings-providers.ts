@@ -49,6 +49,7 @@ export const SETTINGS_PROVIDERS_MESSAGES = {
   'settings.providers.catalogCount': ['共 {count} 个模型', '{count} models'],
   'settings.providers.catalogQueryFailed': ['查询模型列表失败', 'Failed to query the model list'],
   'settings.providers.catalogEmpty': ['供应商没有返回可选择的模型。', 'The provider returned no selectable models.'],
+  'settings.providers.catalogConnectionChanged': ['连接配置已更改，请重新查询模型目录。', 'Connection settings changed. Fetch the model catalog again.'],
   'settings.providers.catalogQueryFailedShort': ['查询模型失败', 'Failed to query models'],
   'settings.providers.apiKeyConfigured': ['已配置（{hint}）', 'Configured ({hint})'],
   'settings.providers.apiKeyConfiguredPlain': ['已配置', 'Configured'],
