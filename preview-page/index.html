@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>欢迎</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f4efe6;
+        --ink: #1c1915;
+        --muted: #6b6258;
+        --card: #fffaf3;
+        --line: #e4d8c8;
+        --accent: #c45c26;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 32px 20px;
+        font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", serif;
+        background:
+          radial-gradient(circle at top left, #fbe7d2 0, transparent 42%),
+          radial-gradient(circle at bottom right, #e7efe4 0, transparent 38%),
+          var(--bg);
+        color: var(--ink);
+      }
+
+      main {
+        width: min(560px, 100%);
+        padding: 40px 36px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        box-shadow: 0 18px 50px rgba(70, 48, 24, 0.08);
+      }
+
+      p.kicker {
+        margin: 0 0 12px;
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        font-size: 12px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+
+      h1 {
+        margin: 0 0 16px;
+        font-size: clamp(32px, 6vw, 44px);
+        line-height: 1.15;
+        font-weight: 600;
+      }
+
+      p.lead {
+        margin: 0;
+        font-size: 18px;
+        line-height: 1.7;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="kicker">静态预览</p>
+      <h1>页面已经准备好了</h1>
+      <p class="lead">这是一个最简单的单页站点，用来确认部署和访问效果。打开后即可看到这段内容。</p>
+    </main>
+  </body>
+</html>
