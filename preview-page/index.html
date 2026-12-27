@@ -199,13 +199,13 @@
         height: 100%;
         object-fit: cover;
         border-radius: 16px;
-        display: none;
+        display: block;
         background: #120c1d;
       }
 
       .placeholder {
         height: 100%;
-        display: grid;
+        display: none;
         place-items: center;
         padding: 24px;
         border-radius: 16px;
@@ -346,8 +346,7 @@
         <h1>这一页，只为你们亮起来</h1>
         <div class="frame-wrap">
           <div class="frame" aria-label="合照相框">
-            <!-- 合照上传后，把文件放到 preview-page/couple.jpg，并给下面的 img 加上 src。 -->
-            <img class="photo" alt="我们的合照" />
+            <img class="photo" src="/__cursor/assets/couple.jpg" alt="我们的合照" />
             <div class="placeholder">
               <div>
                 <strong>合照相框已就位</strong>
@@ -356,8 +355,8 @@
             </div>
           </div>
         </div>
-        <p class="lead">光会流动，颜色会呼吸。中间这只相框留给你们的合照，上传后就会换成真正的画面。</p>
-        <div class="pulse"><i></i>等待合照到来</div>
+        <p class="lead">光会流动，颜色会呼吸。中间这只相框里，是你们的合照。</p>
+        <div class="pulse"><i></i>合照已经放进相框</div>
       </section>
     </main>
   </body>
