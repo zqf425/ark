@@ -18,6 +18,43 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
+it('streams the active answer without revisiting the state of historical turns', async () => {
+  const store = useCodeSessionStore.getState()
+  harness = await mountWithProviders(<ThreadStream threadId="a" />)
+  harness.host.querySelector<HTMLDivElement>('.ark-stream__scroll')!.scrollTo = vi.fn()
+  const timestamp = '2026-12-01T10:00:00Z'
+  const old = Array.from({ length: 30 }, (_, i) => ({
+    item_id: 'q' + i, turn_id: 'old' + i, kind: 'user_message' as const,
+    status: 'completed' as const, text: 'Question ' + i, created_at: timestamp
+  }))
+  await act(async () => store.seedItems('a', [...old, {
+    item_id: 'reply', turn_id: 'active', kind: 'assistant_message', status: 'streaming',
+    text: 'started', created_at: timestamp
+  }], 1, {
+    active_turn: { thread_id: 'a', turn_id: 'active', state: 'running', started_at: timestamp },
+    pending_approvals: [], pending_user_inputs: []
+  }))
+  let visits = 0
+  const turnState = new Proxy(useCodeSessionStore.getState().turnState, {
+    get(target, key: string) {
+      if (key.startsWith('old')) visits += 1
+      return target[key]
+    }
+  })
+  await act(async () => { useCodeSessionStore.setState({ turnState }) })
+  visits = 0
+  for (const seq of [2, 3]) {
+    await act(async () => store.ingestEvent({
+      kind: 'assistant_text_delta', seq, thread_id: 'a', turn_id: 'active',
+      item_id: 'reply', timestamp, delta: ' more'
+    }))
+  }
+  expect(visits).toBe(0)
+  await vi.waitFor(() => expect(harness.host.querySelector('#ark-turn-active')?.textContent).toContain('started more more'))
+  await act(async () => store.ingestEvent({ kind: 'turn_completed', seq: 4, thread_id: 'a', turn_id: 'active', timestamp }))
+  expect(harness.host.querySelector('#ark-turn-active')?.textContent).toContain('started more more')
+})
+
 it('shows the latest message before paint when history arrives after thread selection', async () => {
   const store = useCodeSessionStore.getState()
   store.setDetailStatus('loading')

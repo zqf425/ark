@@ -27,6 +27,36 @@ export type TurnGroup = {
   state: ItemsSnapshot['turnState'][TurnId] | undefined
 }
 
+/**
+ * The live block subscribes to its own row contents. Keep the outer layout
+ * stable while only that turn's existing answer/reasoning rows change. Never
+ * skip a missed update, a user edit, a new row, or the turn's final snapshot.
+ */
+export function createTurnLayoutSelector(): (state: ItemsSnapshot) => TurnView {
+  let layout: TurnView | undefined
+  let current: ItemView['itemsById'] | undefined
+  let active: TurnId | null = null
+  return (state) => {
+    const { itemOrder, itemsById, turnState, activeTurnId, changedItemIds, changedItemsBase, itemOrderChanged } = state
+    if (layout && active === activeTurnId && itemOrder === layout.itemOrder && turnState === layout.turnState) {
+      if (itemsById === current) return layout
+      if (active && current === changedItemsBase && !itemOrderChanged && changedItemIds.length > 0 &&
+        changedItemIds.every((id) => {
+          const row = itemsById[id]
+          return row?.turn_id === active && (row.kind === 'assistant_message' || row.kind === 'reasoning') &&
+            current?.[id]?.turn_id === active && current[id].kind === row.kind
+        })) {
+        current = itemsById
+        return layout
+      }
+    }
+    active = activeTurnId
+    current = itemsById
+    layout = { itemOrder, itemsById, turnState, changedItemsBase, changedItemIds, itemOrderChanged }
+    return layout
+  }
+}
+
 /** Update only turns named by the reducer's changed-item set, in O(groups + changed rows). */
 function updateTurnGroups(view: TurnView, previous: readonly TurnGroup[]): TurnGroup[] {
   const changedTurns = new Set<TurnId>()

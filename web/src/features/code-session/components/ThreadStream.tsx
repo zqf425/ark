@@ -1,9 +1,10 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, EmptyState, Icon } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import { useCodeSessionStore } from '../state/store'
 import {
   approvalCards,
+  createTurnLayoutSelector,
   groupByTurn,
   hasLiveItems,
   splitInheritedPrefix,
@@ -24,6 +25,23 @@ import { rewindAvailabilityByTurn, userTextOfTurn } from './rewind-flow'
 import { turnLabelPreview } from './jumprail-preview'
 
 const previews = new WeakMap<TurnGroup, string>()
+
+const noSubscription = () => () => {}
+
+// Change subscriptions without remounting TurnBlock on settlement. A separate
+// store subscription per historical turn would still cost O(turns) per token.
+const SessionTurn = memo(function SessionTurn({
+  live, group, ...rest
+}: React.ComponentProps<typeof TurnBlock> & { live: boolean }): JSX.Element {
+  const rows = useSyncExternalStore(
+    live ? useCodeSessionStore.subscribe : noSubscription,
+    () => live ? useCodeSessionStore.getState().itemsById : null
+  )
+  const current = useMemo(() => rows
+    ? { ...group, items: group.items.map((item) => rows[item.item_id] ?? item) }
+    : group, [group, rows])
+  return <TurnBlock {...rest} group={current} />
+})
 
 function previewOf(group: TurnGroup): string {
   const cached = previews.get(group)
@@ -118,12 +136,9 @@ export const ThreadStream = memo(function ThreadStream({
   // One slice per channel: an event that only appends a delta leaves
   // `approvals` and `userInputs` untouched, so their subscribers never wake up
   // (see `items-draft.ts`).
-  const itemOrder = useCodeSessionStore((s) => s.itemOrder)
-  const itemsById = useCodeSessionStore((s) => s.itemsById)
-  const turnState = useCodeSessionStore((s) => s.turnState)
-  const changedItemsBase = useCodeSessionStore((s) => s.changedItemsBase)
-  const changedItemIds = useCodeSessionStore((s) => s.changedItemIds)
-  const itemOrderChanged = useCodeSessionStore((s) => s.itemOrderChanged)
+  const selectLayout = useMemo(createTurnLayoutSelector, [threadId])
+  const { itemOrder, itemsById, turnState, changedItemsBase, changedItemIds, itemOrderChanged } =
+    useCodeSessionStore(selectLayout)
   const liveItemCount = useCodeSessionStore((s) => s.liveItemCount)
   const activeTurnId = useCodeSessionStore((s) => s.activeTurnId)
   const approvalsById = useCodeSessionStore((s) => s.approvals)
@@ -329,8 +344,9 @@ export const ThreadStream = memo(function ThreadStream({
           ) : null}
 
           {groups.map((group) => (
-            <TurnBlock
+            <SessionTurn
               key={group.turnId}
+              live={activeTurnId === group.turnId}
               threadId={threadId}
               group={group}
               availability={rewindByTurn ? rewindByTurn.get(group.turnId) ?? 'hidden' : 'busy'}

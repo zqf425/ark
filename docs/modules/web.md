@@ -30,7 +30,10 @@
 - reducer 的 token 热路径用有界原型层写时复制记录（`items-draft.ts`，64 层后物化），
   `itemsById` 与 `turnLastEventAt` 不随每个 delta 复制全历史；`groupByTurn` 在 `itemOrder`
   引用未变且缓存对应本次事件的起始消息表时才增量更新。React 合并多次更新时按最新消息表重建分组。
-  流式输出期间统一禁用回退，避免逐帧扫描消息。跳转预览按回合分组对象缓存。usage 在途尾部同样只在结算时物化。
+  当活跃回合已有的回答或推理行连续更新时，`createTurnLayoutSelector` 保持外层分组和导航引用稳定，
+  仅活跃的 `SessionTurn` 订阅正文。历史回合不各自监听 store。用户行、回合状态或顺序变化、
+  事件基线不连续时重新投影，保证回合结束后正文完整。流式输出期间统一禁用回退，避免逐帧扫描消息。
+  跳转预览按回合分组对象缓存。usage 在途尾部同样只在结算时物化。
   合成预算同理：消息卡片（`.ark-msg--assistant` / `.ark-reply`）不叠 `backdrop-filter`，改用接近不透明的
   面板底色。常驻屏幕上、不依赖用户动作的无限 CSS 动画一律禁止：运行中会话行的 mark 只用强调色
   边框/底色加静态 `conic-gradient` 环（`::after`）表达运行态，状态栏在线圆点（`.console-dot--live`）
