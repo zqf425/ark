@@ -77,6 +77,10 @@ fn derived_append_fsync(event: &RuntimeEvent, target: DerivedAppend) -> bool {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct RewindRecord {
+    // A seq cut can discard multiple turns. Retain their identities in
+    // the existing rewind transaction even after their events are gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    discarded_turns: Vec<ark_common::TurnId>,
     pub(crate) rewind_from_seq: u64,
     pub(crate) target_turn_id: Option<ark_common::TurnId>,
     pub(crate) last_seq: u64,
@@ -384,6 +388,24 @@ impl WriterState {
         Ok(Some(cutoff))
     }
 
+    /// Check the parent TurnId under the writer's serialization point and
+    /// append a RuntimeEvent only if it still belongs to the conversation.
+    pub(crate) fn append_child(
+        &mut self,
+        turn: ark_common::TurnId,
+        event: RuntimeEvent,
+    ) -> Result<Option<RuntimeEvent>> {
+        self.prepare_command()?;
+        if self
+            .rewinds
+            .iter()
+            .any(|r| r.target_turn_id == Some(turn) || r.discarded_turns.contains(&turn))
+        {
+            return Ok(None);
+        }
+        self.append(event).map(Some)
+    }
+
     /// Physically discard every event at or after `rewind_from_seq` and append
     /// one durable reset notification in a recoverable multi-file transaction.
     pub fn rewind(
@@ -409,7 +431,18 @@ impl WriterState {
         after.push(reset.clone());
         let body = encode_events(&after)?;
         let mut rewinds = self.rewinds.clone();
+        let discarded_turns = self
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                RuntimeEvent::TurnStarted { seq, turn_id, .. } if *seq >= rewind_from_seq => {
+                    Some(*turn_id)
+                }
+                _ => None,
+            })
+            .collect();
         rewinds.push(RewindRecord {
+            discarded_turns,
             rewind_from_seq,
             target_turn_id,
             last_seq: reset.seq(),

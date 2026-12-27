@@ -534,7 +534,11 @@ impl RuntimeCore {
         };
         // Activity events are advisory: failing to publish one must never fail
         // the child run itself.
-        if let Err(err) = self.sink.publish(record.parent_thread_id, event).await {
+        if let Err(err) = self
+            .sink
+            .publish_child(record.parent_thread_id, record.parent_turn_id, event)
+            .await
+        {
             tracing::warn!(
                 child = %record.child_id,
                 error = %err.message,
@@ -601,8 +605,13 @@ impl RuntimeCore {
 
     async fn emit_completion(&self, record: &ChildRunRecord, notification_id: String) -> bool {
         let event = completion_event(record, notification_id);
-        match self.sink.publish(record.parent_thread_id, event).await {
-            Ok(_) => {
+        match self
+            .sink
+            .publish_child(record.parent_thread_id, record.parent_turn_id, event)
+            .await
+        {
+            Ok(false) => true,
+            Ok(true) => {
                 let _ = self.completions.send(record.parent_thread_id);
                 true
             }

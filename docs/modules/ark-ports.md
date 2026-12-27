@@ -116,3 +116,7 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
 
 新增或破坏端口前，先评估它是已有端口的扩展还是新稳定边界；破坏性变更必须同步更新实现 crate、
 组合根、契约生成物和受影响模块设计。
+
+## 子任务通知与日志查询（当前实现）
+
+EventSink::publish_child 带父回合标识，支持回退的持久宿主在同一写者内判断是否已失效并追加事件，失效返回 false。SessionStore::latest_child_run 按父会话与子任务读取最新权威行，默认由完整日志逆序查找。

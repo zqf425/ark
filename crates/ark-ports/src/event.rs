@@ -25,6 +25,17 @@ pub trait EventSink: Send + Sync {
     /// Append one event, assigning the next `seq` for the thread.
     async fn publish(&self, thread: ThreadId, event: RuntimeEvent) -> Result<RuntimeEvent>;
 
+    /// Publish a child event for a parent (ThreadId, TurnId). Return false
+    /// when rewind invalidated this parent turn before the serialized append.
+    async fn publish_child(
+        &self,
+        thread: ThreadId,
+        _turn: ark_common::TurnId,
+        event: RuntimeEvent,
+    ) -> Result<bool> {
+        self.publish(thread, event).await.map(|_| true)
+    }
+
     /// Atomically determine the watermark, read the backlog and register the
     /// live channel. Implementations must not interleave a concurrent append.
     async fn subscribe(&self, thread: ThreadId, since_seq: u64) -> Result<Subscription>;

@@ -255,9 +255,35 @@ async fn manual_compaction_delays_but_does_not_consume_the_wakeup() {
 async fn completion_burst_starts_one_continuation() {
     let harness = Harness::new(true);
     let thread = harness.thread_with_completion().await;
+    // Force all wakeups into one pending generation even when six store
+    // reads exceed the test debounce. The counting runner does not ack.
+    let reservation = harness.state.turns.reserve_compaction(thread).unwrap();
+    let first = harness
+        .state
+        .continuations
+        .next_generation
+        .load(Ordering::Relaxed);
     for _ in 0..6 {
         schedule_with_delay(harness.state.clone(), thread, Duration::from_millis(10)).await;
     }
+    assert_eq!(
+        harness
+            .state
+            .continuations
+            .next_generation
+            .load(Ordering::Relaxed),
+        first + 1
+    );
+    drop(reservation);
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while harness.runner.0.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    // Also observe the quiet period after the first start. A second
+    // generation may otherwise be hidden by the polling boundary.
     harness.settle().await;
     assert_eq!(harness.runner.0.load(Ordering::SeqCst), 1);
 }

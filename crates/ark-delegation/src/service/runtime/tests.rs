@@ -998,3 +998,84 @@ async fn the_executor_receives_the_prompt_and_parent_identity() {
 }
 
 mod regressions;
+
+#[tokio::test]
+async fn rewind_excludes_discarded_child_from_hydration_and_live_delivery() {
+    let h = harness_async(FakeExecutor::new("final report"), (true, 2, 4)).await;
+    let thread_id = h.parent;
+    let turn_id = h.parent_turn;
+    let timestamp = chrono::Utc::now();
+    let store = &*h.store;
+    let start = SessionStore::append_event(
+        store,
+        thread_id,
+        RuntimeEvent::TurnStarted {
+            seq: 0,
+            thread_id,
+            turn_id,
+            timestamp,
+            auto_recovery: 0,
+            auto_continuation: false,
+            attachment_ids: Vec::new(),
+            attachment_outcomes: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
+    let mut wake = h.runtime.subscribe_completions();
+    let id = h
+        .runtime
+        .delegate_background(h.request("probe"))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), wake.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let events = SessionStore::replay_child_completion_events(store, thread_id)
+        .await
+        .unwrap();
+    let RuntimeEvent::ChildCompleted {
+        notification_id, ..
+    } = &events[0]
+    else {
+        panic!()
+    };
+    SessionStore::append_event(
+        store,
+        thread_id,
+        RuntimeEvent::TurnCompleted {
+            seq: 0,
+            thread_id,
+            turn_id,
+            timestamp,
+        },
+    )
+    .await
+    .unwrap();
+    SessionStore::append_event(
+        store,
+        thread_id,
+        RuntimeEvent::ChildCompletionAcknowledged {
+            seq: 0,
+            thread_id,
+            turn_id,
+            timestamp,
+            notification_id: notification_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    SessionStore::rewind_thread(store, thread_id, start.seq(), Some(turn_id))
+        .await
+        .unwrap();
+    h.runtime.hydrate().await.unwrap();
+    h.runtime.core.publish_completion(&h.latest(id).await).await;
+    assert!(
+        SessionStore::replay_child_completion_events(store, thread_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(wake.try_recv().is_err());
+}

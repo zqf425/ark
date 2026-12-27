@@ -536,6 +536,18 @@ impl SessionStore for FileSessionStore {
 
 #[async_trait::async_trait]
 impl ark_ports::EventSink for FileSessionStore {
+    async fn publish_child(
+        &self,
+        thread: ThreadId,
+        turn: ark_common::TurnId,
+        event: RuntimeEvent,
+    ) -> Result<bool> {
+        self.registry
+            .writer_for(thread, &self.resolve_paths(thread))?
+            .append_child(turn, event)
+            .await
+    }
+
     async fn publish(&self, thread: ThreadId, event: RuntimeEvent) -> Result<RuntimeEvent> {
         self.append_event(thread, event).await
     }

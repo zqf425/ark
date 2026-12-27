@@ -40,7 +40,8 @@ pub enum WriterCmd {
         /// payload would cost 296 bytes per queued command even though most
         /// commands only carry a `u64`.
         event: Box<RuntimeEvent>,
-        ack: oneshot::Sender<Result<RuntimeEvent>>,
+        parent_turn: Option<ark_common::TurnId>,
+        ack: oneshot::Sender<Result<Option<RuntimeEvent>>>,
     },
     SnapshotAndSubscribe {
         since_seq: u64,
@@ -126,9 +127,34 @@ impl WriterHandle {
         !self.tx.is_closed()
     }
 
+    /// Append a RuntimeEvent and return its durable, sequenced RuntimeEvent.
     pub async fn append(&self, event: RuntimeEvent) -> Result<RuntimeEvent> {
+        self.append_if_current(None, event)
+            .await?
+            .ok_or_else(|| ArkError::internal("unconditional append skipped"))
+    }
+
+    /// Append a child RuntimeEvent if parent TurnId survives rewind. Return
+    /// whether the event was durably published.
+    pub(crate) async fn append_child(
+        &self,
+        parent_turn: ark_common::TurnId,
+        event: RuntimeEvent,
+    ) -> Result<bool> {
+        Ok(self
+            .append_if_current(Some(parent_turn), event)
+            .await?
+            .is_some())
+    }
+
+    async fn append_if_current(
+        &self,
+        parent_turn: Option<ark_common::TurnId>,
+        event: RuntimeEvent,
+    ) -> Result<Option<RuntimeEvent>> {
         let (ack, rx) = oneshot::channel();
         self.send(WriterCmd::Append {
+            parent_turn,
             event: Box::new(event),
             ack,
         })?;
@@ -266,6 +292,18 @@ impl WriterHandle {
     }
 }
 
+fn auto_delivery_events(state: &WriterState) -> Vec<RuntimeEvent> {
+    state
+        .events()
+        .iter()
+        .filter(|event| {
+            event.is_child_completion_lifecycle()
+                || matches!(event, RuntimeEvent::TurnStarted { .. })
+        })
+        .cloned()
+        .collect()
+}
+
 async fn run(
     mut state: WriterState,
     mut rx: mpsc::Receiver<WriterCmd>,
@@ -273,9 +311,16 @@ async fn run(
 ) {
     while let Some(cmd) = rx.recv().await {
         match cmd {
-            WriterCmd::Append { event, ack } => {
-                let result = state.append(*event);
-                if let Ok(event) = &result {
+            WriterCmd::Append {
+                parent_turn,
+                event,
+                ack,
+            } => {
+                let result = match parent_turn {
+                    Some(turn) => state.append_child(turn, *event),
+                    None => state.append(*event).map(Some),
+                };
+                if let Ok(Some(event)) = &result {
                     observer.appended(event);
                 }
                 let _ = ack.send(result);
@@ -297,17 +342,7 @@ async fn run(
                 let _ = reply.send(result);
             }
             WriterCmd::AutoDeliveryEvents { reply } => {
-                let result = read_after_recovery(&mut state, |state| {
-                    state
-                        .events()
-                        .iter()
-                        .filter(|event| {
-                            event.is_child_completion_lifecycle()
-                                || matches!(event, RuntimeEvent::TurnStarted { .. })
-                        })
-                        .cloned()
-                        .collect()
-                });
+                let result = read_after_recovery(&mut state, auto_delivery_events);
                 let _ = reply.send(result);
             }
             WriterCmd::InteractionEvents { reply } => {

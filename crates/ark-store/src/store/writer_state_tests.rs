@@ -864,3 +864,38 @@ fn read_items_falls_back_to_the_disk_projection_after_a_rewind_gap() {
         .any(|item| item.text.as_deref() == Some("discarded")));
     assert_eq!(items, read_items_blocking(state.paths()).unwrap());
 }
+
+#[test]
+fn rewind_by_seq_remembers_only_discarded_parent_turns_after_restart() {
+    let dir = TempDir::new("child-rewind-restart");
+    let thread = ThreadId::new();
+    let keep = TurnId::new();
+    let removed = [TurnId::new(), TurnId::new()];
+    let mut log = state(&dir, thread);
+    for turn_id in [keep, removed[0], removed[1]] {
+        log.append(turn_started(thread, turn_id, 0)).unwrap();
+        log.append(RuntimeEvent::TurnCompleted {
+            seq: 0,
+            thread_id: thread,
+            turn_id,
+            timestamp: Utc::now(),
+        })
+        .unwrap();
+    }
+    log.rewind(3, None).unwrap();
+    drop(log);
+    let mut reopened = state(&dir, thread);
+    let before = reopened.watermark();
+    for turn in removed {
+        assert!(reopened
+            .append_child(turn, child_completed(thread, "stale"))
+            .unwrap()
+            .is_none());
+    }
+    assert_eq!(reopened.watermark(), before);
+    let kept = reopened
+        .append_child(keep, child_completed(thread, "valid"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.seq(), before + 1);
+}
