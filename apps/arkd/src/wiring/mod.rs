@@ -753,6 +753,12 @@ fn skills_config_source(
         ark_skills::SkillsConfig {
             enabled: settings.enabled,
             roots: skill_roots,
+            excluded_dirs: settings
+                .excluded_dirs
+                .unwrap_or_default()
+                .into_iter()
+                .map(std::path::PathBuf::from)
+                .collect(),
             ..ark_skills::SkillsConfig::default()
         }
     })

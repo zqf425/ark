@@ -145,11 +145,11 @@ export const SESSION_CANVAS_MESSAGES = {
   'canvas.dictation.timeout': ['听写超时，请重试。', 'Dictation timed out. Try again.'],
   'canvas.dictation.serviceHint': ['录音结束后，音频将发给自定义服务。停顿约 2 秒自动结束，Esc 取消。', 'Audio goes to your custom service after recording. Pause for about 2 seconds to finish. Esc cancels.'],
   'canvas.dictation.serviceFinishing': ['正使用自定义服务转写录音，结果将填入草稿。', 'Your custom service is transcribing the recording for your draft.'],
-  'canvas.dictation.serviceAuth': ['转写服务认证失败，请检查语音输入的 API Key。', 'Authentication failed. Check the API key in Voice input.'],
+  'canvas.dictation.serviceAuth': ['转写服务认证失败，请在「供应商」中检查 API Key。', 'Authentication failed. Check the API key in Providers.'],
   'canvas.dictation.serviceUnavailable': ['无法连接转写服务，请检查地址和网络。', 'Cannot reach the transcription service. Check the URL and network.'],
   'canvas.dictation.serviceRejected': ['转写服务拒绝了请求，请检查模型和服务配置。', 'The transcription service rejected the request. Check the model and service settings.'],
   'canvas.dictation.serviceResponse': ['转写服务的响应无效，请检查接口是否兼容。', 'Invalid response from the transcription service. Check API compatibility.'],
-  'canvas.dictation.settingsUnavailable': ['无法读取语音输入设置，请在设置中检查。', 'Could not read the voice input settings. Check Settings → Voice input.'],
+  'canvas.dictation.settingsUnavailable': ['无法读取语音输入设置，请检查「通用」中的默认语音模型。', 'Could not read voice input settings. Check the default speech model in General.'],
   'canvas.dictation.failed': ['听写失败，请重试。', 'Dictation failed. Try again.'],
 
   'canvas.footer.connecting': ['连接中', 'Connecting'],

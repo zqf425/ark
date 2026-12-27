@@ -39,8 +39,8 @@ describe('general settings · independent speech model', () => {
     requests.length = 0
     reject = false
     list = { providers: [chat, speech], default_provider_id: 'chat', default_model: 'chat-model' }
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
-      if (url.endsWith('/v1/runtime/default-speech-model')) {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      if (init.method === 'POST') {
         requests.push(init)
         if (reject) return Response.json({ code: 'validation_error', message: 'invalid' }, { status: 400 })
         const selected: SpeechModelSelection | null = JSON.parse(String(init.body))

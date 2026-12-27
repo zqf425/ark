@@ -56,6 +56,9 @@ SSE frame 各自适用，见 [ark-llm](ark-llm.md)）：0 表示沿用 ark-llm �
 不超过 8 KiB、timeout 不超过 60 s，越界 patch 事务性拒绝。`hooks` 整节缺席是合法的常态（多数
 安装不使用 hooks），加载诊断对它**刻意不告警**，不能把它列入 `defaulted`/`ignored`。
 
+`skills.excluded_dirs` 为可选的目录排除列表，路径校验和去空白行为与 `extra_dirs` 一致。
+旧文件缺席时无告警，旧客户端提交未带该字段的补丁保留原排除项，显式空数组恢复默认根。
+
 `skills` 配置节整体为 `Hot`：`SkillRuntime` 通过组合根注入的配置源在每次扫描/解析时重读快照，
 patch 保存后在下一次重扫即生效，无需重启进程。HTTP 层在 apply 结果的 `changed` 含 `skills` 时
 还会主动调用 skills 服务的 `reload()`，保证只读快照的回合解析路径不落在陈旧快照上。（此前归为

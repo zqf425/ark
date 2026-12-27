@@ -20,9 +20,12 @@ Skill 是提示词和工具使用说明资产，不是第二个 agent 或任意�
 `extra_dirs` 和工作区相对目录继续按既有顺序追加。`SkillsConfig::default()` 的 roots 与该
 共享辅助函数一致，非组合根场景（嵌入方）拿到同样的默认目录集合。
 
-技能发现有两个配置面（`config.json` 的 `skills` 段，Hot 类）：`enabled` 总开关（关闭时所有
-skills 视图为空）与 `extra_dirs` 额外扫描根（绝对路径或 `~` 前缀，最多 16 个；工作区相对目录不可
-配置，因为切换 workspace 会改变其含义）。组合根注入的是一个读取 live config snapshot 的
+技能发现配置（`config.json` 的 `skills` 段，Hot 类）：`enabled` 总开关（关闭时所有
+skills 视图为空）与 `extra_dirs` 额外扫描根（绝对路径或 `~` 前缀，最多 16 个），
+以及 `excluded_dirs` 移除的默认扫描目录。排除项按展开和规范化后的路径作用于全局与工作区
+扫描根。移除工作区下的默认路径不影响其他工作区的同名目录。移除或恢复只改变扫描集合，
+不删除目录与文件。线程显式追加的根保持独立。诊断的 `root_aliases` 将配置拼写映射到实际路径，
+设置页据此移除对应的原始配置。组合根注入的是一个读取 live config snapshot 的
 `ConfigSource` 闭包，运行时每次扫描/解析都重读配置，因此 patch 保存后在下一次重扫即生效，
 无需重启进程。另外 `POST /v1/runtime/config` 在 `changed` 含 `skills` 时会主动调用
 `skills.reload()`：`resolve_for_turn` 只读快照不重扫，没有这次主动重载，`enabled` 关→开会留下一

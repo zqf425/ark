@@ -74,7 +74,7 @@ export const SETTINGS_CORE_MESSAGES = {
   'settings.nav.schedules.label': ['定时任务', 'Scheduled tasks'],
   'settings.nav.schedules.detail': ['提示词与触发节奏', 'Prompts and cadences'],
   'settings.nav.skills.label': ['Skills', 'Skills'],
-  'settings.nav.skills.detail': ['已发现的能力', 'Discovered capabilities'],
+  'settings.nav.skills.detail': ['扫描目录', 'Scan directories'],
   'settings.nav.trace.label': ['链路分析', 'Trace analysis'],
   'settings.nav.trace.detail': ['会话统计与 AI 分析', 'Session statistics and AI analysis'],
 

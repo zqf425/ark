@@ -5,4 +5,8 @@ import type { SkillSummary } from "./SkillSummary";
 /**
  * Runtime-wide skill diagnostics (`GET /v1/skills`).
  */
-export type SkillDiagnostics = { enabled: boolean, roots: Array<string>, skills: Array<SkillSummary>, validation_errors: Array<SkillLoadWarning>, };
+export type SkillDiagnostics = { enabled: boolean, roots: Array<string>, 
+/**
+ * Configured spelling to resolved directory, for editing paths such as ~/work.
+ */
+root_aliases?: { [key in string]?: string }, skills: Array<SkillSummary>, validation_errors: Array<SkillLoadWarning>, };

@@ -19,6 +19,9 @@ child-runs 系列曾有的 camelCase 例外已随生成类型管线移除；子�
 `null`，已配置但无密钥时 `api_key` 为 `null`。该类型由 `ts_export` 生成，完整读取仅供桌面宿主，
 不进入 `ProviderListResponse` 或 MCP 目录。调试输出只标明是否有密钥。
 
+`SkillsSettings.excluded_dirs` 保存已移除的自动发现目录，可省略以兼容旧配置。
+`SkillDiagnostics.root_aliases` 是配置拼写到扫描路径的可选映射，避免渲染层自行解析用户主目录。
+
 `ResumeChildRequest.text` 是必填字符串，生成类型与 Web 调用均要求传入。缺失字段在反序列化时
 默认成空串，便于 HTTP 边界对缺失、空白消息统一返回 `validation_error`。
 

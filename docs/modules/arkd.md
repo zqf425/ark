@@ -15,6 +15,11 @@
 入口命令：`serve`（常驻 HTTP/SSE 运行时）与 `run`（[headless 单回合](../requirements/headless-run.md)，
 含 `--review` [审查预设](../requirements/review-preset.md)）。
 
+### 技能扫描目录（当前实现）
+
+装配时把配置快照的额外目录与排除项交给 `SkillRuntime`。每次读取配置源时取得最新设置，
+路径展开与扫描范围由技能模块决定。移除目录不删除技能文件。
+
 ## 持久化目录
 
 默认根为 `~/.arkd`，CLI 默认传入 `--data-dir ~/.arkd/data` 与
