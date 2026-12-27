@@ -99,3 +99,7 @@ detail 与随后 SSE 水位允许有短暂竞态：SSE 的 resolved/terminal 事
 Steer/interrupt/gate 操作、resolve 与取消竞争、restart 单次收敛和正常 shutdown 幂等，并覆盖终态补写
 失败时 finish/shutdown 不释放 active turn、不报告结算的故障路径。此变更涉及契约、
 存储、并发与组合根，实施完成必须执行 workspace 测试、fmt/check/clippy、契约生成检查及真实浏览器刷新。
+
+## 队列交付与项目归属（当前实现）
+
+- 批量删除与项目移动必须在同一提交锁内核对项目归属。移动先完成则旧项目的清理应跳过此会话。

@@ -44,6 +44,7 @@ impl StorePause {
 
 pub struct GatedStore {
     inner: Arc<dyn SessionStore>,
+    pub after_get: StorePause,
     pub replay: StorePause,
     pub interaction: StorePause,
     pub list: StorePause,
@@ -61,6 +62,7 @@ impl GatedStore {
     pub fn new(inner: Arc<dyn SessionStore>) -> Arc<Self> {
         Arc::new(Self {
             inner,
+            after_get: StorePause::new(),
             replay: StorePause::new(),
             interaction: StorePause::new(),
             list: StorePause::new(),
@@ -101,7 +103,9 @@ impl SessionStore for GatedStore {
     }
 
     async fn get_thread(&self, thread: ThreadId) -> Result<ThreadMeta> {
-        self.inner.get_thread(thread).await
+        let result = self.inner.get_thread(thread).await;
+        self.after_get.wait().await;
+        result
     }
 
     async fn rename_thread(&self, thread: ThreadId, title: &str) -> Result<ThreadMeta> {

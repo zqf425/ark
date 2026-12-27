@@ -326,6 +326,9 @@ pub(crate) async fn delete_settled(
             ));
         }
     }
+    // PATCH and active-root changes take this same gate. Their metadata
+    // changes do not advance the event sequence, so read membership inside it.
+    let _workspace_guard = state.workspace_gate.lock().await;
     let meta = state.store.get_thread(thread_id).await?;
     if expected_workspace
         .is_some_and(|expected| effective_workspace(state, &meta).as_deref() != Some(expected))
@@ -335,7 +338,6 @@ pub(crate) async fn delete_settled(
             "thread workspace changed while the bulk delete was scanning",
         ));
     }
-    let _workspace_guard = state.workspace_gate.lock().await;
     if let Some(active) = state.turns.active_for(thread_id) {
         return Err(ark_common::ArkError::new(
             ArkErrorCode::Conflict,

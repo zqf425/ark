@@ -690,3 +690,49 @@ async fn bulk_delete_matches_override_less_threads_against_the_active_root() {
     assert!(response2.deleted.is_empty());
     assert!(state2.store.get_thread(plain).await.is_ok());
 }
+
+#[tokio::test]
+async fn bulk_delete_holds_gate_from_membership_check_through_commit() {
+    let dir = test_dir("bulk-delete-patch-race");
+    let sessions =
+        Arc::new(FileSessionStore::open(StoreConfig::new(dir.path())).expect("session store"));
+    let thread = sessions.create_thread("settled").await.expect("thread");
+    let gated = crate::api::handlers::test_support::GatedStore::new(
+        sessions.clone() as Arc<dyn SessionStore>
+    );
+    let state = AppState::new(
+        gated.clone(),
+        Arc::new(EmptyTools),
+        Arc::new(ConfigStore::new(RuntimeConfig::default())),
+        Arc::new(UsageRecorder::new()),
+        Arc::new(NoopRunner),
+        dir.path().to_path_buf(),
+        "test",
+    )
+    .with_base_services(
+        BaseServices::new()
+            .with_workspace(Arc::new(FixedWorkspace::new(Some("/w/alpha"))))
+            .with_providers(Arc::new(Providers::default())),
+    );
+
+    gated.after_get.enable();
+    let entered = gated.after_get.entered.notified();
+    let delete_state = state.clone();
+    let deletion = tokio::spawn(async move {
+        crate::service::delete_settled_by_workspace(&delete_state, "/w/alpha").await
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(2), entered)
+        .await
+        .unwrap();
+    // A runtime PATCH cannot be allowed to publish a different workspace once
+    // delete has read its final membership snapshot.
+    let locked = state.workspace_gate.try_lock().is_err();
+    gated.after_get.disable();
+    gated.after_get.resume();
+    let result = deletion.await.unwrap().unwrap();
+    assert!(
+        locked,
+        "workspace could be changed between membership check and commit"
+    );
+    assert_eq!(result.deleted, vec![thread.thread_id]);
+}
