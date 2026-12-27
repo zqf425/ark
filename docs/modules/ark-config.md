@@ -48,7 +48,8 @@ SSE frame 各自适用，见 [ark-llm](ark-llm.md)）：0 表示沿用 ark-llm �
 
 `approvals` 配置节整体为 `Hot`：规则表和 `on_unattended` 都在每个父回合入口从同一当前快照读取，
 只影响后续回合。`serve` 的显式 User 回合使用交互 gate；headless、Scheduled、IM、自动 continuation 与
-自动 recovery 按 `on_unattended` 处置，child 不经过审批 gate。校验边界为规则数 ≤128、pattern ≤4 KiB、tool 名非空且
+自动 recovery 均属于无人值守来源。这些回合及其派发的所有子任务都按 `on_unattended` 处置。
+交互子任务通过父回合审批。校验边界为规则数 ≤128、pattern ≤4 KiB、tool 名非空且
 ≤64 字符，action 与 on_unattended 只接受契约枚举；非法 patch 事务性拒绝。
 
 `hooks` 配置节（[hooks 需求](../requirements/hooks.md)）整体为 `Hot`：命令清单、匹配规则与

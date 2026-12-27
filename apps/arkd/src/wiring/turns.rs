@@ -29,6 +29,7 @@ pub(super) struct AgentTurnRunner {
     pub(super) attachments: Arc<dyn ark_ports::AttachmentStore>,
     /// Human gate broker shared with the HTTP command surface.
     pub(super) gates: Arc<dyn GateBroker>,
+    pub(super) parents: ark_agent::ParentTurns,
     /// True for the one-shot `arkd run` host, which has no interactive client.
     pub(super) unattended: bool,
     /// Hook bus (requirements/plugin-hook-bus.md). Shared with the child
@@ -225,7 +226,7 @@ pub(super) fn gates_for_turn(runtime_unattended: bool, source: &TurnSource) -> b
 }
 
 /// Select the approval broker for one turn from its source and config snapshot.
-pub(super) fn gate_broker_for_turn(
+pub(crate) fn gate_broker_for_turn(
     unattended: bool,
     interactive: Arc<dyn GateBroker>,
     settings: &ark_contract::ApprovalSettings,
@@ -249,7 +250,7 @@ impl TurnRunner for AgentTurnRunner {
             completion_inbox(self.store.as_ref(), job.thread_id).await?
         };
         let recovery = self.recovery(&job).await;
-        let mut reactor = self
+        let (mut reactor, parent) = self
             .prepare_parent_turn(&job, &inbox, recovery.as_ref())
             .await?;
         if let Some(recovery) = recovery {
@@ -259,6 +260,7 @@ impl TurnRunner for AgentTurnRunner {
         }
         job.notice.mark_seen(inbox.notification_ids());
         let outcome = reactor.run().await;
+        drop(parent);
         // Close steer/notice injection before the inbox recheck. A completion
         // that lands after this point must miss the queue and fall back to
         // the durable continuation path.
@@ -284,36 +286,16 @@ impl AgentTurnRunner {
         job: &TurnJob,
         inbox: &CompletionInbox,
         recovery: Option<&Recovery>,
-    ) -> Result<Reactor> {
+    ) -> Result<(Reactor, ark_agent::ParentLease)> {
         let items = self.store.read_items(job.thread_id).await?;
-        let plan_events = self
-            .store
-            .replay_events_of_kinds(job.thread_id, ark_server::PLAN_EVENT_KINDS)
-            .await?
-            .events;
-        let mut plan = ark_server::plan(&plan_events);
-        // Replayed, paused or superseded goals must never steer another turn.
-        if plan
-            .goal_run
-            .as_ref()
-            .is_some_and(|run| run.owner_turn_id != Some(job.turn_id))
-        {
-            plan.goal_run = None;
-            plan.goal = None;
-        }
+        let plan = self.parent_plan(job).await?;
         let thread = self.store.get_thread(job.thread_id).await?;
         let workspace = self.workspace_for_runtime(&thread.runtime)?;
         let snapshot = self.config.snapshot();
-        let gates = gate_broker_for_turn(
-            gates_for_turn(self.unattended, &job.source),
-            Arc::clone(&self.gates),
-            &snapshot.approvals,
-        );
         let (attachments, events, writer, attachment_resolver) = self
             .parent_delivery(job, &thread.runtime, recovery.map(|r| r.attempt))
             .await?;
         let (history, message) = prepare_user_message(&job.source, &items, recovery, attachments);
-        let sandbox = self.sandbox_for_runtime(&thread.runtime, &snapshot)?;
         let tools = self.tools_for_job(job, &workspace);
         let (seed_messages, dynamic_tail) = self.parent_seed(
             &workspace,
@@ -329,13 +311,29 @@ impl AgentTurnRunner {
             thread.runtime.model,
             thread.runtime.reasoning_effort,
         )?;
+        let autonomy =
+            autonomy_from_override_or_default(thread.runtime.autonomy.as_deref(), &snapshot)?;
+        let unattended = gates_for_turn(self.unattended, &job.source);
+        let gates = gate_broker_for_turn(unattended, Arc::clone(&self.gates), &snapshot.approvals);
+        let parent = self.parents.enter(
+            job.thread_id,
+            job.turn_id,
+            provider
+                .as_ref()
+                .map(|p| (p.provider_id.as_str(), p.model.as_str())),
+            autonomy,
+            (!unattended).then(|| Arc::clone(&gates)),
+        );
         let model = self.model_for_turn(&snapshot, provider.clone(), job.thread_id, job.turn_id);
         let mut reactor = super::turn_common::build_reactor(super::turn_common::ReactorSpec {
             model,
             tools,
             writer,
             gates,
-            sandbox,
+            sandbox: Arc::new(ApprovalPolicy::new(
+                BuiltinSandboxPolicy::new(autonomy),
+                snapshot.approvals.clone(),
+            )),
             events,
             cancel: job.cancel.clone(),
             seed: ModelSeed {
@@ -361,7 +359,26 @@ impl AgentTurnRunner {
         if let Some(message) = message {
             reactor.push_user_message(message);
         }
-        Ok(reactor)
+        Ok((reactor, parent))
+    }
+
+    async fn parent_plan(&self, job: &TurnJob) -> Result<ark_contract::PlanView> {
+        let plan_events = self
+            .store
+            .replay_events_of_kinds(job.thread_id, ark_server::PLAN_EVENT_KINDS)
+            .await?
+            .events;
+        let mut plan = ark_server::plan(&plan_events);
+        // Replayed, paused or superseded goals must never steer another turn.
+        if plan
+            .goal_run
+            .as_ref()
+            .is_some_and(|run| run.owner_turn_id != Some(job.turn_id))
+        {
+            plan.goal_run = None;
+            plan.goal = None;
+        }
+        Ok(plan)
     }
 
     fn workspace_for_runtime(
@@ -374,20 +391,6 @@ impl AgentTurnRunner {
             self.roots.lease().canonical_root,
             "thread",
         )
-    }
-
-    fn sandbox_for_runtime(
-        &self,
-        runtime: &ark_contract::ThreadRuntimeSettings,
-        snapshot: &RuntimeConfig,
-    ) -> Result<Arc<dyn SandboxPolicy>> {
-        Ok(Arc::new(ApprovalPolicy::new(
-            BuiltinSandboxPolicy::new(autonomy_from_override_or_default(
-                runtime.autonomy.as_deref(),
-                snapshot,
-            )?),
-            snapshot.approvals.clone(),
-        )))
     }
 
     fn tools_for_job(

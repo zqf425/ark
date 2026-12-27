@@ -90,24 +90,54 @@ impl RuntimeCore {
     }
 
     /// Install a cancel/steer handle before durable prepare I/O finishes.
-    fn arm_handle(
+    fn arm_handle(&self, ctx: &ChildTurnContext) -> Arc<RunningChild> {
+        let handle = Arc::new(RunningChild {
+            child_id: ctx.child_id,
+            parent_thread_id: ctx.parent_thread_id,
+            parent_turn_id: ctx.parent_turn_id,
+            cancel: Arc::clone(&ctx.cancel),
+            steer: Arc::clone(&ctx.steer),
+        });
+        self.lock_handles()
+            .insert(ctx.child_id, Arc::clone(&handle));
+        handle
+    }
+
+    pub(super) async fn abort_prepared(&self, record: ChildRunRecord, handle: &Arc<RunningChild>) {
+        let id = record.child_id;
+        handle.abort();
+        let finished = self
+            .finish(record, ChildTurnReport::aborted("aborted during prepare"))
+            .await;
+        // A new resume may already have installed its own handle during publication.
+        self.remove_handle(id, handle);
+        self.settled.notify_waiters();
+        if let Ok(finished) = finished {
+            self.publish_finished_completion(&finished).await;
+        }
+    }
+
+    async fn accept_queued(
         &self,
-        child_id: ChildId,
-        parent_thread_id: ThreadId,
-        parent_turn_id: ark_common::TurnId,
-        ctx: &ChildTurnContext,
-    ) {
-        let mut handles = self.lock_handles();
-        handles.insert(
-            child_id,
-            Arc::new(RunningChild {
-                child_id,
-                parent_thread_id,
-                parent_turn_id,
-                cancel: Arc::clone(&ctx.cancel),
-                steer: Arc::clone(&ctx.steer),
-            }),
-        );
+        record: ChildRunRecord,
+        ctx: ChildTurnContext,
+        policy: SubagentPolicy,
+        handle: Arc<RunningChild>,
+    ) -> Result<PreparedChild> {
+        let child_id = record.child_id;
+        self.lock_known().insert(child_id, record.clone());
+        self.publish_activity(&record).await;
+        if ctx.cancel.is_cancelled() {
+            self.abort_prepared(record, &handle).await;
+            return Err(ArkError::conflict(format!(
+                "child run {child_id} was aborted during prepare"
+            )));
+        }
+        Ok(PreparedChild {
+            record,
+            ctx,
+            policy,
+        })
     }
 
     /// Create the child session and its `queued` record.
@@ -146,17 +176,21 @@ impl RuntimeCore {
         } else {
             request.label.trim().to_string()
         };
-        let ctx = child_context(&request, child_id, prompt.clone());
+        let mut ctx = child_context(&request, child_id, prompt.clone());
         // Arm the cancel handle before directory/log I/O so a parent-turn
         // interrupt during prepare can still reach this child.
-        self.arm_handle(child_id, request.parent_thread_id, ctx.parent_turn_id, &ctx);
+        let handle = self.arm_handle(&ctx);
+        if let Err(err) = self.executor.bind_child(&mut ctx).await {
+            self.remove_handle(child_id, &handle);
+            return Err(err);
+        }
         // Enforces the depth policy: a child of a child is refused here.
         if let Err(err) = self
             .store
             .create_child_run(request.parent_thread_id, child_id, &label)
             .await
         {
-            self.lock_handles().remove(&child_id);
+            self.remove_handle(child_id, &handle);
             return Err(err);
         }
 
@@ -168,37 +202,15 @@ impl RuntimeCore {
             Utc::now(),
         );
         record.prompt = Some(prompt);
-        record.model = request.model.clone();
-        record.provider_id = request.provider_id.clone();
-        record.autonomy = request.autonomy.clone();
+        record.model = ctx.model.clone();
+        record.provider_id = ctx.provider_id.clone();
+        record.autonomy = ctx.autonomy.clone();
         record.notify_parent = notify_parent;
         if let Err(err) = self.store.append_child_run(record.clone()).await {
-            self.lock_handles().remove(&child_id);
+            self.remove_handle(child_id, &handle);
             return Err(err);
         }
-        self.lock_known().insert(child_id, record.clone());
-        self.publish_activity(&record).await;
-        if ctx.cancel.is_cancelled() {
-            if let Ok(finished) = self
-                .finish(
-                    record.clone(),
-                    ChildTurnReport::aborted("aborted during prepare"),
-                )
-                .await
-            {
-                self.publish_finished_completion(&finished).await;
-            }
-            self.lock_handles().remove(&child_id);
-            return Err(ArkError::conflict(format!(
-                "child run {child_id} was aborted during prepare"
-            )));
-        }
-
-        Ok(PreparedChild {
-            record,
-            ctx,
-            policy,
-        })
+        self.accept_queued(record, ctx, policy, handle).await
     }
 
     async fn prepare_resume(
@@ -213,7 +225,7 @@ impl RuntimeCore {
         // "not active" check and inserting the new `queued` record under one
         // lock makes the loser see an active placeholder and refuse before it
         // can append a second row with the same `resume_count` (DL-01).
-        let (existing, record) = {
+        let (existing, mut record) = {
             let mut known = self.lock_known();
             if self.is_deleted(child_id) {
                 return Err(ArkError::not_found(format!(
@@ -271,7 +283,7 @@ impl RuntimeCore {
         // The durable append is the point of no return. On failure, restore only
         // our own placeholder so a concurrent destroy is not undone and the
         // child remains resumable instead of being stuck at `queued`.
-        let ctx = ChildTurnContext {
+        let mut ctx = ChildTurnContext {
             child_id,
             parent_thread_id: request.parent_thread_id,
             parent_turn_id: request.parent_turn_id,
@@ -280,46 +292,29 @@ impl RuntimeCore {
             model: record.model.clone(),
             provider_id: record.provider_id.clone(),
             autonomy: record.autonomy.clone(),
+            interactive: false,
             cancel: Arc::new(ark_ports::CancelToken::new()),
             steer: Arc::new(ark_ports::SteerQueue::new()),
         };
-        self.arm_handle(
-            child_id,
-            request.parent_thread_id,
-            request.parent_turn_id,
-            &ctx,
-        );
-
-        if let Err(err) = self.store.append_child_run(record.clone()).await {
+        let handle = self.arm_handle(&ctx);
+        let reserved = record.clone();
+        let result = async {
+            self.executor.bind_child(&mut ctx).await?;
+            record.model = ctx.model.clone();
+            record.provider_id = ctx.provider_id.clone();
+            record.autonomy = ctx.autonomy.clone();
+            self.store.append_child_run(record.clone()).await
+        }
+        .await;
+        if let Err(err) = result {
             let mut known = self.lock_known();
-            if known.get(&child_id) == Some(&record) {
+            if known.get(&child_id) == Some(&reserved) {
                 known.insert(child_id, existing);
             }
-            self.lock_handles().remove(&child_id);
+            self.remove_handle(child_id, &handle);
             return Err(err);
         }
-        self.publish_activity(&record).await;
-        if ctx.cancel.is_cancelled() {
-            if let Ok(finished) = self
-                .finish(
-                    record.clone(),
-                    ChildTurnReport::aborted("aborted during prepare"),
-                )
-                .await
-            {
-                self.publish_finished_completion(&finished).await;
-            }
-            self.lock_handles().remove(&child_id);
-            return Err(ArkError::conflict(format!(
-                "child run {child_id} was aborted during prepare"
-            )));
-        }
-
-        Ok(PreparedChild {
-            record,
-            ctx,
-            policy,
-        })
+        self.accept_queued(record, ctx, policy, handle).await
     }
 
     /// Run a prepared child to a terminal state, enforcing the budget.

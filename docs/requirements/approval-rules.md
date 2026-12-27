@@ -77,7 +77,12 @@ ApprovalSettings {
 - headless `arkd run` 的所有回合，以及 `TurnSource::Scheduled`、`TurnSource::Im`、
   `AutoContinuation`、`AutoRecovery`，使用由当前快照 `approvals.on_unattended` 构造的
   `AutoDenyGates<AllowAllGates>`；
-- child 回合保持 `AllowAllGates`，但其工具仍受每回合快照构造的 `ApprovalPolicy` 与沙箱约束。
+- 交互父回合派发的 child 通过父会话申请批准，沿用子回合唯一审批 ID，摘要标出委派工具和子任务 ID。
+  父会话注册入口先于请求事件可见，决议同步写回父子会话。取消子任务时关闭父侧待办。交互父回合
+  结束后，无人应答的请求与后续需要批准的操作均拒绝，不能自动切换到无人值守放行。
+- 重启会把遗留的排队和运行中任务记为失败，不会自动重放审批或继续原任务。
+  用户显式请求 HTTP 续跑时开始一次新的执行。无活动父回合的 HTTP 续跑和所有无人值守来源的
+  子任务都按 `on_unattended` 判定。显式拒绝规则始终生效。
 
 因此规则和无人值守处置都是下一回合 Hot 生效，不在进程启动时缓存，也不改变已经运行的回合。
 

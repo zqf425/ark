@@ -6,11 +6,13 @@
 //! to `ark-ports` (re-exported at this crate's root) because the delegation
 //! runtime must name the same concrete types without depending on `ark-agent`.
 
+mod child_gates;
 pub mod events;
 pub mod gate;
 pub mod journal;
 pub mod tool_runner;
 
+pub use child_gates::{LiveParent, ParentLease, ParentTurns};
 pub use events::{CompactionReport, TurnEvents};
 pub use gate::{
     AllowAllGates, ApprovalReply, ApprovalRequest, AutoDenyGates, DenyAllGates, GateBroker,

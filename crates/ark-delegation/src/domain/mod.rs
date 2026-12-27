@@ -81,6 +81,8 @@ pub struct ChildTurnContext {
     pub provider_id: Option<String>,
     /// Permission override; `None` inherits the parent thread's setting.
     pub autonomy: Option<String>,
+    /// An interactive parent requires a real answer, even after it exits.
+    pub interactive: bool,
     /// Trips when the child is aborted (explicit abort, or parent shutdown).
     pub cancel: Arc<CancelToken>,
     /// Mid-run corrections, drained by the reactor at a round boundary.

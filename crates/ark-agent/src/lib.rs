@@ -50,7 +50,8 @@ pub use domain::{
 };
 pub use exec::{
     AllowAllGates, ApprovalReply, ApprovalRequest, AutoDenyGates, DenyAllGates, EventSinkWriter,
-    GateBroker, GateFuture, MemoryWriter, SessionWriter, ToolRunner, TurnEvents, UserInputRequest,
+    GateBroker, GateFuture, LiveParent, MemoryWriter, ParentLease, ParentTurns, SessionWriter,
+    ToolRunner, TurnEvents, UserInputRequest,
 };
 pub use policy::{
     concurrency_table, AccessKind, BudgetVerdict, ConcurrencyTable, ParallelPolicy, StormBreaker,

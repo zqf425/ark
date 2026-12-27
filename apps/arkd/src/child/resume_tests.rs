@@ -100,6 +100,7 @@ fn child_context(parent: ThreadId, child: ChildId, prompt: &str) -> ChildTurnCon
         model: None,
         provider_id: None,
         autonomy: None,
+        interactive: false,
         cancel: Arc::new(ark_ports::CancelToken::new()),
         steer: Arc::new(ark_ports::SteerQueue::new()),
     }

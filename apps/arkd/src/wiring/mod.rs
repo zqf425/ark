@@ -50,6 +50,7 @@ pub(crate) mod turn_common;
 mod turns;
 
 use tools::{build_child_tools, build_tools};
+pub(crate) use turns::gate_broker_for_turn;
 use turns::{abort_interrupted_turns, AgentTurnRunner};
 #[cfg(test)]
 mod tests;
@@ -310,6 +311,7 @@ fn assemble_turn_pipeline(
         memory: Arc::clone(&platform.memory),
         attachments: Arc::clone(&platform.attachments),
         gates: gate_broker,
+        parents: agent.parents.clone(),
         unattended,
         hooks: Arc::clone(hooks),
     });
@@ -508,6 +510,7 @@ fn select_model(
 
 /// The pieces the parent/child turn machinery share once assembled.
 struct AgentSurface {
+    parents: ark_agent::ParentTurns,
     delegation: Arc<ark_delegation::DelegationRuntime>,
     tools: Arc<ToolRegistry>,
     /// The child registry, kept reachable so the MCP group can be merged into
@@ -560,6 +563,7 @@ async fn assemble_agent_surface(
         Arc::clone(&platform.skills),
         Arc::clone(hooks),
     ));
+    let parents = child_executor.parents.clone();
     let delegation = Arc::new(ark_delegation::DelegationRuntime::new(
         Arc::clone(&ctx.store_port),
         Arc::clone(&ctx.sink),
@@ -586,6 +590,7 @@ async fn assemble_agent_surface(
     )?);
 
     Ok(AgentSurface {
+        parents,
         delegation,
         tools,
         child_tools,

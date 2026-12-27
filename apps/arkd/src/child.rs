@@ -36,6 +36,9 @@ use crate::wiring::turn_common::{
 };
 use crate::workspace::WorkspaceRoots;
 
+mod parent;
+use ark_agent::ParentTurns;
+
 /// Resolve a child override against its parent setting. A `None` child value is
 /// intentionally not a reset: only an explicit value changes inherited state.
 fn child_setting<T>(child: Option<T>, parent: Option<T>) -> Option<T> {
@@ -44,6 +47,7 @@ fn child_setting<T>(child: Option<T>, parent: Option<T>) -> Option<T> {
 
 /// Runs one child turn with the real reactor.
 pub struct ChildTurnExecutorImpl {
+    pub(crate) parents: ParentTurns,
     config: Arc<ark_config::ConfigStore>,
     providers: Arc<ark_provider::ProviderStore>,
     usage: Arc<UsageRecorder>,
@@ -162,6 +166,7 @@ impl ChildTurnExecutorImpl {
             roots.current(),
         ));
         Self {
+            parents: ParentTurns::default(),
             config,
             providers,
             usage,
@@ -266,46 +271,36 @@ impl ChildTurnExecutorImpl {
             self.roots.current(),
             "child",
         )?;
-        let requested_provider = ctx
-            .provider_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string);
-        let inherited_provider = parent_runtime
-            .provider_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string);
-        let parent_provider = inherited_provider.clone().or_else(|| {
-            let provider = self.parent_model.provider_id().trim();
-            (!provider.is_empty()).then(|| provider.to_string())
-        });
-        let provider_id = child_setting(requested_provider.clone(), inherited_provider);
-        // Compare normalized effective ids: naming the same provider explicitly
-        // is not a switch and must retain an unspecified parent model.
-        let model_override = child_model_override(
-            ctx.model.as_deref(),
-            requested_provider.as_deref(),
-            parent_provider.as_deref(),
-            parent_runtime.model.as_deref(),
-        );
         let parent_autonomy = crate::wiring::autonomy_from_override_or_default(
             parent_runtime.autonomy.as_deref(),
             snapshot,
         )?;
+        // Explicit elevations were rejected at submission. A later permission
+        // reduction narrows the run, never widens it or changes its destination.
+        let bound = match ctx.autonomy.as_deref() {
+            Some(level) => crate::wiring::autonomy_from_override(Some(level))?,
+            None => parent_autonomy,
+        };
+        let autonomy = if bound.rank() < parent_autonomy.rank() {
+            bound
+        } else {
+            parent_autonomy
+        };
         Ok(ChildTurnSettings {
             workspace,
-            provider_id,
-            model_override,
-            autonomy: capped_child_autonomy(ctx.autonomy.as_deref(), parent_autonomy)?,
+            provider_id: ctx.provider_id.clone(),
+            model_override: ctx.model.clone(),
+            autonomy,
         })
     }
 }
 
 #[async_trait::async_trait]
 impl ChildTurnExecutor for ChildTurnExecutorImpl {
+    async fn bind_child(&self, ctx: &mut ChildTurnContext) -> Result<()> {
+        self.bind_settings(ctx).await
+    }
+
     async fn run_child_turn(&self, ctx: ChildTurnContext) -> Result<ChildTurnReport> {
         // A child is addressed by its own id; the store resolves that id to the
         // inlined `threads/<parent>/children/<child>/` directory.
@@ -317,11 +312,8 @@ impl ChildTurnExecutor for ChildTurnExecutorImpl {
         let cancel = Arc::clone(&ctx.cancel);
         let steer = Arc::clone(&ctx.steer);
 
-        // Child defaults are the parent thread's effective runtime settings.
-        // Explicit child values win, and process defaults are used only when the
-        // parent has no override. This keeps a delegated task in the same
-        // workspace, permission envelope and model unless it deliberately asks
-        // to narrow or replace them.
+        // Model and provider were bound before queueing. Only reevaluate the
+        // live permission ceiling and obtain the latest credentials here.
         // One snapshot per turn, same rule as the parent path: autonomy and
         // limits must come from the same config state. The rule table wraps the
         // child's (already capped) autonomy the same way it wraps the parent's.
@@ -349,10 +341,10 @@ impl ChildTurnExecutor for ChildTurnExecutorImpl {
 
         let seed_messages = self.child_seed(thread_id, &workspace, &ctx.prompt).await?;
 
-        let provider = self.provider_for(
-            settings.provider_id.as_deref(),
-            settings.model_override.as_deref(),
-        )?;
+        let provider = match settings.provider_id.as_deref() {
+            Some(id) => self.provider_for(Some(id), settings.model_override.as_deref())?,
+            None => None,
+        };
         let model = model::hooked(
             Arc::clone(&self.hooks),
             thread_id,
@@ -363,7 +355,7 @@ impl ChildTurnExecutor for ChildTurnExecutorImpl {
             model,
             tools,
             writer,
-            gates: Arc::new(ark_agent::AllowAllGates),
+            gates: self.gates(&ctx, &snapshot.approvals),
             sandbox,
             events,
             cancel: (*cancel).clone(),
@@ -535,6 +527,8 @@ mod tests {
     use ark_ports::SubagentPolicySource;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    mod binding;
+
     fn usage(total_tokens: u64) -> Usage {
         let mut value = Usage::default();
         value.total_tokens = total_tokens;
@@ -650,6 +644,7 @@ mod tests {
             model: None,
             provider_id: None,
             autonomy: None,
+            interactive: false,
             cancel: Arc::new(ark_ports::CancelToken::new()),
             steer: Arc::new(ark_ports::SteerQueue::new()),
         }
@@ -694,9 +689,16 @@ mod tests {
 
         let thread_id = ark_common::ThreadId::from_uuid(child.as_uuid());
         let events = store.replay_events(thread_id, 0).await.unwrap();
-        // AllowAllGates approves immediately (unattended child never parks on a
-        // human gate); the registry then rejects the unknown tool, so the call
-        // still settles as a synthetic failure without blocking the turn.
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                RuntimeEvent::ApprovalResolved {
+                    approved: false,
+                    ..
+                }
+            )),
+            "a strict child without an interactive gate must not auto-approve"
+        );
         assert!(events.iter().any(|event| matches!(
             event,
             RuntimeEvent::ApprovalRequested { tool, .. } if tool == "mcp__unknown"

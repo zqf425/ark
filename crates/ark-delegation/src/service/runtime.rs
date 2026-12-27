@@ -45,6 +45,12 @@ use crate::domain::{
 /// may wire a model client, a tool runner and a session writer together.
 #[async_trait::async_trait]
 pub trait ChildTurnExecutor: Send + Sync {
+    /// Pin the request's effective settings in &mut ChildTurnContext before
+    /// durable admission. Returns Result<()> without allocating a worker slot.
+    async fn bind_child(&self, _ctx: &mut ChildTurnContext) -> Result<()> {
+        Ok(())
+    }
+
     /// Run the child's turn to a terminal state.
     ///
     /// Returning `Err` means the turn could not even start; the runtime records
@@ -260,7 +266,44 @@ impl DelegationRuntime {
 
     /// Create the child session and its `queued` record.
     pub async fn prepare(&self, request: SubagentRequest) -> Result<PreparedChild> {
-        self.core.prepare(request, true).await
+        self.prepare_supervised(request, true).await
+    }
+
+    /// A cancelled tool must not drop prepare halfway through a durable append.
+    /// Keep ownership until the caller actually takes the result: a successful
+    /// send alone is insufficient if the caller disappears before polling it.
+    async fn prepare_supervised(
+        &self,
+        request: SubagentRequest,
+        notify_parent: bool,
+    ) -> Result<PreparedChild> {
+        let (ready, received) = oneshot::channel();
+        let (accept, accepted) = oneshot::channel();
+        let core = Arc::clone(&self.core);
+        tokio::spawn(async move {
+            if ready.is_closed() {
+                return;
+            }
+            let prepared = match core.prepare(request, notify_parent).await {
+                Ok(prepared) => prepared,
+                Err(err) => {
+                    let _ = ready.send(Err(err));
+                    return;
+                }
+            };
+            let handle = core.install_handle(&prepared);
+            let record = prepared.record.clone();
+            if ready.send(Ok(prepared)).is_err() || accepted.await.is_err() {
+                core.abort_prepared(record, &handle).await;
+            }
+        });
+        let prepared = received.await.map_err(|_| {
+            ArkError::internal("child preparation stopped before handing off the run")
+        })??;
+        accept
+            .send(())
+            .map_err(|_| ArkError::internal("child preparation stopped during handoff"))?;
+        Ok(prepared)
     }
 
     /// Run a prepared child to a terminal state under a runtime-owned supervisor.
@@ -283,7 +326,7 @@ impl DelegationRuntime {
                 )));
             }
         }
-        let prepared = self.core.prepare(request, true).await?;
+        let prepared = self.prepare(request).await?;
         let child_id = prepared.record.child_id;
         // Claim the parked slot first. Installing the handle only for the winner
         // keeps a rejected duplicate from replacing the control tokens of a run
@@ -321,14 +364,14 @@ impl DelegationRuntime {
     /// Dropping this caller only drops the oneshot receiver. The supervisor and
     /// worker remain owned by Tokio and still persist a terminal record.
     pub async fn delegate(&self, request: SubagentRequest) -> Result<SubagentOutcome> {
-        let prepared = self.core.prepare(request, false).await?;
+        let prepared = self.prepare_supervised(request, false).await?;
         self.await_supervised(self.start_supervised(prepared)).await
     }
 
     /// Start a detached child and return only after its durable queued record and
     /// control handle both exist.
     pub async fn delegate_background(&self, request: SubagentRequest) -> Result<ChildId> {
-        let prepared = self.core.prepare(request, true).await?;
+        let prepared = self.prepare(request).await?;
         let child = prepared.record.child_id;
         drop(self.start_supervised(prepared));
         Ok(child)
@@ -459,6 +502,7 @@ fn child_context(request: &SubagentRequest, child_id: ChildId, prompt: String) -
         model: request.model.clone(),
         provider_id: request.provider_id.clone(),
         autonomy: request.autonomy.clone(),
+        interactive: false,
         cancel: Arc::new(CancelToken::new()),
         steer: Arc::new(SteerQueue::new()),
     }
