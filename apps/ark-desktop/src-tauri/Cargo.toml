@@ -22,3 +22,14 @@ tauri-plugin-opener = "2"
 tauri-plugin-shell = "2"
 # The readiness watcher sleeps between `/health` polls on tauri's tokio runtime.
 tokio = { version = "1", default-features = false, features = ["time"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_Speech",
+    "Win32_System_Com",
+] }
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"

@@ -6,6 +6,14 @@
  */
 import type { Autonomy, McpServerEntry, ProviderEntry } from '../../generated'
 
+/** 非 Rust 契约。Local editor capability. Only a final transcript reaches the caller. */
+export interface DictationProvider {
+  supported(): Promise<boolean>
+  start(sessionId: string): Promise<string>
+  stop(sessionId: string, cancel: boolean): Promise<void>
+}
+export type DictationPhase = 'hidden' | 'idle' | 'listening' | 'finishing'
+
 /**
  * Autonomy values the schedule form offers, sourced from the generated union
  * so a new Rust level surfaces here as a type error. The `Exclude` alias fails

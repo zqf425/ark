@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>点击听写后，ark 使用麦克风录入中文语音。ark uses the microphone when you start Chinese dictation.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>ark 在本机将中文语音转换为输入框中的文字。ark transcribes Chinese speech into the message draft on this Mac.</string>
+</dict>
+</plist>

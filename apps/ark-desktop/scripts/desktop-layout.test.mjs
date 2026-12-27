@@ -210,3 +210,27 @@ test('sidecar uses the executable reported by Cargo even under a configured targ
   }
   assert.throws(() => sidecarArtifact('{"reason":"build-finished"}\n'), /arkd/)
 })
+
+test('dictation stays in the desktop shell and releases the session on navigation and exit', () => {
+  const main = readFileSync(resolve(desktopRoot, 'src-tauri/src/main.rs'), 'utf8')
+  const handlers = main.match(/generate_handler!\[([\s\S]*?)\]/)?.[1]
+  assert.ok(handlers)
+  for (const name of ['dictation_supported', 'dictation_start', 'dictation_stop']) {
+    assert.ok(handlers.includes(name), 'missing desktop command ' + name)
+  }
+  assert.match(main, /\.on_page_load\([\s\S]*?cancel_active\(/)
+  assert.match(main, /RunEvent::Exit[\s\S]*?cancel_active\(/)
+})
+
+test('Apple dictation requires on-device speech and declares microphone access', () => {
+  const root = resolve(desktopRoot, 'src-tauri')
+  const source = readFileSync(resolve(root, 'src/dictation/macos.m'), 'utf8')
+  const info = readFileSync(resolve(root, 'Info.plist'), 'utf8')
+  const config = readJson(resolve(root, 'tauri.macos.conf.json'))
+  const entitlements = readFileSync(resolve(root, config.bundle.macOS.entitlements), 'utf8')
+  assert.match(info, /<key>NSMicrophoneUsageDescription<\/key>/)
+  assert.match(info, /<key>NSSpeechRecognitionUsageDescription<\/key>/)
+  assert.match(entitlements, /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>/)
+  assert.match(source, /!recognizer\.supportsOnDeviceRecognition/)
+  assert.match(source, /request\.requiresOnDeviceRecognition = YES;[\s\S]*?listen\(recognizer, request, state\)/)
+})

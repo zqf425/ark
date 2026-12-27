@@ -157,6 +157,8 @@ export type {
   ImWeixinLoginWaitResponse
 } from '../../generated'
 export type {
+  DictationPhase,
+  DictationProvider,
   EndpointFormat,
   LoadStatus,
   LogLevel,

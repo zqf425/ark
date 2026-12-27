@@ -3,7 +3,10 @@
 // console so `tauri dev` can show logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod dictation;
 mod runtime;
+
+use tauri::Manager;
 
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
@@ -95,11 +98,20 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
         .manage(runtime::ManagedRuntime::default())
+        .manage(dictation::Dictation::default())
+        .on_page_load(|view, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                view.state::<dictation::Dictation>().cancel_active();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             pick_folder,
             save_file,
             notify_session_event,
-            open_external
+            open_external,
+            dictation::dictation_supported,
+            dictation::dictation_start,
+            dictation::dictation_stop
         ])
         .setup(|app| {
             runtime::launch(app.handle())
@@ -110,6 +122,7 @@ fn main() {
 
     app.run(|app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
+            app.state::<dictation::Dictation>().cancel_active();
             runtime::shutdown(app);
         }
     });

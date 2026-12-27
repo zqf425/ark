@@ -6,6 +6,8 @@
  * to a conservative fallback instead of touching the bridge.
  */
 
+import type { DictationProvider } from './contracts'
+
 type TauriInternals = {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>
 }
@@ -17,6 +19,22 @@ function internals(): TauriInternals | null {
 /** True when the renderer runs inside the ark desktop shell. */
 export function isDesktopShell(): boolean {
   return internals() !== null
+}
+
+/** The platform host owns microphone access. Browsers and older shells have no fallback recorder. */
+export const desktopDictation: DictationProvider = {
+  async supported() {
+    const bridge = internals()
+    return !!bridge && (await bridge.invoke<boolean>('dictation_supported')) === true
+  },
+  async start(sessionId) {
+    const bridge = internals()
+    if (!bridge) throw new Error('failed')
+    return bridge.invoke<string>('dictation_start', { sessionId })
+  },
+  async stop(sessionId, cancel) {
+    await internals()?.invoke<void>('dictation_stop', { sessionId, cancel })
+  }
 }
 
 /** The shell blocks startup before any API request if the listener cannot be reused. */

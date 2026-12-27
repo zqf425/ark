@@ -59,6 +59,14 @@ export function useComposerDraft(threadId: string | null) {
     setSkillsOpen((current) => !current)
   }
 
+  // The user can still type while the host is listening or processing speech.
+  const appendDictation = (text: string): void => {
+    const current = useCodeSessionStore.getState().drafts[key] ?? ''
+    const separator = current && !/\s$/.test(current) ? ' ' : ''
+    setToken(null)
+    setDraft(key, current + separator + text)
+  }
+
   /**
    * A palette pick (menu or token mode) becomes a chip above the textarea
    * instead of `/id` text. Token mode also cuts the typed `/query` out of the
@@ -123,7 +131,7 @@ export function useComposerDraft(threadId: string | null) {
   }
 
   return {
-    draftText, goalCommand, consume, selectedSkills,
+    draftText, goalCommand, consume, selectedSkills, appendDictation,
     menu: { insertGoal, toggleSkills, skillCount: skills?.length ?? 0 },
     editor: { inputRef, trackCaret, onInput, handleKey },
     palette: { skills, warnings: skillWarnings, onPick: applySkill, onRefresh: threadSkillView.reload },

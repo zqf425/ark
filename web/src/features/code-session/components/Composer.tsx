@@ -14,6 +14,7 @@ import { commandErrorKey } from '../state/runtime-slice'
 import { useCodeSessionStore } from '../state/store'
 import { canEditComposer, canSendToThread } from './composer-availability'
 import { ComposerAttachments, useComposerAttachments } from './ComposerAttachments'
+import { DictationButton, DictationStatus, useDictation } from './ComposerDictation'
 import { ComposerEditor, useComposerDraft } from './ComposerEditor'
 import { ComposerQueue } from './ComposerQueue'
 import { AutonomyPicker, WorkspacePicker, ContextRing, ModelPicker, type RuntimePickerProps } from './ComposerRuntimeControls'
@@ -51,6 +52,7 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
   const interrupting = useCodeSessionStore((s) => s.interrupting)
   const { send, steer, interrupt, canInterrupt } = useTurn(threadId)
   const draft = useComposerDraft(threadId)
+  const voice = useDictation(sendKey, draft.appendDictation, reportError)
   const { draftText, selectedSkills, goalCommand } = draft
   const files = useComposerAttachments(threadId, inputDisabled, reportError)
   const sendDisabled = !canSendToThread(threadId, sending, streamStatus, pendingStart, files.uploading)
@@ -80,7 +82,7 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
   }
 
   const submit = async (): Promise<void> => {
-    if (sendDisabled || submitting.current || !draftText.trim()) return
+    if (voice.active || sendDisabled || submitting.current || !draftText.trim()) return
     if (!goalCommand && threadId && live && deliveryMode === 'queue') {
       queueMessage(threadId, composeWithSkills(selectedSkills, draftText.trim()))
       draft.consume()
@@ -126,7 +128,7 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
 
       <ComposerQueue
         threadId={threadId} send={send} submitting={submitting}
-        ready={!live && !sending && streamStatus === 'open'}
+        ready={!voice.active && !live && !sending && streamStatus === 'open'}
       />
       <div
         className={files.dragOver ? 'ark-composer__box is-dragover' : 'ark-composer__box'}
@@ -137,9 +139,11 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
           draft={draft} threadId={threadId} live={live} pendingStart={pendingStart}
           inputDisabled={inputDisabled} onPaste={files.onPaste} onSubmit={submit}
         />
+        <DictationStatus voice={voice} />
         <div className="ark-composer__actions">
           <div className="ark-composer__tools">
             <InsertMenu disabled={inputDisabled} files={files} menu={draft.menu} />
+            <DictationButton voice={voice} disabled={inputDisabled || sending} />
             <AutonomyPicker {...runtime} />
           </div>
           <div className="ark-composer__send">
@@ -152,7 +156,7 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
             <ComposerAction
               interrupt={showInterrupt}
               busy={sending}
-              disabled={showInterrupt ? !canInterrupt || interrupting : sendDisabled}
+              disabled={showInterrupt ? !canInterrupt || interrupting : voice.active || sendDisabled}
               label={actionLabel}
               onClick={showInterrupt ? interrupt : submit}
             />

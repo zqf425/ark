@@ -136,6 +136,20 @@ scheme 策略的宿主在 Rust（渲染层不可信：`<a href>` 来自模型正
 一条通知绝不能破坏触发它的回合终态流程。是否发送（窗口失焦才发）、去重和文案全部由渲染层
 （`turn-end-toast.ts`）决定；外壳不知道"会话"概念，只渲染给定文本。
 
+### 本机普通话听写（当前实现）
+
+- 外壳注册 `dictation_supported()`、`dictation_start(sessionId)` 和
+  `dictation_stop(sessionId, cancel)`。能力查询只判断平台，不请求权限。每个进程同一时刻
+  只运行一次听写，阻塞的原生识别在工作线程执行。开始请求返回最终文本或错误码。
+  停止请求只更新对应任务的信号。取消优先于结束，页面重新加载和退出时取消采集。
+- Windows 使用进程内 SAPI，限定 Microsoft 简体中文识别器（语言标识 `804`）与默认录音设备。
+  识别器、音频和事件引用在同一 COM 线程释放。macOS 使用 AVAudioEngine 与 Apple Speech，
+  首次使用时申请语音识别和麦克风权限。仅在支持设备端普通话且请求强制设备端识别时启动。
+  `Info.plist` 提供用途说明，`tauri.macos.conf.json` 为 Mac 应用指定录音授权和最低系统版本 10.15。
+- 两端均限制单次采集 60 秒。开头 10 秒未检测到语音则结束，停止后等待最终结果最多 3 秒。
+  取消时丢弃文本。ark 不保存音频文件，也不将音频传给渲染器、arkd 或云端识别服务。
+  缺语言包、无权限或设备不可用时，渲染器将错误码映射为中英文提示。
+
 ## 图标资产
 
 `src-tauri/icons/` 下的全部图标由 `npm run icons`（即 `tauri icon src-tauri/icons/ark.svg`）从唯一源
@@ -144,6 +158,11 @@ target 会按 `bundle.icon` 找第一个 `.png` 条目（找不到就回退硬�
 禁止手工编辑或单独替换某个生成图标；换图标时改 `ark.svg` 后重新执行 `npm run icons`。
 
 ## 验证
+
+- 听写生命周期由桌面 Rust 测试覆盖。Windows 另有两个可选集成测试，需系统自带简体中文识别器、
+  默认录音设备及 `ARK_TEST_DICTATION_WAV` 指向内容为“请帮我检查一下代码”的普通话 PCM WAV。
+  运行 `cargo test -p ark-desktop dictation -- --include-ignored` 检查输入设备初始化与音频文件转写。
+  测试不采集麦克风声音。实机录音、设备切换和 macOS 授权流程需在对应系统上单独验收。
 
 - `npm --prefix apps/ark-desktop test` 验证版本同步、归档校验和旧包保护、根 `npm run dev`、Tauri 与 Vite 编排配置
   （含系统通知命令的桥接断言）、外部链接使用 opener plugin、NSIS sidecar 精确路径终止及本地/CI 门禁命令。

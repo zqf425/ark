@@ -125,6 +125,7 @@ name = "ark-desktop"
 version = "0.4.5"
 dependencies = [
  "anyhow",
+ "cc",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -133,6 +134,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-shell",
  "tokio",
+ "windows",
 ]
 
 [[package]]

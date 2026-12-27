@@ -150,6 +150,28 @@
   color: var(--ark-text);
 }
 
+.ark-composer .ark-composer__dictation[aria-pressed='true'] {
+  color: var(--ark-error-strong);
+  background: var(--ark-error-wash);
+  border-color: var(--ark-error-line);
+}
+
+.ark-composer__dictation-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 2px 4px;
+  color: var(--ark-text-dim);
+  font-size: var(--ark-fs-ui);
+}
+
+.ark-composer__dictation-status button {
+  flex: none;
+  margin-left: auto;
+}
+
 /* Interrupt is the live-turn control: solid ink on the plate, hairline frame. */
 .ark-composer .ark-composer__round--stop {
   border-color: var(--ark-border-strong);
