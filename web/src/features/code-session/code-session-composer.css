@@ -157,19 +157,98 @@
 }
 
 .ark-composer__dictation-status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 2px 4px;
-  color: var(--ark-text-dim);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 8px 10px;
+  margin: 0 4px 4px;
+  background: color-mix(in srgb, var(--ark-error-wash) 34%, var(--ark-bg-raised));
+  border: 1px solid var(--ark-error-line);
+  border-radius: var(--ark-radius-md);
+  color: var(--ark-text);
   font-size: var(--ark-fs-ui);
 }
 
-.ark-composer__dictation-status button {
-  flex: none;
+.ark-dictation__bar,
+.ark-dictation__label,
+.ark-dictation__actions,
+.ark-dictation__preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ark-dictation__bar {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.ark-dictation__label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ark-dictation__label::before,
+.ark-dictation__finish > span {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.ark-dictation__label::before {
+  border-radius: 50%;
+  background: var(--ark-error);
+  box-shadow: 0 0 0 3px var(--ark-error-wash);
+}
+
+.ark-dictation__label time {
+  color: var(--ark-text-dim);
+  font-family: var(--ark-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.ark-dictation__wave {
+  flex: 1 1 124px;
+  min-width: 80px;
+  height: 30px;
+  color: var(--ark-error-strong);
+}
+
+.ark-dictation__actions {
+  flex-wrap: wrap;
+  gap: 4px;
   margin-left: auto;
+}
+
+.ark-dictation__preview > span,
+.ark-dictation__hint {
+  color: var(--ark-text-dim);
+  font-size: var(--ark-fs-meta);
+  line-height: 1.45;
+}
+
+.ark-dictation__preview > span {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--ark-radius-sm);
+  background: var(--ark-bg-inset);
+}
+
+/* Preserve reading order while keeping the newest words in view on narrow screens. */
+.ark-dictation__preview > div {
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+
+.ark-dictation__preview > div > span {
+  flex: none;
+  min-width: 100%;
+  white-space: nowrap;
+  font-size: var(--ark-fs-body);
 }
 
 /* Interrupt is the live-turn control: solid ink on the plate, hairline frame. */

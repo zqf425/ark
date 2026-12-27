@@ -6,11 +6,19 @@
  */
 import type { Autonomy, McpServerEntry, ProviderEntry } from '../../generated'
 
-/** 非 Rust 契约。Local editor capability. Only a final transcript reaches the caller. */
+/** 非 Rust 契约。Local editor feedback never enters a turn or the draft store. */
+export interface DictationProgress {
+  phase: 'listening' | 'finishing'
+  level: number
+  elapsedMs: number
+  preview: string
+}
+
 export interface DictationProvider {
   supported(): Promise<boolean>
   start(sessionId: string): Promise<string>
   stop(sessionId: string, cancel: boolean): Promise<void>
+  progress?(sessionId: string): Promise<DictationProgress | null>
 }
 export type DictationPhase = 'hidden' | 'idle' | 'listening' | 'finishing'
 

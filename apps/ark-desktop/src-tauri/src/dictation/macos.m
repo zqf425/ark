@@ -6,6 +6,7 @@
 #import <dispatch/dispatch.h>
 
 #include <stdint.h>
+#include <stdatomic.h>
 
 // The negative values are the private ABI shared with macos.rs.
 enum {
@@ -24,6 +25,8 @@ enum {
 typedef struct {
     const void *context;
     uint8_t (*poll)(const void *);
+    uint8_t (*update)(const void *, float, const uint8_t *, size_t);
+    void (*finishing)(const void *);
 } ArkControl;
 
 static double now(void) {
@@ -99,7 +102,11 @@ static int recognitionError(NSError *error) {
     return ArkFailed;
 }
 
-@interface ArkSpeechResponse : NSObject
+@interface ArkSpeechResponse : NSObject {
+@public
+    _Atomic(float) power;
+}
+@property(atomic, copy) NSString *preview;
 @property(atomic) BOOL heard;
 @property(atomic, copy) NSString *text;
 @property(atomic) int status;
@@ -120,12 +127,34 @@ static SFSpeechRecognitionTask *listen(SFSpeechRecognizer *recognizer,
             }
             NSString *text = [result.bestTranscription.formattedString
                 stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-            if (text.length) state.heard = YES;
+            if (text.length) {
+                state.heard = YES;
+                if (!result.isFinal) state.preview = text;
+            }
             if (result.isFinal) {
                 state.text = text;
                 state.status = text.length ? ArkFinal : ArkNoSpeech;
             }
         }];
+}
+
+// Approximate mean square from every fourth frame in AVAudioEngine's Float32
+// stream. The tap publishes one scalar; conversion to dB and IPC run elsewhere.
+static float meanSquare(AVAudioPCMBuffer *buffer) {
+    float *const *data = buffer.floatChannelData;
+    NSUInteger frames = buffer.frameLength;
+    NSUInteger stride = buffer.stride;
+    NSUInteger channels = MIN(buffer.format.channelCount, 2u);
+    if (!data || !frames || !stride || !channels) return 0;
+    float sum = 0;
+    for (NSUInteger channel = 0; channel < channels; channel++) {
+        const float *samples = data[channel];
+        for (NSUInteger i = 0; i < frames; i += 4) {
+            float sample = samples[i * stride];
+            sum += sample * sample;
+        }
+    }
+    return sum / (channels * ((frames + 3) / 4));
 }
 
 // The microphone is detached before the bounded wait for a final transcript.
@@ -142,6 +171,7 @@ static int record(SFSpeechAudioBufferRecognitionRequest *request, ArkSpeechRespo
                 (void)when;
                 // Exceptions on the tap thread cannot be caught by the worker.
                 @try {
+                    atomic_store_explicit(&state->power, meanSquare(buffer), memory_order_relaxed);
                     [request appendAudioPCMBuffer:buffer];
                 } @catch (NSException *exception) {
                     (void)exception;
@@ -155,6 +185,7 @@ static int record(SFSpeechAudioBufferRecognitionRequest *request, ArkSpeechRespo
         if (state.status != ArkPending) return state.status;
         if (![engine startAndReturnError:NULL]) return ArkMicrophone;
         double started = now();
+        NSString *previous = nil;
         while (state.status == ArkPending) {
             uint8_t command = control.poll(control.context);
             if (command == 2) return ArkCancelled;
@@ -162,6 +193,17 @@ static int record(SFSpeechAudioBufferRecognitionRequest *request, ArkSpeechRespo
             if (command == 1 || elapsed >= 60) break;
             if (!state.heard && elapsed >= 10) return ArkNoSpeech;
             if (!engine.isRunning) return ArkMicrophone;
+            @autoreleasepool {
+                NSString *preview = state.preview;
+                NSData *delta = nil;
+                if (preview.length && ![preview isEqualToString:previous]) {
+                    previous = preview;
+                    delta = [preview dataUsingEncoding:NSUTF8StringEncoding];
+                }
+                // A missing buffer must not sustain a high level indefinitely.
+                float power = atomic_exchange_explicit(&state->power, 0.0f, memory_order_relaxed);
+                if (control.update(control.context, power, delta.bytes, delta.length)) break;
+            }
             [NSThread sleepForTimeInterval:0.04];
         }
         return state.status;
@@ -177,6 +219,8 @@ static int record(SFSpeechAudioBufferRecognitionRequest *request, ArkSpeechRespo
 static int finalizeSpeech(SFSpeechAudioBufferRecognitionRequest *request,
                           SFSpeechRecognitionTask *task, ArkSpeechResponse *state,
                           ArkControl control) {
+    if (control.poll(control.context) == 2) return ArkCancelled;
+    control.finishing(control.context);
     [request endAudio];
     [task finish];
     double deadline = now() + 3;
@@ -217,6 +261,7 @@ static int transcribe(ArkControl control, uint8_t *output, size_t capacity) {
         return ArkOfflineUnavailable;
     }
     ArkSpeechResponse *state = [[ArkSpeechResponse alloc] init];
+    atomic_init(&state->power, 0.0f);
     SFSpeechRecognitionTask *task = listen(recognizer, request, state);
     if (!task) return ArkOfflineUnavailable;
     @try {
@@ -236,11 +281,13 @@ static int transcribe(ArkControl control, uint8_t *output, size_t capacity) {
 // The context and output buffer are borrowed for this synchronous call only.
 // Returns a positive UTF-8 byte count or one of the negative status codes above.
 int ark_dictate_zh_cn(const void *context, uint8_t (*poll)(const void *),
+                      uint8_t (*update)(const void *, float, const uint8_t *, size_t),
+                      void (*finishing)(const void *),
                       uint8_t *output, size_t capacity) {
     @autoreleasepool {
         @try {
             if (@available(macOS 10.15, *)) {
-                return transcribe((ArkControl){context, poll}, output, capacity);
+                return transcribe((ArkControl){context, poll, update, finishing}, output, capacity);
             }
             return ArkOfflineUnavailable;
         } @catch (NSException *exception) {

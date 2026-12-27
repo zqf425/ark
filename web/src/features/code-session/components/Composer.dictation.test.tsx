@@ -29,10 +29,17 @@ function recognition() {
 describe('desktop Mandarin dictation in the shared composer', () => {
   let harness: ReactHarness
   let speech: ReturnType<typeof recognition>
+  const progress = vi.fn<() => Promise<unknown>>()
   const invoke = vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>()
   const input = () => harness.host.querySelector('textarea')!
   const mic = () => harness.host.querySelector<HTMLButtonElement>('.ark-composer__dictation')
   const send = () => harness.host.querySelector<HTMLButtonElement>('.ark-composer__sendbtn')!
+  const finish = () => harness.host.querySelector<HTMLButtonElement>('.ark-dictation__finish')
+  const meter = () => harness.host.querySelector('[role=meter]')
+  const reads = () => invoke.mock.calls.filter(([name]) => name === 'dictation_progress')
+  const tick = async (ms = 100) => {
+    await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  }
   const click = async (button: HTMLButtonElement | null) => {
     expect(button).not.toBeNull()
     await act(async () => { button!.click() })
@@ -44,9 +51,11 @@ describe('desktop Mandarin dictation in the shared composer', () => {
   beforeEach(() => {
     installBrowserStubs()
     speech = recognition()
+    progress.mockReset().mockResolvedValue(null)
     invoke.mockReset().mockImplementation(async (command) => {
       if (command === 'dictation_supported') return true
       if (command === 'dictation_start') return speech.result
+      if (command === 'dictation_progress') return progress()
       if (command === 'dictation_stop') return
       throw new Error('unexpected command')
     })
@@ -59,8 +68,112 @@ describe('desktop Mandarin dictation in the shared composer', () => {
 
   afterEach(async () => {
     await harness?.unmount()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.clearAllMocks()
+  })
+
+  it('shows real level history, timer and temporary transcription without writing the draft', async () => {
+    vi.useFakeTimers()
+    useCodeSessionStore.getState().setDraft(THREAD, '草稿')
+    harness = await mountWithProviders(<Composer threadId={THREAD} />)
+    await tick(500)
+    expect(reads()).toHaveLength(0)
+    progress.mockResolvedValueOnce({ phase: 'listening', level: 0, elapsedMs: 200, preview: '' })
+    progress.mockResolvedValue({ phase: 'listening', level: 65, elapsedMs: 5237, preview: '还没说完' })
+    await click(mic())
+    const sessionId = invoke.mock.calls[1]?.[1]?.sessionId
+    expect(mic()?.querySelector('svg rect')?.getAttribute('width')).toBe('14')
+    expect(finish()?.textContent).toContain('结束')
+    await tick()
+    expect(reads()).toEqual([['dictation_progress', { sessionId }]])
+    expect(meter()?.getAttribute('aria-valuenow')).toBe('0')
+    expect(meter()?.querySelector('path')?.getAttribute('d')).toBe('')
+    await tick()
+    expect(meter()?.getAttribute('aria-valuenow')).toBe('65')
+    expect(meter()?.querySelector('path')?.getAttribute('d')).toContain('M')
+    expect(harness.host.querySelector('.ark-composer__dictation-status time')?.textContent).toBe('00:05')
+    expect(harness.text()).toContain('约 2 秒')
+    expect(harness.text()).toContain('还没说完')
+    expect(input().value).toBe('草稿')
+    await click(finish()!)
+    expect(invoke).toHaveBeenLastCalledWith('dictation_stop', { sessionId, cancel: false })
+    await tick(500)
+    expect(reads()).toHaveLength(2)
+    expect(harness.text()).toContain('还没说完')
+    await act(async () => { speech.resolve('最终内容') })
+    expect(harness.text()).not.toContain('还没说完')
+    expect(input().value).toBe('草稿 最终内容')
+    expect(harness.text()).toContain('已填入草稿')
+    expect(startTurn).not.toHaveBeenCalled()
+  })
+
+  it('waits for capture before saying the microphone is ready or giving finish instructions', async () => {
+    vi.useFakeTimers()
+    progress.mockResolvedValueOnce(null)
+    progress.mockResolvedValue({ phase: 'listening', level: 0, elapsedMs: 250, preview: '' })
+    harness = await mountWithProviders(<Composer threadId={THREAD} />)
+    await click(mic())
+    await tick()
+    expect(harness.text()).toContain('准备听写')
+    expect(harness.text()).not.toContain('说完请点')
+    expect(harness.host.querySelector('.ark-composer__dictation-status time')).toBeNull()
+    await tick()
+    expect(harness.text()).toContain('正在听写')
+    expect(harness.text()).toContain('自动结束')
+  })
+
+  it('reflects automatic finalization without a second stop or polling after it finishes', async () => {
+    vi.useFakeTimers()
+    progress.mockResolvedValueOnce(null)
+    progress.mockResolvedValue({ phase: 'finishing', level: 16, elapsedMs: 61000, preview: '最后一段' })
+    harness = await mountWithProviders(<Composer threadId={THREAD} />)
+    await click(mic())
+    await tick(300)
+    expect(harness.text()).toContain('01:01')
+    expect(harness.text()).toContain('最后一段')
+    expect(mic()?.disabled).toBe(true)
+    expect(finish()?.disabled).toBe(true)
+    expect(send().disabled).toBe(true)
+    await act(async () => { speech.resolve('整句') })
+    await tick(500)
+    expect(reads()).toHaveLength(2)
+    expect(invoke).not.toHaveBeenCalledWith('dictation_stop', expect.anything())
+    expect(input().value).toBe('整句')
+    expect(input().disabled).toBe(false)
+    expect(send().disabled).toBe(false)
+  })
+
+  it('serializes polls and ignores a previous session finishing after cancellation', async () => {
+    vi.useFakeTimers()
+    let complete!: (value: unknown) => void
+    progress.mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
+    harness = await mountWithProviders(<Composer threadId={THREAD} />)
+    await click(mic())
+    await tick(700)
+    expect(reads()).toHaveLength(1)
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    speech = recognition()
+    await click(mic())
+    await act(async () => { complete({ phase: 'finishing', level: 83, elapsedMs: 5400, preview: '旧会话' }) })
+    await tick()
+    expect(reads()).toHaveLength(2)
+    expect(harness.text()).not.toContain('旧会话')
+    expect(mic()?.disabled).toBe(false)
+  })
+
+  it('retains manual stop and draft insertion with an older shell', async () => {
+    vi.useFakeTimers()
+    progress.mockRejectedValue(new Error('unsupported'))
+    harness = await mountWithProviders(<Composer threadId={THREAD} />)
+    await click(mic())
+    await tick(1000)
+    expect(reads()).toHaveLength(1)
+    expect(harness.text()).not.toContain('自动结束')
+    expect(meter()).toBeNull()
+    await click(finish()!)
+    await act(async () => { speech.resolve('旧版听写') })
+    expect(input().value).toBe('旧版听写')
   })
 
   it('does not offer the microphone in browsers or on unsupported/older hosts', async () => {
@@ -133,7 +246,8 @@ describe('desktop Mandarin dictation in the shared composer', () => {
     expect(invoke).toHaveBeenCalledWith('dictation_stop', { sessionId: id, cancel: true })
     speech = recognition()
     await click(mic())
-    expect(invoke.mock.calls[3]?.[1]?.sessionId).not.toBe(id)
+    const starts = invoke.mock.calls.filter(([name]) => name === 'dictation_start')
+    expect(starts[1]?.[1]?.sessionId).not.toBe(id)
     await act(async () => { first.resolve('已取消') })
     expect(input().value).toBe('')
     expect(mic()?.getAttribute('aria-pressed')).toBe('true')
@@ -145,7 +259,7 @@ describe('desktop Mandarin dictation in the shared composer', () => {
     harness = await mountWithProviders(<Composer threadId={THREAD} />)
     await click(mic())
     await click(mic())
-    await click(harness.host.querySelector('.ark-composer__dictation-status button'))
+    await click(harness.host.querySelector('.ark-dictation__cancel'))
     expect(invoke).toHaveBeenLastCalledWith('dictation_stop', expect.objectContaining({ cancel: true }))
     await act(async () => { speech.resolve('已放弃') })
     expect(input().value).toBe('')

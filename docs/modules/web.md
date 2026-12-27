@@ -580,7 +580,11 @@
   复用 `useDismiss` 处理点击外部和 Escape。提交成功只清除本次快照对应的草稿、技能和附件。
 - **当前实现**：Windows 和 macOS 桌面使用同一套 `ComposerDictation` 控件。仅当 `shared/desktop.ts`
   的 `dictation_supported` 返回 true 才显示麦克风，普通浏览器和旧壳隐藏入口。用户点击后才通过
-  `DictationProvider` 启动本机普通话听写。再次点击请求结束，最终文本只从原启动请求读取并追加到
+  `DictationProvider` 启动本机普通话听写。听写条在监听期间每次请求完成后等待 90 ms，再按本次
+  `sessionId` 请求 `dictation_progress`，同一时间仅有一个请求在途。时长、最近 40 个真实音量采样
+  和临时预览只在听写条更新，静音显示基线。预览不进入草稿、会话或持久化。旧壳没有进度接口时
+  保留手动结束。可点方形停止图标或「结束」，也可在说完后停顿约两秒等待宿主自动收尾。
+  收尾时停止轮询，保留取消入口。最终文本只从原启动请求读取并追加到
   当前线程或新任务的最新草稿，保留期间的手工修改。录音与等待结果时允许编辑，阻止提交和队列排空。
   Esc、取消按钮、切换会话、离开页面和卸载均撤销当前听写，按会话标识隔离迟到结果。
   未授权、设备缺少本机听写能力或识别失败时显示本地化提示。渲染层不读取音频或发起云端识别，
@@ -699,7 +703,7 @@
 `apps/ark-desktop` 是已实现的 Tauri 窗口和本地 `arkd` 生命周期宿主。它不会成为 web 的业务 API：生产构建
 仅通过 `VITE_ARK_BASE_URL` 将既有 typed HTTP/SSE client 指向受限 loopback 运行时；开发仍使用 Vite proxy。
 不得在 React 组件中引入 Tauri command、shell/plugin API 或 provider/Agent 分支。桌面壳的原生能力只经
-`shared/desktop.ts` 的降级桥进入渲染层（当前：文件夹选择、保存文件、系统通知），组件直接 invoke
+`shared/desktop.ts` 的降级桥进入渲染层（当前：文件夹选择、保存文件、系统通知、普通话听写），组件直接 invoke
 Tauri 命令属于检视阻断项；系统通知的发送时机与去重留在 web（`turn-end-toast.ts`），外壳只渲染文本。
 
 独立 `plugin-code-ui` 尚未成为当前 workspace 模块。其未来迁移必须先建立需求设计，不能借桌面外壳绕过

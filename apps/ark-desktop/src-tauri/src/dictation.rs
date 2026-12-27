@@ -1,10 +1,13 @@
-//! One microphone owner per desktop process. IPC only carries an opaque
-//! session identifier, stop/cancel intent, and the final text or an error code.
+//! One microphone owner per desktop process. Transient feedback and
+//! transcripts stay scoped to one capture ID. Audio never crosses IPC.
 use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicU8, Ordering},
     Arc, Mutex,
 };
+
+mod feedback;
+use feedback::Feedback;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -21,14 +24,20 @@ pub(super) struct Dictation(Arc<Mutex<Slot>>);
 
 #[derive(Default)]
 struct Slot {
-    active: Option<(String, Arc<AtomicU8>)>,
+    active: Option<(String, Arc<Control>)>,
     // A fast second click can reach the IPC handler before the async start.
     early_stops: VecDeque<String>,
 }
 
+#[derive(Default)]
+struct Control {
+    signal: AtomicU8,
+    feedback: Feedback,
+}
+
 struct Session {
     owner: Dictation,
-    signal: Arc<AtomicU8>,
+    control: Arc<Control>,
 }
 
 impl Drop for Session {
@@ -37,7 +46,7 @@ impl Drop for Session {
         if slot
             .active
             .as_ref()
-            .is_some_and(|(_, s)| Arc::ptr_eq(s, &self.signal))
+            .is_some_and(|(_, s)| Arc::ptr_eq(s, &self.control))
         {
             slot.active = None;
         }
@@ -61,20 +70,31 @@ impl Dictation {
         if slot.active.is_some() {
             return Err("busy");
         }
-        let signal = Arc::new(AtomicU8::new(LISTEN));
-        slot.active = Some((id, signal.clone()));
+        let control = Arc::new(Control::default());
+        slot.active = Some((id, control.clone()));
         Ok(Session {
             owner: self.clone(),
-            signal,
+            control,
         })
+    }
+
+    fn progress(&self, id: &str) -> Option<serde_json::Value> {
+        let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let (owner, control) = slot.active.as_ref()?;
+        if owner != id || control.signal.load(Ordering::SeqCst) == CANCEL {
+            return None;
+        }
+        control.feedback.snapshot()
     }
 
     fn stop(&self, id: &str, cancel: bool) {
         let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((owner, signal)) = &slot.active {
+        if let Some((owner, control)) = &slot.active {
             if owner == id {
                 // A late finish must not downgrade an earlier cancellation.
-                signal.fetch_max(if cancel { CANCEL } else { STOP }, Ordering::SeqCst);
+                control
+                    .signal
+                    .fetch_max(if cancel { CANCEL } else { STOP }, Ordering::SeqCst);
                 return;
             }
         }
@@ -91,19 +111,19 @@ impl Dictation {
     /// Release capture on reload or shutdown. Takes only the shared state and returns unit.
     pub(super) fn cancel_active(&self) {
         let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, signal)) = &slot.active {
-            signal.store(CANCEL, Ordering::SeqCst);
+        if let Some((_, control)) = &slot.active {
+            control.signal.store(CANCEL, Ordering::SeqCst);
         }
     }
 }
 
 impl Session {
-    fn run(self, recognize: impl FnOnce(&AtomicU8) -> Transcript) -> Transcript {
-        if self.signal.load(Ordering::SeqCst) != LISTEN {
+    fn run(self, recognize: impl FnOnce(&AtomicU8, &Feedback) -> Transcript) -> Transcript {
+        if self.control.signal.load(Ordering::SeqCst) != LISTEN {
             return Err("cancelled");
         }
-        let result = recognize(&self.signal);
-        if self.signal.load(Ordering::SeqCst) == CANCEL {
+        let result = recognize(&self.control.signal, &self.control.feedback);
+        if self.control.signal.load(Ordering::SeqCst) == CANCEL {
             return Err("cancelled");
         }
         let text = result?;
@@ -119,7 +139,7 @@ use macos::recognize;
 #[cfg(windows)]
 use windows::recognize;
 #[cfg(not(any(windows, target_os = "macos")))]
-fn recognize(_: &AtomicU8) -> Transcript {
+fn recognize(_: &AtomicU8, _: &Feedback) -> Transcript {
     Err("offline_unavailable")
 }
 
@@ -142,6 +162,15 @@ pub(super) async fn dictation_start(
         .map_err(|_| "failed")?
 }
 
+/// Read live progress by session ID string. Returns a snapshot or null for inactive sessions.
+#[tauri::command]
+pub(super) fn dictation_progress(
+    state: tauri::State<'_, Dictation>,
+    session_id: String,
+) -> Option<serde_json::Value> {
+    state.progress(&session_id)
+}
+
 /// Request a final result or discard it. Takes managed state, ID and cancel flag. Returns unit.
 #[tauri::command]
 pub(super) fn dictation_stop(state: tauri::State<'_, Dictation>, session_id: String, cancel: bool) {
@@ -153,12 +182,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn progress_is_private_to_a_live_capture_and_dies_on_cancel() {
+        let state = Dictation::default();
+        let session = state.acquire("one".into()).unwrap();
+        assert_eq!(state.progress("one"), None);
+        session.control.feedback.update(55, Some("temp"), true);
+        assert_eq!(state.progress("other"), None);
+        let first = state.progress("one").unwrap();
+        assert_eq!(first["preview"], "temp");
+        assert_eq!(first["level"], 55);
+        assert_eq!(first["phase"], "listening");
+        assert!(first["elapsedMs"].is_number());
+        session.control.feedback.finishing();
+        let last = state.progress("one").unwrap();
+        assert_eq!(last["phase"], "finishing");
+        assert_eq!(last["level"], 0);
+        state.stop("one", true);
+        assert_eq!(state.progress("one"), None);
+        drop(session);
+        let _second = state.acquire("two".into()).unwrap();
+        assert_eq!(state.progress("two"), None);
+        assert_eq!(state.progress("one"), None);
+    }
+
+    #[test]
     fn a_stop_only_affects_its_own_session_and_cancel_wins() {
         let state = Dictation::default();
         let session = state.acquire("one".into()).unwrap();
         assert_eq!(state.acquire("two".into()).err(), Some("busy"));
         assert_eq!(
-            session.run(|signal| {
+            session.run(|signal, _| {
                 state.stop("old", true);
                 assert_eq!(signal.load(Ordering::SeqCst), LISTEN);
                 state.stop("one", false);
@@ -171,7 +224,7 @@ mod tests {
         );
         let next = state.acquire("two".into()).unwrap();
         state.stop("one", true);
-        assert_eq!(next.run(|_| Ok(" text ".into())), Ok("text".into()));
+        assert_eq!(next.run(|_, _| Ok(" text ".into())), Ok("text".into()));
     }
 
     #[test]
@@ -181,7 +234,7 @@ mod tests {
         assert_eq!(state.acquire("early".into()).err(), Some("cancelled"));
         let session = state.acquire("new".into()).unwrap();
         state.cancel_active();
-        assert_eq!(session.run(|_| panic!("cancelled")), Err("cancelled"));
+        assert_eq!(session.run(|_, _| panic!("cancelled")), Err("cancelled"));
     }
 
     #[test]
@@ -203,8 +256,8 @@ mod tests {
             assert_eq!(state.acquire(bad.into()).err(), Some("failed"));
         }
         let first = state.acquire("a".into()).unwrap();
-        assert_eq!(first.run(|_| Err("microphone")), Err("microphone"));
+        assert_eq!(first.run(|_, _| Err("microphone")), Err("microphone"));
         let second = state.acquire("b".into()).unwrap();
-        assert_eq!(second.run(|_| Ok("  ".into())), Err("no_speech"));
+        assert_eq!(second.run(|_, _| Ok("  ".into())), Err("no_speech"));
     }
 }

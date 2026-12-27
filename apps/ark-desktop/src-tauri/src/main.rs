@@ -111,6 +111,7 @@ fn main() {
             open_external,
             dictation::dictation_supported,
             dictation::dictation_start,
+            dictation::dictation_progress,
             dictation::dictation_stop
         ])
         .setup(|app| {

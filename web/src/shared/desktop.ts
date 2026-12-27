@@ -6,7 +6,7 @@
  * to a conservative fallback instead of touching the bridge.
  */
 
-import type { DictationProvider } from './contracts'
+import type { DictationProgress, DictationProvider } from './contracts'
 
 type TauriInternals = {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>
@@ -34,6 +34,11 @@ export const desktopDictation: DictationProvider = {
   },
   async stop(sessionId, cancel) {
     await internals()?.invoke<void>('dictation_stop', { sessionId, cancel })
+  },
+  async progress(sessionId) {
+    const bridge = internals()
+    if (!bridge) return null
+    return bridge.invoke<DictationProgress | null>('dictation_progress', { sessionId })
   }
 }
 

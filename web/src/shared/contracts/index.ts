@@ -158,6 +158,7 @@ export type {
 } from '../../generated'
 export type {
   DictationPhase,
+  DictationProgress,
   DictationProvider,
   EndpointFormat,
   LoadStatus,
