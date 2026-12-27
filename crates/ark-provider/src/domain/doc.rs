@@ -4,9 +4,10 @@
 //! the default inside the same document means a crash between two writes cannot
 //! leave a default pointing at a provider that was never stored.
 
-use ark_contract::{ProviderEntry, ProviderView};
+use ark_contract::{ProviderEntry, ProviderView, SpeechModelSelection};
 use serde::{Deserialize, Serialize};
 
+use crate::domain::speech::{has_chat_model, in_chat_inventory, is_speech_model};
 use crate::domain::{api_key_hint, validate_endpoint_format};
 
 /// Wire/disk shape of `providers.json`.
@@ -21,7 +22,10 @@ pub struct ProvidersDocument {
     /// persist a model without its provider.
     #[serde(default)]
     pub default_model: Option<String>,
-    /// Independent of model entries and defaults; absent on older installations.
+    /// Only a reference: authentication belongs to the selected provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_speech_model: Option<SpeechModelSelection>,
+    /// Migration input for 0.4.6 only. Removed after a successful conversion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speech_provider: Option<ark_contract::SpeechProvider>,
 }
@@ -57,7 +61,7 @@ impl ProvidersDocument {
     /// The default id, if it still names a stored provider.
     pub fn effective_default(&self) -> Option<&str> {
         let id = self.default_provider_id.as_deref()?;
-        self.contains(id).then_some(id)
+        has_chat_model(self.get(id)?).then_some(id)
     }
 
     /// The model pinned for the default provider, if it is still valid.
@@ -71,9 +75,22 @@ impl ProvidersDocument {
         if model.is_empty() {
             return None;
         }
-        let known = model == entry.model.trim()
-            || entry.models.iter().flatten().any(|item| item.id == model);
-        known.then(|| model.to_string())
+        (in_chat_inventory(entry, model) && !is_speech_model(entry, model))
+            .then(|| model.to_string())
+    }
+
+    pub(crate) fn speech_entry(&self, selection: &SpeechModelSelection) -> Option<&ProviderEntry> {
+        let entry = self.get(&selection.provider_id)?;
+        (entry.enabled
+            && is_speech_model(entry, &selection.model)
+            && !in_chat_inventory(entry, &selection.model))
+        .then_some(entry)
+    }
+
+    pub(crate) fn effective_speech_selection(&self) -> Option<&SpeechModelSelection> {
+        self.default_speech_model
+            .as_ref()
+            .filter(|value| self.speech_entry(value).is_some())
     }
 
     /// Project one stored entry into its redacted view.
@@ -90,14 +107,25 @@ impl ProvidersDocument {
             label: entry.label.clone(),
             base_url: entry.base_url.clone(),
             endpoint_format: format,
-            model: entry.model.clone(),
+            model: if has_chat_model(entry) {
+                entry.model.clone()
+            } else {
+                String::new()
+            },
             enabled: entry.enabled,
             is_default: self.effective_default() == Some(entry.id.as_str()),
             has_api_key: api_key_hint(entry.api_key.as_deref()).is_some(),
             api_key_hint: api_key_hint(entry.api_key.as_deref()),
             context_window_tokens: entry.context_window_tokens,
             supports_vision: entry.supports_vision,
-            models: entry.models.clone().unwrap_or_default(),
+            models: entry
+                .models
+                .iter()
+                .flatten()
+                .filter(|item| !is_speech_model(entry, &item.id))
+                .cloned()
+                .collect(),
+            speech_models: entry.speech_models.clone(),
         }
     }
 

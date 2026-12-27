@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use axum::extract::{Path, Query, State};
-use axum::http::{header::CACHE_CONTROL, StatusCode};
+use axum::http::header::CACHE_CONTROL;
 use axum::response::IntoResponse;
 use axum::Json;
 use serde::Deserialize;
@@ -18,7 +18,7 @@ use ark_contract::{
     OpenLogDirResponse, PluginEnableRequest, PluginHostReport, PluginInstallRequest,
     PluginProvisionView, ProviderContextWindow, ProviderEntry, ProviderListResponse,
     ProviderModelCatalogRequest, ProviderModelCatalogResponse, ProviderTestRequest,
-    ProviderTestResponse, SkillDiagnostics, SpeechProvider, SwitchWorkspaceRequest,
+    ProviderTestResponse, SkillDiagnostics, SpeechModelSelection, SwitchWorkspaceRequest,
     ThreadSkillsResponse, WorkspaceDiff, WorkspaceFilePreview, WorkspaceStatus,
     WorkspaceValidateResponse, WorkspaceView,
 };
@@ -54,32 +54,20 @@ pub async fn speech_provider_get(
     ))
 }
 
-/// Replace the `SpeechProvider` in `AppState` from JSON and return HTTP 204.
-pub async fn speech_provider_set(
+/// Set a provider/model pair (or JSON null for system dictation) in AppState.
+/// Returns the redacted provider list as JSON or a stable API error.
+pub async fn default_speech_model_set(
     State(state): State<AppState>,
-    body: Result<Json<SpeechProvider>, axum::extract::rejection::JsonRejection>,
-) -> Result<StatusCode, ApiError> {
-    // Deserialization errors may quote the submitted secret.
-    let Json(settings) =
-        body.map_err(|_| ark_common::ArkError::validation("invalid speech provider"))?;
+    body: Result<Json<Option<SpeechModelSelection>>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<ProviderListResponse>, ApiError> {
+    let Json(selection) =
+        body.map_err(|_| ark_common::ArkError::validation("invalid speech model selection"))?;
     let service = state
         .base
         .providers
         .as_ref()
         .ok_or_else(|| missing("provider"))?;
-    service.set_speech_provider(Some(settings))?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Remove any speech settings from `AppState` and return HTTP 204.
-pub async fn speech_provider_delete(State(state): State<AppState>) -> Result<StatusCode, ApiError> {
-    let service = state
-        .base
-        .providers
-        .as_ref()
-        .ok_or_else(|| missing("provider"))?;
-    service.set_speech_provider(None)?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Json(service.set_default_speech_model(selection)?))
 }
 
 /// `GET /v1/runtime/providers`.

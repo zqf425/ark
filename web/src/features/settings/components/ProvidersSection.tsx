@@ -37,6 +37,7 @@ function ProviderNavItem({ provider, active, isDefault, isActive, onSelect }: {
   onSelect: () => void
 }): JSX.Element {
   const { t } = useI18n()
+  const speechCount = provider.speech_models?.length ?? 0
   // One status chip per row, by priority: a disabled provider cannot serve,
   // the default is what new sessions use, and "active" is the runtime state.
   const chip = !provider.enabled
@@ -51,7 +52,11 @@ function ProviderNavItem({ provider, active, isDefault, isActive, onSelect }: {
       <ProviderAvatar provider={provider} />
       <span className="ark-provider-nav__copy">
         <strong>{provider.label ?? provider.id}</strong>
-        <small>{provider.model}</small>
+        <small>
+          {provider.model}
+          {provider.model && speechCount ? ' · ' : null}
+          {speechCount ? `${t('settings.providers.speech')} × ${speechCount}` : null}
+        </small>
       </span>
       {chip}
     </button>
@@ -100,7 +105,7 @@ export function ProvidersSection({ providers: api }: ProvidersSectionProps): JSX
     setSelectedId(id)
   }
   const selected = api.providers.find((row) => row.id === selectedId) ?? api.providers[0] ?? null
-  const isDefaultRow = (row: ProviderView): boolean => api.defaultProviderId === row.id || row.is_default
+  const isDefaultRow = (row: ProviderView): boolean => !!row.model && (api.defaultProviderId === row.id || row.is_default)
 
   const close = (): void => {
     editRequestSeq.current += 1
@@ -158,7 +163,7 @@ export function ProvidersSection({ providers: api }: ProvidersSectionProps): JSX
   }
 
   const setDefault = async (): Promise<void> => {
-    if (!selected) return
+    if (!selected?.model) return
     const outcome = await api.setDefault(selected.id)
     if (outcome.ok) toast.push('success', t('settings.providers.setDefaultDone', { id: selected.id }))
     else toast.push('error', t('settings.providers.setDefaultFailed'), describeOutcome(outcome))
@@ -220,7 +225,7 @@ export function ProvidersSection({ providers: api }: ProvidersSectionProps): JSX
               provider={provider}
               active={!draft && selected?.id === provider.id}
               isDefault={isDefaultRow(provider)}
-              isActive={api.activeProviderId === provider.id}
+              isActive={!!provider.model && api.activeProviderId === provider.id}
               onSelect={() => { select(provider.id); close() }}
             />
           ))}

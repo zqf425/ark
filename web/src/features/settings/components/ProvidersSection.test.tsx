@@ -59,12 +59,28 @@ function listResponse(providers: ProviderView[]): ProviderListResponse {
   }
 }
 
+async function clickButton(host: HTMLElement, text: string): Promise<void> {
+  const button = [...host.querySelectorAll('button')].find((item) => item.textContent === text)
+  expect(button, text).toBeTruthy()
+  await act(async () => { button!.click() })
+}
+
+async function setControl(host: HTMLElement, selector: string, value: string): Promise<void> {
+  const field = host.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(selector)
+  expect(field, selector).toBeTruthy()
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field!), 'value')?.set?.call(field, value)
+    field!.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
+  })
+}
+
 /** The section receives the hook's state directly, so the mock is the hook. */
 function providersApi(overrides: Partial<ProvidersApi> = {}): ProvidersApi {
   return {
     providers: [view()],
     defaultProviderId: 'alpha',
     defaultModel: null,
+    defaultSpeechModel: null,
     activeProviderId: 'alpha',
     status: 'ready',
     error: null,
@@ -76,6 +92,7 @@ function providersApi(overrides: Partial<ProvidersApi> = {}): ProvidersApi {
     upsert: async (request) => ({ ok: true, value: await upsertProvider(request) }),
     remove: async (providerId) => ({ ok: true, value: await deleteProvider(providerId) }),
     setDefault: async (providerId, model) => ({ ok: true, value: await setDefaultProvider(providerId, model) }),
+    setDefaultSpeechModel: vi.fn(),
     test: vi.fn(),
     models: vi.fn(),
     ...overrides
@@ -96,6 +113,102 @@ describe('ProvidersSection default-provider semantics', () => {
     if (harness) await harness.unmount()
     harness = null
     vi.restoreAllMocks()
+  })
+
+  it('marks speech models in the detail table and prevents chat actions on a speech-only provider', async () => {
+    const speech = view({ model: '', speech_models: ['one', 'two'], is_default: false, has_api_key: false })
+    const api = providersApi({
+      providers: [speech], defaultProviderId: null, activeProviderId: null,
+      get: vi.fn(async () => ({ ok: true as const, value: { ...speech, headers: {} } }))
+    })
+    harness = await mountWithProviders(<ProvidersSection providers={api} />)
+    const { host } = harness
+    const rows = [...host.querySelectorAll('.ark-provider-table tbody tr')]
+    expect(rows).toHaveLength(2)
+    for (const row of rows) expect(row.textContent).toContain('语音转写')
+    expect(host.querySelector('.ark-provider-nav')?.textContent).toContain('语音转写')
+    expect(host.textContent).not.toContain('测试连接')
+    expect(host.textContent).not.toContain('测试对话')
+    expect(host.textContent).not.toContain('/chat/completions')
+    await act(async () => { host.querySelector<HTMLButtonElement>('.ark-provider-menu > button')!.click() })
+    expect(host.textContent).not.toContain('设为默认')
+    await clickButton(host, '编辑')
+    await settle()
+    expect(host.querySelectorAll('#provider-models input[type=number]')).toHaveLength(0)
+    expect(host.querySelectorAll('#provider-models select')).toHaveLength(2)
+    expect(host.textContent).toContain('明文保存在本机')
+    expect(host.textContent).toContain('录音')
+    await act(async () => { host.querySelector<HTMLButtonElement>('#provider-models .ark-importdialog__chip-remove')!.click() })
+    upsertMock.mockResolvedValueOnce(listResponse([speech]))
+    await clickButton(host, '保存')
+    expect(upsertMock).toHaveBeenCalledWith(expect.objectContaining({
+      model: '', models: [], speech_models: ['two'], make_default: false
+    }))
+  })
+
+  it('shows speech and chat as distinct model purposes in a mixed provider', async () => {
+    const provider = view({ speech_models: ['secretary'], supports_vision: true })
+    harness = await mountWithProviders(<ProvidersSection providers={providersApi({ providers: [provider] })} />)
+    const rows = harness.host.querySelectorAll('.ark-provider-table tbody tr')
+    expect(rows[0]?.textContent).toContain('对话')
+    expect(rows[0]?.textContent).toContain('✓')
+    expect(rows[1]?.textContent).toContain('secretary')
+    expect(rows[1]?.textContent).toContain('语音转写')
+    expect(harness.host.textContent).toContain('测试对话')
+    expect(harness.host.querySelector('.ark-provider-nav')?.textContent).toContain('语音转写')
+  })
+
+  it('adds two explicit speech models and saves without an API key or setting a chat default', async () => {
+    harness = await mountWithProviders(<ProvidersSection providers={providersApi()} />)
+    const { host } = harness
+    await clickButton(host, '新增供应商')
+    await setControl(host, '#provider-id', 'speech')
+    await setControl(host, '#provider-base-url', 'http://127.0.0.1:8000/v1')
+    await setControl(host, '#provider-model', 'audio')
+    await setControl(host, '#provider-models select', 'speech')
+    await setControl(host, '#provider-model-manual', 'audio')
+    await clickButton(host, '新增模型')
+    expect(host.textContent).toContain('已添加')
+    await setControl(host, '#provider-model-manual', 'chat-named-speech')
+    await setControl(host, '.ark-provider-form__manual select', 'speech')
+    await clickButton(host, '新增模型')
+    expect(host.querySelectorAll('#provider-models select')).toHaveLength(2)
+    expect(host.textContent).not.toContain('测试连接')
+    expect(host.textContent).not.toContain('已添加')
+    upsertMock.mockResolvedValueOnce(listResponse([view()]))
+    await clickButton(host, '保存')
+    expect(upsertMock).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'speech', model: '', models: [], speech_models: ['audio', 'chat-named-speech'], make_default: false
+    }))
+    expect(upsertMock.mock.calls[0]![0].api_key).toBeUndefined()
+  })
+
+  it('allows catalog and pasted rows to change purpose without reclassifying current models', async () => {
+    const model = view({ speech_models: ['known'] })
+    const api = providersApi({
+      providers: [model],
+      get: vi.fn(async () => ({ ok: true as const, value: { ...model, headers: {} } })),
+      models: vi.fn(async () => ({ ok: true as const, value: { models: [
+        { id: 'known' }, { id: 'fresh' }, { id: 'chat', context_window_tokens: 32000, supports_vision: true }
+      ] } }))
+    })
+    harness = await mountWithProviders(<ProvidersSection providers={api} />)
+    const { host } = harness
+    await clickButton(host, '编辑')
+    await clickButton(host, '导入模型')
+    expect(host.querySelectorAll('.ark-importdialog__list select')).toHaveLength(2)
+    await setControl(host, '.ark-importdialog__list select', 'speech')
+    await setControl(host, '.ark-importdialog textarea', 'pasted')
+    await setControl(host, '.ark-importdialog__list li:last-child select', 'speech')
+    await clickButton(host, '导入 3 个')
+    await setControl(host, '#provider-models select', 'speech')
+    await setControl(host, '#provider-models .ark-importdialog__row:last-child .ark-provider-model__id', 'renamed')
+    upsertMock.mockResolvedValueOnce(listResponse([model]))
+    await clickButton(host, '保存')
+    expect(upsertMock).toHaveBeenCalledWith(expect.objectContaining({
+      model: 'chat', context_window_tokens: 32000, supports_vision: true, models: [],
+      speech_models: ['alpha-model', 'known', 'fresh', 'renamed'], make_default: false
+    }))
   })
 
   it('drops an edit read after the selected provider changes', async () => {

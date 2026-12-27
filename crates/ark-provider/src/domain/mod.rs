@@ -6,6 +6,7 @@
 
 pub mod doc;
 pub mod mask;
+pub(crate) mod speech;
 pub mod validate;
 
 pub use doc::ProvidersDocument;

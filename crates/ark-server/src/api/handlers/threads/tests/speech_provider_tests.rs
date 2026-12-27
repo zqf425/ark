@@ -12,7 +12,11 @@ async fn request(app: &axum::Router, method: &str, token: &str, body: Value) -> 
     app.clone()
         .oneshot(
             Request::builder()
-                .uri("/v1/runtime/speech-provider")
+                .uri(if method == "GET" {
+                    "/v1/runtime/speech-provider"
+                } else {
+                    "/v1/runtime/default-speech-model"
+                })
                 .method(method)
                 .header("authorization", format!("Bearer {token}"))
                 .header("content-type", "application/json")
@@ -36,30 +40,32 @@ async fn speech_provider_requires_auth_and_never_echoes_secrets_on_mutation() {
     let dir = test_dir("speech-provider");
     let state = state(dir.path()).with_auth_token(Some("local".into()));
     let app = crate::api::routes::router(state);
-    let settings = json!({
-        "base_url": "https://voice.example/v1",
-        "model": "dictation",
-        "api_key": "sample-key"
-    });
-    for method in ["GET", "POST", "DELETE"] {
-        let response = request(&app, method, "wrong", settings.clone()).await;
+    let selection = json!({"provider_id":"speech","model":"asr-model"});
+    for method in ["GET", "POST"] {
+        let response = request(&app, method, "wrong", selection.clone()).await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
     assert_eq!(get(&app).await, Value::Null);
-    let response = request(&app, "POST", "local", settings.clone()).await;
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
-    assert_eq!(get(&app).await, settings);
+    let response = request(&app, "POST", "local", selection.clone()).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let payload = to_bytes(response.into_body(), 4096).await.unwrap();
+    let list: Value = serde_json::from_slice(&payload).unwrap();
+    assert_eq!(list["default_speech_model"], selection);
+    assert!(!String::from_utf8_lossy(&payload).contains("sample-key"));
+    let resolved = get(&app).await;
+    assert_eq!(resolved["model"], "asr-model");
+    assert_eq!(resolved["api_key"], "sample-key");
 
-    let invalid = json!({"base_url": true, "api_key": "sample-key"});
+    let invalid = json!({"provider_id":"speech", "model":"wrong", "api_key":"sample-key"});
     let response = request(&app, "POST", "local", invalid).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let bytes = to_bytes(response.into_body(), 2048).await.unwrap();
     assert!(!String::from_utf8_lossy(&bytes).contains("sample-key"));
-    assert_eq!(get(&app).await, settings);
+    assert_eq!(get(&app).await, resolved);
 
     for _ in 0..2 {
-        let response = request(&app, "DELETE", "local", Value::Null).await;
-        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let response = request(&app, "POST", "local", Value::Null).await;
+        assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(get(&app).await, Value::Null);
     }
 }

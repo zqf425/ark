@@ -10,12 +10,12 @@ import { useEffect, useState } from 'react'
 import { Button, useToast } from '../../../shared/ui'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
 import { isDesktopShell, pickFolder } from '../../../shared/desktop'
-import { LOG_LEVELS, type LogLevel } from '../../../shared/contracts'
+import { LOG_LEVELS, type LogLevel, type SpeechModelSelection } from '../../../shared/contracts'
 import { useSettings, useWorkspaceProbe } from '../hooks/use-settings'
 import type { ProvidersApi } from '../hooks/use-providers'
 import { describeOutcome } from '../api/outcome'
 import { Field, SelectField } from './Field'
-import { ModelProviderMenu, toDefaultModelGroups } from '../../../shared/model-provider-menu'
+import { ModelProviderMenu, toDefaultModelGroups, toSpeechModelGroups } from '../../../shared/model-provider-menu'
 import { KeyValue, LoadError, Notice, SettingsSection, Skeleton } from './SectionShell'
 import { AppearancePreferences, ChatBackdropSettings } from './AppearanceSection'
 
@@ -31,6 +31,43 @@ const LOG_LEVEL_LABEL_KEYS: Record<LogLevel, MessageKey> = {
 
 function isLogLevel(value: string): value is LogLevel {
   return (LOG_LEVELS as readonly string[]).includes(value)
+}
+
+function SpeechModelPicker({ providers }: { providers: ProvidersApi }): JSX.Element {
+  const { t } = useI18n()
+  const toast = useToast()
+  const groups = toSpeechModelGroups(providers.providers)
+  const selected = providers.defaultSpeechModel
+  const available = selected && groups.some((group) =>
+    group.id === selected.provider_id && group.models.includes(selected.model)
+  )
+  const system = t('settings.general.speech.system')
+
+  const change = async (next: SpeechModelSelection | null): Promise<void> => {
+    if (next?.provider_id === selected?.provider_id && next?.model === selected?.model) return
+    const outcome = await providers.setDefaultSpeechModel(next)
+    if (outcome.ok) toast.push('success', t('settings.general.speech.saved', { model: next?.model ?? system }))
+    else toast.push('error', t('settings.general.speech.switchFailed'), describeOutcome(outcome))
+  }
+
+  // The shared menu preserves stale override pairs as synthetic options.
+  // An unavailable speech selection must never become selectable that way.
+  return (
+    <Field label={t('settings.general.speech.label')} htmlFor="settings-default-speech-model"
+      hint={t(groups.length ? 'settings.general.speech.hint' : 'settings.general.speech.empty')}>
+      <ModelProviderMenu
+        id="settings-default-speech-model"
+        menuClassName="ark-settings__speech-menu"
+        groups={groups}
+        value={available ? { providerId: selected.provider_id, model: selected.model } : { providerId: '', model: '' }}
+        disabled={providers.busy !== null}
+        ariaLabel={t('settings.general.speech.label')}
+        placeholder={selected ? t('settings.general.speech.unavailable') : system}
+        clearSelection={{ label: system, onClear: () => void change(null) }}
+        onSelect={({ providerId, model }) => void change({ provider_id: providerId, model })}
+      />
+    </Field>
+  )
 }
 
 /** `active` is what the loop uses now; `default` is only the configured target. */
@@ -49,10 +86,9 @@ function DefaultModelPicker({ providers }: { providers: ProvidersApi }): JSX.Ele
     )
   }
 
-  const disabled = providers.providers.length === 0 || pending || providers.busy !== null
-
   const groups = toDefaultModelGroups(providers.providers)
-  const currentProvider = providers.providers.find((row) => row.id === providers.defaultProviderId)
+  const disabled = groups.length === 0 || pending || providers.busy !== null
+  const currentProvider = providers.providers.find((row) => row.id === providers.defaultProviderId && row.model.trim())
   // A pinned default model wins; without one the provider's stored `model` is
   // what a turn actually resolves, so the picker previews that.
   const currentModel = providers.defaultModel ?? currentProvider?.model ?? ''
@@ -77,21 +113,24 @@ function DefaultModelPicker({ providers }: { providers: ProvidersApi }): JSX.Ele
 
   return (
     <>
-      <Field label={t('settings.general.defaultModel.label')} htmlFor="settings-default-provider" hint={t('settings.general.defaultModel.hint')}>
-        <ModelProviderMenu
-          id="settings-default-provider"
-          groups={groups}
-          value={{ providerId: providers.defaultProviderId ?? '', model: currentModel }}
-          disabled={disabled}
-          ariaLabel={t('settings.general.defaultModel.label')}
-          placeholder={
-            providers.providers.length === 0
-              ? t('settings.general.defaultModel.noProviders')
-              : t('settings.general.defaultModel.unset')
-          }
-          onSelect={(selection) => void change(selection)}
-        />
-      </Field>
+      <div className="ark-settings__grid ark-settings__default-models">
+        <Field label={t('settings.general.defaultModel.label')} htmlFor="settings-default-provider" hint={t('settings.general.defaultModel.hint')}>
+          <ModelProviderMenu
+            id="settings-default-provider"
+            groups={groups}
+            value={{ providerId: currentProvider?.id ?? '', model: currentModel }}
+            disabled={disabled}
+            ariaLabel={t('settings.general.defaultModel.label')}
+            placeholder={
+              groups.length === 0
+                ? t('settings.general.defaultModel.noProviders')
+                : t('settings.general.defaultModel.unset')
+            }
+            onSelect={(selection) => void change(selection)}
+          />
+        </Field>
+        <SpeechModelPicker providers={providers} />
+      </div>
 
       <KeyValue
         rows={[
@@ -236,7 +275,7 @@ export function GeneralSection({ settings, providers }: GeneralSectionProps): JS
   if ((status === 'loading' || status === 'idle') && !config) {
     return (
       <>
-        <SettingsSection title={t('settings.general.defaultModel.label')} desc={t('settings.general.defaultModel.hint')}>
+        <SettingsSection title={t('settings.general.models.title')} desc={t('settings.general.models.hint')}>
           <Skeleton rows={3} />
         </SettingsSection>
         <SettingsSection title={t('settings.general.workspace.label')} desc={t('settings.general.workspace.hint')}>
@@ -250,7 +289,7 @@ export function GeneralSection({ settings, providers }: GeneralSectionProps): JS
 
   return (
     <>
-      <SettingsSection title={t('settings.general.defaultModel.label')} desc={t('settings.general.defaultModel.hint')}>
+      <SettingsSection title={t('settings.general.models.title')} desc={t('settings.general.models.hint')}>
         <DefaultModelPicker providers={providers} />
       </SettingsSection>
 

@@ -1,8 +1,8 @@
 //! The runtime's provider store is the only writer of providers.json.
-//! The WebView only sees a redacted view. Never forward the arkd bearer
+//! The host reads the selected model for each capture. Never forward the arkd bearer
 //! token, cookies, or provider settings to the transcription client.
-use reqwest::{Client, Method, Response, StatusCode, Url};
-use serde_json::{json, Value};
+use reqwest::{Client, StatusCode, Url};
+use serde_json::Value;
 use std::time::Duration;
 
 const UNAVAILABLE: &str = "settings_unavailable";
@@ -33,14 +33,6 @@ impl Service {
         })
     }
 
-    fn updated(&self, base: &str, model: &str, key: Option<&str>) -> Result<Self, &'static str> {
-        let next = Self::new(base, model, key.unwrap_or(&self.key))?;
-        if key.is_none() && !self.key.is_empty() && self.base != next.base {
-            return Err("key_required");
-        }
-        Ok(next)
-    }
-
     /// Build the transcription endpoint from this validated service. Returns the full URL string.
     pub(super) fn endpoint(&self) -> String {
         if self.base.ends_with("/audio/transcriptions") {
@@ -48,18 +40,6 @@ impl Service {
         } else {
             format!("{}/audio/transcriptions", self.base)
         }
-    }
-
-    fn view(&self) -> Value {
-        json!({"baseUrl": self.base, "model": self.model, "hasApiKey": !self.key.is_empty()})
-    }
-
-    fn encoded(&self) -> String {
-        json!({
-            "base_url": self.base, "model": self.model,
-            "api_key": (!self.key.is_empty()).then_some(&self.key)
-        })
-        .to_string()
     }
 
     fn decode(data: &str) -> Result<Self, &'static str> {
@@ -100,121 +80,33 @@ fn normalize_url(base: &str) -> Result<String, &'static str> {
     Ok(url.as_str().trim_end_matches('/').to_owned())
 }
 
-struct Runtime {
-    client: Client,
-    url: String,
-    token: Option<String>,
-}
-
-impl Runtime {
-    fn local(token: Option<String>) -> Result<Self, &'static str> {
-        let client = Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(5))
-            .build()
-            .map_err(|_| UNAVAILABLE)?;
-        let url = format!("http://{}{PATH}", crate::runtime::RUNTIME_ADDRESS);
-        Ok(Self { client, url, token })
-    }
-
-    async fn request(
-        &self,
-        method: Method,
-        data: Option<String>,
-    ) -> Result<Response, &'static str> {
-        let mut request = self.client.request(method, &self.url);
-        if let Some(token) = &self.token {
-            request = request.bearer_auth(token);
-        }
-        if let Some(body) = data {
-            request = request
-                .header("content-type", "application/json")
-                .body(body);
-        }
-        request.send().await.map_err(|_| UNAVAILABLE)
-    }
-
-    async fn read(&self, allow_old: bool) -> Result<Option<Service>, &'static str> {
-        let response = self.request(Method::GET, None).await?;
-        // A previously running arkd of the same application version can predate this route.
-        if allow_old && response.status() == StatusCode::NOT_FOUND {
-            return Ok(None);
-        }
-        if !response.status().is_success() {
-            return Err(UNAVAILABLE);
-        }
-        let body = response.text().await.map_err(|_| UNAVAILABLE)?;
-        if body.trim() == "null" {
-            return Ok(None);
-        }
-        Service::decode(&body).map(Some)
-    }
-
-    async fn save(
-        &self,
-        base: &str,
-        model: &str,
-        key: Option<&str>,
-    ) -> Result<Value, &'static str> {
-        let next = match key {
-            Some(key) => Service::new(base, model, key)?,
-            None => match self.read(false).await? {
-                Some(old) => old.updated(base, model, None)?,
-                None => Service::new(base, model, "")?,
-            },
-        };
-        let response = self.request(Method::POST, Some(next.encoded())).await?;
-        if !response.status().is_success() {
-            return Err(UNAVAILABLE);
-        }
-        Ok(next.view())
-    }
-}
-
-/// Resolve one capture using the current runtime token. Returns the service or the system default.
+/// Read the provider for one capture using the optional runtime token.
+/// Returns the resolved speech service, or None for system dictation.
 pub(super) async fn resolve(token: Option<String>) -> Result<Option<Service>, &'static str> {
-    Runtime::local(token)?.read(true).await
-}
-
-/// Read the voice setting with an optional runtime token. Returns a masked object or null.
-#[tauri::command]
-pub(crate) async fn dictation_settings(
-    runtime_token: Option<String>,
-) -> Result<Option<Value>, &'static str> {
-    Ok(Runtime::local(runtime_token)?
-        .read(false)
-        .await?
-        .map(|service| service.view()))
-}
-
-/// Save the URL, model, optional key and access the runtime with its optional token (strings).
-/// Returns the redacted voice setting. Null retains the current key, an empty string removes it.
-#[tauri::command]
-pub(crate) async fn dictation_save_settings(
-    runtime_token: Option<String>,
-    base_url: String,
-    model: String,
-    api_key: Option<String>,
-) -> Result<Value, &'static str> {
-    Runtime::local(runtime_token)?
-        .save(&base_url, &model, api_key.as_deref())
-        .await
-}
-
-/// Remove the voice setting with the optional runtime token. Returns unit or an error key.
-#[tauri::command]
-pub(crate) async fn dictation_clear_settings(
-    runtime_token: Option<String>,
-) -> Result<(), &'static str> {
-    let response = Runtime::local(runtime_token)?
-        .request(Method::DELETE, None)
-        .await?;
-    response
-        .status()
-        .is_success()
-        .then_some(())
-        .ok_or(UNAVAILABLE)
+    let client = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|_| UNAVAILABLE)?;
+    let url = format!("http://{}{PATH}", crate::runtime::RUNTIME_ADDRESS);
+    let mut request = client.get(url);
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    let response = request.send().await.map_err(|_| UNAVAILABLE)?;
+    // Older runtimes did not expose the desktop transcription route.
+    if response.status() == StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !response.status().is_success() {
+        return Err(UNAVAILABLE);
+    }
+    let body = response.text().await.map_err(|_| UNAVAILABLE)?;
+    if body.trim() == "null" {
+        return Ok(None);
+    }
+    Service::decode(&body).map(Some)
 }
 
 #[cfg(test)]
@@ -244,7 +136,7 @@ mod tests {
             let value = Service::new(base, " asr ", "").unwrap();
             assert_eq!(value.endpoint(), target);
             assert_eq!(value.model, "asr");
-            assert_eq!(value.view()["hasApiKey"], false);
+            assert!(value.key.is_empty());
         }
     }
 
@@ -277,31 +169,20 @@ mod tests {
     }
 
     #[test]
-    fn roundtrip_masks_keys_and_never_reuses_them_on_another_target() {
-        let base = "https://example.org/v1";
-        let saved = Service::new(base, "a", "fixture-secret").unwrap();
-        let previous = Service::decode(&saved.encoded()).unwrap();
-        let again = previous
-            .updated("https://example.org/v1/", "b", None)
-            .unwrap();
-        assert_eq!(again.key, "fixture-secret");
+    fn resolved_model_uses_the_provider_credential_only_when_supplied() {
+        let service =
+            Service::decode(r#"{"base_url":"https://asr.example","model":"a","api_key":"key-a"}"#)
+                .unwrap();
         assert_eq!(
-            again.view(),
-            serde_json::json!({"model":"b","baseUrl":base,"hasApiKey":true})
+            service.endpoint(),
+            "https://asr.example/v1/audio/transcriptions"
         );
-        assert_eq!(
-            again.updated("https://other.example", "a", None).err(),
-            Some("key_required")
-        );
-        assert_eq!(
-            again.updated("https://example.org/other", "a", None).err(),
-            Some("key_required")
-        );
-        assert!(again
-            .updated("https://other.example", "a", Some(""))
-            .unwrap()
-            .key
-            .is_empty());
-        assert_eq!(again.updated(base, "b", Some("new")).unwrap().key, "new");
+        assert_eq!(service.model, "a");
+        assert_eq!(service.key, "key-a");
+        let local = Service::decode(
+            r#"{"base_url":"http://localhost:8080/v1","model":"b","api_key":null}"#,
+        )
+        .unwrap();
+        assert!(local.key.is_empty());
     }
 }

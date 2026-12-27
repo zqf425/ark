@@ -43,4 +43,9 @@ supports_vision?: boolean,
  * could not tell the two apart and would let an unrelated label edit
  * silently wipe an imported inventory.
  */
-models?: Array<ProviderModelInventoryItem>, };
+models?: Array<ProviderModelInventoryItem>, 
+/**
+ * Speech-only model ids. Omission preserves the inventory on partial updates.
+ * An explicit empty array clears it. A speech-only provider has an empty chat model.
+ */
+speech_models?: Array<string>, };

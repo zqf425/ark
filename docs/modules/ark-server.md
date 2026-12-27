@@ -22,10 +22,11 @@
   `GET /v1/runtime/providers/{id}` 为设置编辑返回完整 `ProviderEntry`，包括已存 API key。两者都位于
   protected router，配置 bearer token 时必须认证；未配置 token 时依赖仅监听 loopback 的本地授权边界。
   该边界不隔离不可信本地进程，完整条目不得进入列表、诊断、日志或错误。
-- 桌面宿主通过 `/v1/runtime/speech-provider` 管理独立的听写配置，沿用上述完整读取端点的鉴权边界。
-  `GET` 返回 `null` 或含密钥的 `SpeechProvider`，响应设置 `Cache-Control: no-store`。
-  `POST` 全量替换，空密钥清除旧值。`DELETE` 幂等清除。两种写操作成功均返回 204，不回显密钥。
-  请求体解析失败只返回通用校验错误。该接口不注册 MCP 工具，不传输音频。
+- 受保护的 `POST /v1/runtime/default-speech-model` 接收 `SpeechModelSelection` 或 JSON 空值，
+  更新默认语音模型或恢复系统听写，返回脱敏的 `ProviderListResponse`。
+  `GET /v1/runtime/speech-provider` 供桌面宿主读取当前解析的语音连接，返回空值或含密钥的
+  `SpeechProvider`，设置 `Cache-Control: no-store`。该接口不再接收独立语音服务配置。
+  两个接口均不注册 MCP 工具，不传输音频。
 - `GET /v1/runtime/providers/context-window`（handler `providers_context_window`）是会话上下文环的
   取数端点：查询键 `provider_id`/`model` 均可省略（省略即默认供应商 + pin/存储模型），返回
   `ProviderContextWindow`（生效模型 id + 窗口 + 压缩阈值）；provider 完全不可用时 404，渲染层据此
@@ -417,7 +418,7 @@ builder（threads/turns/diagnostics/providers/platform services/settings/workben
 child-runs/sessions/schedules/im/subagents/pending），每个函数一个域、不超过函数行数上限；合并
 结果仍是本文件拥有的唯一可审计路由面。线程接口测试按主题拆在 `api/handlers/threads/tests/` 下。
 同目录的 `speech_provider_tests.rs` 复用该模块的 `ProviderService` 替身，验证听写服务配置的
-鉴权、读取、替换、删除和错误响应。
+鉴权、解析、选择、清除和错误响应。
 
 附件路由为 `POST /v1/attachments`、`GET /v1/attachments/{id}`、`DELETE /v1/attachments/{id}`、
 `GET /v1/attachments/{id}/content`、`GET /v1/attachments/diagnostics`，以及线程侧的关联入口

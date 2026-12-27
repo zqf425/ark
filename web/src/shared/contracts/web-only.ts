@@ -15,13 +15,6 @@ export interface DictationProgress {
   service?: boolean
 }
 
-/** Desktop preferences projection. The host never sends the API key back. */
-export interface DictationSettings {
-  baseUrl: string
-  model: string
-  hasApiKey: boolean
-}
-
 export interface DictationProvider {
   supported(): Promise<boolean>
   start(sessionId: string): Promise<string>

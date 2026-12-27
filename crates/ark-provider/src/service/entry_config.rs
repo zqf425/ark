@@ -18,7 +18,7 @@ pub fn config_from_entry(entry: &ProviderEntry) -> Option<ProviderConfig> {
         return None;
     }
     let model = entry.model.trim();
-    if model.is_empty() {
+    if !crate::domain::speech::has_chat_model(entry) {
         return None;
     }
     let api_key = entry.api_key.as_deref().unwrap_or("").trim();

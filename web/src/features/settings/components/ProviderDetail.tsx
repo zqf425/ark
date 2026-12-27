@@ -58,7 +58,7 @@ function formatTokens(value: number | null | undefined): string {
   return value >= 1000 ? `${Math.round(value / 1000)}K` : String(value)
 }
 
-type ModelRowView = { id: string; context?: number | null; vision?: boolean | null; isDefault: boolean }
+type ModelRowView = { id: string; context?: number | null; vision?: boolean | null; isDefault: boolean; speech?: boolean }
 
 function modelRows(provider: ProviderView): ModelRowView[] {
   const rows: ModelRowView[] = [
@@ -68,13 +68,14 @@ function modelRows(provider: ProviderView): ModelRowView[] {
     if (item.id === provider.model) continue
     rows.push({ id: item.id, context: item.context_window_tokens, vision: item.supports_vision, isDefault: false })
   }
+  for (const id of provider.speech_models ?? []) rows.push({ id, isDefault: false, speech: true })
   return rows.filter((row) => row.id)
 }
 
 function MoreMenu({ disabled, isDefault, onMakeDefault, onRemove }: {
   disabled: boolean
   isDefault: boolean
-  onMakeDefault: () => void
+  onMakeDefault?: () => void
   onRemove: (trigger: HTMLButtonElement | null) => void
 }): JSX.Element {
   const { t } = useI18n()
@@ -96,9 +97,11 @@ function MoreMenu({ disabled, isDefault, onMakeDefault, onRemove }: {
       <Button ref={triggerRef} size="sm" disabled={disabled} aria-label={t('settings.providers.moreActions')} aria-expanded={open} onClick={() => setOpen((v) => !v)}>⋯</Button>
       {open ? (
         <div ref={menu.ref} onKeyDown={menu.onKeyDown} className="ark-provider-menu__pop" role="menu">
-          <button type="button" role="menuitem" disabled={isDefault} onClick={pick(onMakeDefault)}>
-            {isDefault ? t('settings.providers.alreadyDefault') : t('settings.providers.makeDefault')}
-          </button>
+          {onMakeDefault ? (
+            <button type="button" role="menuitem" disabled={isDefault} onClick={pick(onMakeDefault)}>
+              {isDefault ? t('settings.providers.alreadyDefault') : t('settings.providers.makeDefault')}
+            </button>
+          ) : null}
           <button type="button" role="menuitem" className="is-danger" onClick={() => { setOpen(false); onRemove(triggerRef.current) }}>{t('common.delete')}…</button>
         </div>
       ) : null}
@@ -130,9 +133,9 @@ function Stats({ provider, shown }: { provider: ProviderView; shown: TestState |
     : t('settings.providers.stat.untested')
   return (
     <div className="ark-provider-stats">
-      <div><span>{t('settings.providers.stat.format')}</span><b>{formatName(provider.endpoint_format)}</b></div>
+      <div><span>{t('settings.providers.stat.format')}</span><b>{provider.model ? formatName(provider.endpoint_format) : t('settings.providers.speech')}</b></div>
       <div><span>{t('settings.providers.stat.models')}</span><b>{t('settings.providers.stat.modelsCount', { count: modelRows(provider).length })}</b></div>
-      <div><span>{t('settings.providers.stat.lastTest')}</span><b className={result ? (result.ok ? 'is-ok' : 'is-fail') : ''}>{test}</b></div>
+      <div><span>{t('settings.providers.stat.lastTest')}</span><b className={result ? (result.ok ? 'is-ok' : 'is-fail') : ''}>{provider.model ? test : '—'}</b></div>
     </div>
   )
 }
@@ -142,11 +145,24 @@ function ModelTable({ provider }: { provider: ProviderView }): JSX.Element {
   return (
     <div className="ark-provider-table">
       <table>
-        <thead><tr><th>{t('settings.providers.col.modelId')}</th><th>{t('settings.providers.col.context')}</th><th>{t('settings.providers.col.vision')}</th><th /></tr></thead>
+        <thead>
+          <tr>
+            <th>{t('settings.providers.col.modelId')}</th>
+            <th>{t('settings.providers.purpose')}</th>
+            <th>{t('settings.providers.col.context')}</th>
+            <th>{t('settings.providers.col.vision')}</th>
+            <th />
+          </tr>
+        </thead>
         <tbody>
           {modelRows(provider).map((row) => (
             <tr key={row.id}>
               <td className="is-mono">{row.id}</td>
+              <td>
+                {row.speech
+                  ? <span className="ark-chip ark-chip--live">{t('settings.providers.speech')}</span>
+                  : t('settings.providers.chat')}
+              </td>
               <td>{formatTokens(row.context)}</td>
               <td>{row.vision ? '✓' : '—'}</td>
               <td>{row.isDefault ? <span className="ark-chip ark-chip--live">{t('settings.providerForm.defaultModelBadge')}</span> : null}</td>
@@ -171,10 +187,10 @@ export type ProviderDetailProps = {
 
 export function ProviderDetail({ provider, busy, isDefault, testState, onEdit, onTest, onMakeDefault, onRemove }: ProviderDetailProps): JSX.Element {
   const { t } = useI18n()
-  const shown = testState?.key === `test:${provider.id}` ? testState : null
+  const shown = provider.model && testState?.key === `test:${provider.id}` ? testState : null
   const apiKey = provider.has_api_key
     ? <><span className="ark-chip ark-chip--ok">{t('settings.providers.apiKeyConfiguredPlain')}</span>{provider.api_key_hint ? <code>{provider.api_key_hint}</code> : null}</>
-    : <span className="ark-chip ark-chip--warn">{t('settings.providers.apiKeyMissing')}</span>
+    : <span className={`ark-chip ${provider.model ? 'ark-chip--warn' : 'ark-chip--muted'}`}>{t('settings.providers.apiKeyMissing')}</span>
   return (
     <div className="ark-card ark-provider-detail">
       <header className="ark-provider-detail__head">
@@ -183,9 +199,13 @@ export function ProviderDetail({ provider, busy, isDefault, testState, onEdit, o
           <h2>{provider.label ?? provider.id}{isDefault ? <span className="ark-chip ark-chip--ok">{t('settings.providers.isDefault')}</span> : null}</h2>
           <p>{provider.id}</p>
         </div>
-        <Button size="sm" disabled={busy} onClick={onTest}>{t('settings.providers.testConnection')}</Button>
+        {provider.model ? (
+          <Button size="sm" disabled={busy} onClick={onTest}>
+            {provider.speech_models?.length ? t('settings.providers.testChat') : t('settings.providers.testConnection')}
+          </Button>
+        ) : null}
         <Button size="sm" disabled={busy} onClick={onEdit}>{t('common.edit')}</Button>
-        <MoreMenu disabled={busy} isDefault={isDefault} onMakeDefault={onMakeDefault} onRemove={onRemove} />
+        <MoreMenu disabled={busy} isDefault={isDefault} onMakeDefault={provider.model ? onMakeDefault : undefined} onRemove={onRemove} />
       </header>
       <div className="ark-provider-detail__body">
         <Stats provider={provider} shown={shown} />
@@ -193,7 +213,12 @@ export function ProviderDetail({ provider, busy, isDefault, testState, onEdit, o
           <h3>{t('settings.providers.section.connection')}</h3>
           <div className="ark-provider-kv">
             <span>{t('settings.providers.kv.baseUrl')}</span><code>{provider.base_url}</code>
-            <span>{t('settings.providers.kv.requestUrl')}</span><code className="is-faint">{requestUrl(provider.base_url, provider.endpoint_format)}</code>
+            {provider.model ? (
+              <>
+                <span>{t('settings.providers.kv.requestUrl')}</span>
+                <code className="is-faint">{requestUrl(provider.base_url, provider.endpoint_format)}</code>
+              </>
+            ) : null}
             <span>api_key</span><span className="ark-provider-kv__key">{apiKey}</span>
           </div>
         </section>
@@ -201,11 +226,14 @@ export function ProviderDetail({ provider, busy, isDefault, testState, onEdit, o
           <h3>{t('settings.providers.section.models')}</h3>
           <ModelTable provider={provider} />
           <p className="ark-settings__hint">{t('settings.providers.editModelsHint')}</p>
+          {provider.speech_models?.length ? <p className="ark-settings__hint">{t('settings.providers.speechHint')}</p> : null}
         </section>
-        <section className="ark-provider-detail__section">
-          <h3>{t('settings.providers.section.lastTest')}</h3>
-          <LastTest shown={shown} />
-        </section>
+        {provider.model ? (
+          <section className="ark-provider-detail__section">
+            <h3>{t('settings.providers.section.lastTest')}</h3>
+            <LastTest shown={shown} />
+          </section>
+        ) : null}
       </div>
     </div>
   )

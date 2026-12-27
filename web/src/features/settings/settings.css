@@ -78,6 +78,15 @@
   gap: 12px;
 }
 
+.ark-settings__default-models {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+}
+
+.ark-settings__default-models .ark-settings__speech-menu {
+  left: auto;
+  right: 0;
+}
+
 /* Appearance preferences always share one row; only collapse on narrow cards. */
 .ark-settings__grid--appearance {
   grid-template-columns: repeat(3, minmax(0, 1fr));

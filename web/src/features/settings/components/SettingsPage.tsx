@@ -13,7 +13,6 @@ import { Icon } from '../../../shared/ui'
 import { useSettings } from '../hooks/use-settings'
 import { useProviders } from '../hooks/use-providers'
 import { GeneralSection } from './GeneralSection'
-import { DictationSection } from './DictationSection'
 import { TuningSection } from './TuningSection'
 import { SubagentSection } from './SubagentSection'
 import { ProvidersSection } from './ProvidersSection'
@@ -72,12 +71,6 @@ export function SettingsPage(): JSX.Element {
         return (
           <ErrorBoundary label={t('settings.boundary.providers')}>
             <ProvidersSection providers={providers} />
-          </ErrorBoundary>
-        )
-      case 'dictation':
-        return (
-          <ErrorBoundary label={t('settings.boundary.dictation')}>
-            <DictationSection />
           </ErrorBoundary>
         )
       case 'integrations':

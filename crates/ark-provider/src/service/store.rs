@@ -13,6 +13,7 @@
 //! including its api key, only for the settings edit form; `resolve()` hands the
 //! key to `ark-llm` in-process. Neither exit is logged.
 
+mod migration;
 mod speech;
 
 use std::path::PathBuf;
@@ -30,6 +31,8 @@ use tracing::warn;
 use ark_contract::ProviderContextWindow;
 
 use crate::config::providers_path;
+use crate::domain::speech::{has_chat_model, in_chat_inventory, is_speech_model};
+use crate::domain::validate::normalize_edit;
 use crate::domain::{
     context_window_for_model, normalize_entry, resolve_from_document, validate_base_url,
     validate_endpoint_format, ProvidersDocument as Document,
@@ -82,7 +85,10 @@ impl ProviderStore {
     pub fn with_catalog_client(data_dir: PathBuf, catalog: ModelCatalogClient) -> Self {
         let path = providers_path(&data_dir);
         let document = match load_document(&path) {
-            DocumentLoad::Loaded(document) => document,
+            DocumentLoad::Loaded(mut document) => {
+                migration::migrate_on_open(&path, &mut document);
+                document
+            }
             DocumentLoad::Missing => Document::default(),
             DocumentLoad::Unusable(reason) => {
                 warn!(path = %path.display(), %reason, "provider table is unreadable");
@@ -135,6 +141,9 @@ impl ProviderStore {
             .map(str::to_string)
             .or(pinned)
             .unwrap_or_else(|| config.model.clone());
+        if is_speech_model(target, &effective) {
+            return None;
+        }
         // Same selection as `resolve_for_model`: the stored model reads the
         // entry-level field (whose `effective_context_window` already includes
         // the 256K default), any other model reads its inventory row and falls
@@ -175,11 +184,31 @@ impl ProviderStore {
     /// `make_default` promotes the entry to the default in the same write, so a
     /// first-time setup is one round trip instead of two.
     pub fn upsert(&self, entry: ProviderEntry, make_default: bool) -> Result<ProviderListResponse> {
-        let candidate = normalize_entry(entry)?;
-        let document = self.lock();
+        let document = if entry.speech_models.is_some() {
+            self.speech_snapshot()?
+        } else {
+            self.lock()
+        };
+        let previous = document.get(entry.id.trim());
+        let entry = keep_omitted_edit_fields(normalize_edit(entry, previous)?, previous);
+        if make_default && !has_chat_model(&entry) {
+            return Err(ArkError::validation(
+                "a speech-only provider cannot be the default chat provider",
+            ));
+        }
         let mut next = document.clone();
-        let previous = next.get(&candidate.id).cloned();
-        let entry = keep_omitted_edit_fields(candidate, previous.as_ref());
+        if next.default_provider_id.as_deref() == Some(entry.id.as_str()) {
+            if !has_chat_model(&entry) {
+                next.default_provider_id = None;
+                next.default_model = None;
+            } else if next
+                .default_model
+                .as_deref()
+                .is_some_and(|id| is_speech_model(&entry, id))
+            {
+                next.default_model = None;
+            }
+        }
         next.put(entry.clone());
         if make_default {
             // Enabling and promoting in one call is the settings dialog's
@@ -240,10 +269,14 @@ impl ProviderStore {
                 "provider `{id}` is disabled; enable it before making it the default"
             )));
         }
+        if !has_chat_model(entry) {
+            return Err(ArkError::validation(
+                "a speech-only provider cannot be the default chat provider",
+            ));
+        }
         let model = model.map(str::trim).filter(|value| !value.is_empty());
         if let Some(model) = model {
-            let known = model == entry.model.trim()
-                || entry.models.iter().flatten().any(|item| item.id == model);
+            let known = in_chat_inventory(entry, model) && !is_speech_model(entry, model);
             if !known {
                 return Err(ArkError::validation(format!(
                     "provider `{id}` does not serve model `{model}`; import it into the inventory first"
@@ -289,24 +322,15 @@ impl ProviderStore {
     /// inherited from another model or guessed from the model name.
     pub fn resolve_vision(&self, id: Option<&str>, model: Option<&str>) -> Option<bool> {
         let document = self.lock();
-        let explicit = id.map(str::trim).filter(|value| !value.is_empty());
-        let target = match explicit {
-            Some(name) => document.get(name),
-            None => document
-                .effective_default()
-                .and_then(|default| document.get(default)),
-        }?;
+        let (target, pinned) = resolve_from_document(&document, id)?;
         let model = model
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(str::to_string)
-            .or_else(|| {
-                explicit
-                    .is_none()
-                    .then(|| document.effective_default_model())
-                    .flatten()
-            });
-        if let Some(model) = model.as_deref() {
+            .or(pinned.as_deref());
+        if let Some(model) = model {
+            if is_speech_model(target, model) {
+                return None;
+            }
             if model == target.model {
                 return target.supports_vision;
             }
@@ -489,8 +513,11 @@ impl ProviderStore {
     fn commit(
         &self,
         mut guard: MutexGuard<'_, Document>,
-        next: Document,
+        mut next: Document,
     ) -> Result<ProviderListResponse> {
+        if next.effective_speech_selection().is_none() {
+            next.default_speech_model = None;
+        }
         write_document(&self.path, &next)?;
         *guard = next;
         // Mutation replies are the same projection as `GET /providers`. The
@@ -549,6 +576,7 @@ fn list_from_document(document: &Document) -> ProviderListResponse {
         providers,
         default_provider_id,
         default_model,
+        default_speech_model: document.effective_speech_selection().cloned(),
         active_provider_id,
         compaction_threshold_tokens: threshold,
         context_window_tokens: window,
@@ -564,6 +592,11 @@ fn unavailable_provider_error(id: Option<&str>) -> ArkError {
 }
 
 fn validate_served_model(entry: &ProviderEntry, model: &str) -> Result<()> {
+    if is_speech_model(entry, model) {
+        return Err(ArkError::validation(
+            "a speech model cannot serve chat requests",
+        ));
+    }
     let Some(served) = entry.models.as_deref() else {
         return Ok(());
     };
@@ -621,11 +654,6 @@ fn catalog_config_from_connection(
 /// from the redacted list response. Empty/absent values therefore mean "not
 /// edited", not "erase the persisted value". A later explicit patch shape
 /// will carry a separate clear operation instead of making absence ambiguous.
-///
-/// `models` participates in the retention: it is `Option<Vec<_>>` on the wire,
-/// so an omitted key keeps the stored inventory (partial-edit clients such as
-/// the MCP `provider_upsert` tool never send it) and an explicit list —
-/// including an empty one — replaces it.
 fn keep_omitted_edit_fields(
     mut candidate: ProviderEntry,
     previous: Option<&ProviderEntry>,
@@ -650,9 +678,6 @@ fn keep_omitted_edit_fields(
     }
     if candidate.supports_vision.is_none() {
         candidate.supports_vision = previous.supports_vision;
-    }
-    if candidate.models.is_none() {
-        candidate.models = previous.models.clone();
     }
     candidate
 }

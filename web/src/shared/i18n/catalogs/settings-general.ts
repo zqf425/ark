@@ -13,12 +13,21 @@ export const SETTINGS_GENERAL_MESSAGES = {
   'settings.general.rejected': ['运行时拒绝了该配置', 'The runtime rejected this configuration'],
   'settings.general.changed': ['已变更：{keys}', 'Changed: {keys}'],
   'settings.general.changedSeparator': ['、', ', '],
+  'settings.general.models.title': ['默认模型', 'Default models'],
+  'settings.general.models.hint': ['对话和听写可分别选择供应商与模型。', 'Choose a provider and model separately for chat and dictation.'],
+  'settings.general.speech.label': ['默认语音模型', 'Default speech model'],
+  'settings.general.speech.system': ['系统听写（本机）', 'System dictation (on device)'],
+  'settings.general.speech.hint': ['系统听写在本机识别。选择语音模型后，录音结束时会将音频发送至所选供应商。', 'System dictation runs on device. Choosing a speech model sends each finished recording to the selected provider.'],
+  'settings.general.speech.empty': ['系统听写在本机识别。要使用其他服务，请在「供应商」中添加语音模型并启用该供应商。', 'System dictation runs on device. For other services, add a speech model under Providers and enable its provider.'],
+  'settings.general.speech.unavailable': ['已选模型不可用，请重新选择', 'Selected model unavailable. Choose another.'],
+  'settings.general.speech.saved': ['默认语音模型已切换为 {model}，下次听写生效。', 'Default speech model set to {model} for your next dictation.'],
+  'settings.general.speech.switchFailed': ['设置默认语音模型失败', 'Failed to set the default speech model'],
   'settings.general.defaultModel.label': ['默认模型', 'Default model'],
   'settings.general.defaultModel.hint': [
-    '选择即时生效：写入为默认供应商与默认模型，可选任意供应商的任意模型。',
-    'Applies immediately: written as the default provider and model; any model of any provider can be picked.'
+    '选择后立即保存。未单独指定模型的会话使用此对话模型。',
+    'Saved immediately. Chats without a model override use this model.'
   ],
-  'settings.general.defaultModel.noProviders': ['（暂无供应商）', '(no providers)'],
+  'settings.general.defaultModel.noProviders': ['（暂无对话模型）', '(no chat models)'],
   'settings.general.defaultModel.unset': ['（未设置）', '(not set)'],
   'settings.general.defaultModel.active': ['真正在用', 'In use'],
   'settings.general.defaultModel.activeHint': [

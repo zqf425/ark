@@ -110,9 +110,6 @@ fn main() {
             notify_session_event,
             open_external,
             dictation::dictation_supported,
-            dictation::settings::dictation_settings,
-            dictation::settings::dictation_save_settings,
-            dictation::settings::dictation_clear_settings,
             dictation::dictation_start,
             dictation::dictation_progress,
             dictation::dictation_stop

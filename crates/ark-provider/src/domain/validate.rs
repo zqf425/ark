@@ -9,6 +9,7 @@ use ark_contract::{ProviderEntry, ProviderModelInventoryItem};
 use ark_llm::EndpointFormat;
 
 use crate::config::ID_MAX_LEN;
+use crate::domain::speech::{has_chat_model, normalize_inventory};
 use crate::domain::ProvidersDocument;
 
 /// Select one entry and its effective default-model pin from one document.
@@ -24,6 +25,9 @@ pub(crate) fn resolve_from_document<'a>(
         Some(id) => document.get(id)?,
         None => document.get(document.effective_default()?)?,
     };
+    if !has_chat_model(entry) {
+        return None;
+    }
     let pinned = explicit
         .is_none()
         .then(|| document.effective_default_model())
@@ -180,8 +184,33 @@ fn validate_output_reserve(
 /// model inventory is normalized the same way: trimmed, deduplicated, with
 /// empty ids and duplicates of the default `model` dropped.
 pub fn normalize_entry(entry: ProviderEntry) -> Result<ProviderEntry> {
+    normalize_edit(entry, None)
+}
+
+/// Validate both inventories together, preserving omitted metadata exactly even
+/// when a partial edit promotes an inventory model to the primary chat model.
+pub(crate) fn normalize_edit(
+    mut entry: ProviderEntry,
+    previous: Option<&ProviderEntry>,
+) -> Result<ProviderEntry> {
+    let preserve_models = entry.models.is_none();
+    if let Some(previous) = previous {
+        if preserve_models {
+            entry.models = previous.models.clone();
+        }
+        if entry.speech_models.is_none() {
+            entry.speech_models = previous.speech_models.clone();
+        }
+    }
     let id = validate_id(&entry.id)?;
-    let model = validate_model(&entry.model)?;
+    let speech_models = normalize_inventory(&entry)?;
+    let speech_only =
+        entry.model.trim().is_empty() && speech_models.as_ref().is_some_and(|ids| !ids.is_empty());
+    let model = if speech_only {
+        String::new()
+    } else {
+        validate_model(&entry.model)?
+    };
     let format = validate_endpoint_format(&entry.endpoint_format)?;
     let base_url = validate_base_url(&entry.base_url)?;
     let temperature = validate_temperature(entry.temperature)?;
@@ -197,9 +226,14 @@ pub fn normalize_entry(entry: ProviderEntry) -> Result<ProviderEntry> {
         .map(|text| text.trim().to_string())
         .filter(|text| !text.is_empty());
     let models = match entry.models {
-        None => None,
-        Some(list) => Some(normalize_models(&model, list, max_tokens)?),
+        Some(list) if !preserve_models => Some(normalize_models(&model, list, max_tokens)?),
+        stored => stored,
     };
+    if speech_only && models.as_ref().is_some_and(|ids| !ids.is_empty()) {
+        return Err(ArkError::validation(
+            "a chat inventory requires a primary chat model",
+        ));
+    }
     Ok(ProviderEntry {
         id,
         label,
@@ -214,6 +248,7 @@ pub fn normalize_entry(entry: ProviderEntry) -> Result<ProviderEntry> {
         context_window_tokens,
         supports_vision: entry.supports_vision,
         models,
+        speech_models,
     })
 }
 

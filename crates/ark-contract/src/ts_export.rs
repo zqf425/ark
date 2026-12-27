@@ -45,17 +45,18 @@ use crate::{
     ResolveUserInputRequest, ResumeChildRequest, ReviewRequest, RewindRequest, RewindResponse,
     RunStatus, RuntimeConfigView, RuntimeEvent, RuntimeInfo, ScheduleKind, ScheduledRunRecord,
     ScheduledTask, ScheduledTaskListResponse, SessionResumeResponse, SkillDiagnostics,
-    SkillLoadWarning, SkillSource, SkillSummary, SkillsSettings, SpeechProvider, SteerChildRequest,
-    SubagentSettings, SwitchWorkspaceRequest, TaskSchedule, TerminalEntriesResponse, TerminalEntry,
-    ThreadDetail, ThreadExport, ThreadItem, ThreadListQuery, ThreadRuntimeSettings,
-    ThreadRuntimeSnapshot, ThreadSkillsResponse, ThreadSummary, ThreadUsageResponse, TodoEntry,
-    TodoStatus, TodosRequest, ToolStat, TraceErrorEntry, TraceRuntimeError, TraceSlowCall,
-    TraceSpan, TraceSpanDetail, TraceSpanDetailKind, TraceSpanKind, TraceSpanUsage,
-    TraceStatsResponse, TraceTimeline, TuningSettings, TurnRequest, TurnStat, TurnSummary,
-    TurnUsage, UiCatalog, UpdateImChannelRequest, UpdateMemoryRequest, UpdateScheduleRequest,
-    UpdateThreadRequest, UsageResponse, WorkspaceChange, WorkspaceChangesResponse,
-    WorkspaceDescriptor, WorkspaceDiff, WorkspaceDiffFile, WorkspaceFilePreview, WorkspaceStatus,
-    WorkspaceValidateResponse, WorkspaceView,
+    SkillLoadWarning, SkillSource, SkillSummary, SkillsSettings, SpeechModelSelection,
+    SpeechProvider, SteerChildRequest, SubagentSettings, SwitchWorkspaceRequest, TaskSchedule,
+    TerminalEntriesResponse, TerminalEntry, ThreadDetail, ThreadExport, ThreadItem,
+    ThreadListQuery, ThreadRuntimeSettings, ThreadRuntimeSnapshot, ThreadSkillsResponse,
+    ThreadSummary, ThreadUsageResponse, TodoEntry, TodoStatus, TodosRequest, ToolStat,
+    TraceErrorEntry, TraceRuntimeError, TraceSlowCall, TraceSpan, TraceSpanDetail,
+    TraceSpanDetailKind, TraceSpanKind, TraceSpanUsage, TraceStatsResponse, TraceTimeline,
+    TuningSettings, TurnRequest, TurnStat, TurnSummary, TurnUsage, UiCatalog,
+    UpdateImChannelRequest, UpdateMemoryRequest, UpdateScheduleRequest, UpdateThreadRequest,
+    UsageResponse, WorkspaceChange, WorkspaceChangesResponse, WorkspaceDescriptor, WorkspaceDiff,
+    WorkspaceDiffFile, WorkspaceFilePreview, WorkspaceStatus, WorkspaceValidateResponse,
+    WorkspaceView,
 };
 use ark_common::{
     ArkErrorCode, ArkErrorPayload, AttachmentId, ChildId, ItemId, ThreadId, TurnId, Usage,
@@ -201,6 +202,7 @@ fn export_settings(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     SkillsSettings::export_all_to(dir)?;
     TuningSettings::export_all_to(dir)?;
     ProviderEntry::export_all_to(dir)?;
+    SpeechModelSelection::export_all_to(dir)?;
     SpeechProvider::export_all_to(dir)?;
     ProviderView::export_all_to(dir)?;
     ProviderListResponse::export_all_to(dir)?;
@@ -412,6 +414,7 @@ const ROOT_NAMES: &[&str] = &[
     "SkillsSettings",
     "TuningSettings",
     "ProviderEntry",
+    "SpeechModelSelection",
     "SpeechProvider",
     "ProviderView",
     "ProviderListResponse",
@@ -631,6 +634,15 @@ mod tests {
         let thread = std::fs::read_to_string(dir.join("ThreadSummary.ts")).unwrap();
         assert!(thread.contains("thread_id: ThreadId"), "{thread}");
 
+        let providers = std::fs::read_to_string(dir.join("ProviderListResponse.ts")).unwrap();
+        assert!(
+            providers.contains("default_speech_model?: SpeechModelSelection"),
+            "{providers}"
+        );
+        for file in ["ProviderEntry.ts", "ProviderView.ts"] {
+            let row = std::fs::read_to_string(dir.join(file)).unwrap();
+            assert!(row.contains("speech_models?: Array<string>"), "{row}");
+        }
         let speech = std::fs::read_to_string(dir.join("SpeechProvider.ts")).unwrap();
         assert!(speech.contains("api_key: string | null"), "{speech}");
 

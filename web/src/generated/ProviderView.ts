@@ -16,4 +16,8 @@ api_key_hint?: string, context_window_tokens?: number, supports_vision?: boolean
 /**
  * Redacted inventory mirror of [`ProviderEntry::models`].
  */
-models: Array<ProviderModelInventoryItem>, };
+models: Array<ProviderModelInventoryItem>, 
+/**
+ * Transcription ids, excluded from every chat model picker.
+ */
+speech_models?: Array<string>, };

@@ -17,6 +17,7 @@ import {
   type ImportCandidate
 } from './ProviderCatalog'
 import type { ProviderDraft } from './ProviderDraft'
+import { ProviderModelPurpose } from './ProviderModelPurpose'
 
 export function ProviderModelImportDialog({
   catalog,
@@ -34,6 +35,7 @@ export function ProviderModelImportDialog({
   const [pastedText, setPastedText] = useState('')
   const [query, setQuery] = useState('')
   const [hideExisting, setHideExisting] = useState(true)
+  const [speech, setSpeech] = useState<Set<string>>(() => new Set())
   const [selected, setSelected] = useState<Set<string>>(() =>
     defaultImportSelection(buildImportCandidates(catalog, '', draft))
   )
@@ -46,8 +48,9 @@ export function ProviderModelImportDialog({
   // Pasted rows are new candidates: pre-check the fresh ones so confirming a
   // paste imports it, without touching choices the user already made.
   const appendPaste = (text: string): void => {
+    const present = new Set(rows.map((row) => row.id))
     const fresh = buildImportCandidates(catalog, text, draft)
-      .filter((row) => !row.alreadyPresent && !selected.has(row.id))
+      .filter((row) => !row.alreadyPresent && !present.has(row.id))
     if (fresh.length > 0) {
       setSelected((previous) => new Set([...previous, ...fresh.map((row) => row.id)]))
     }
@@ -64,8 +67,15 @@ export function ProviderModelImportDialog({
   const checked = (row: ImportCandidate): boolean => selected.has(row.id)
   // Count the intersection with the real rows: pasted prefixes accumulate in
   // `selected` while typing and must not inflate the labels.
-  const chosen = rows.filter((row) => selected.has(row.id))
-  const overCap = chosen.length > PROVIDER_MODELS_MAX
+  const chosen = rows.filter(checked).map((row) => speech.has(row.id) ? { ...row, speech: true } : row)
+  const speechCount = chosen.filter((row) => row.speech).length
+  const overCap = Math.max(speechCount, chosen.length - speechCount) > PROVIDER_MODELS_MAX
+  const updatePurpose = (id: string, isSpeech: boolean): void => {
+    const next = new Set(speech)
+    if (isSpeech) next.add(id)
+    else next.delete(id)
+    setSpeech(next)
+  }
   const toggle = (id: string): void => {
     const next = new Set(selected)
     if (next.has(id)) next.delete(id)
@@ -153,15 +163,23 @@ export function ProviderModelImportDialog({
           ) : (
             <ul className="ark-importdialog__rows">
               {visible.map((row) => (
-                <li key={row.id}>
-                  <label className={`ark-importdialog__row${checked(row) ? ' is-checked' : ''}`}>
+                <li key={row.id} className={`ark-importdialog__row${checked(row) ? ' is-checked' : ''}`}>
+                  <label className="ark-importdialog__choice">
                     <input type="checkbox" checked={checked(row)} onChange={() => toggle(row.id)} />
                     <span className="ark-importdialog__row-id">{row.id}</span>
-                    {row.label ? <span className="ark-settings__hint">{row.label}</span> : null}
+                    {row.label && !row.speech && !speech.has(row.id) ? (
+                      <span className="ark-settings__hint">{row.label}</span>
+                    ) : null}
                     {row.alreadyPresent ? (
                       <span className="ark-chip ark-chip--muted">{t('settings.providerImport.alreadyPresent')}</span>
                     ) : null}
                   </label>
+                  <ProviderModelPurpose
+                    model={row.id}
+                    speech={row.speech || speech.has(row.id)}
+                    disabled={row.alreadyPresent}
+                    onChange={(value) => updatePurpose(row.id, value)}
+                  />
                 </li>
               ))}
             </ul>

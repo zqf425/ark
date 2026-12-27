@@ -1,7 +1,7 @@
-//! The speech document is updated independently of the model table.
+//! Speech and chat share credentials, never model selection or model metadata.
 
 use crate::service::store::ProviderStore;
-use ark_contract::{ProviderEntry, SpeechProvider};
+use ark_contract::{ProviderEntry, SpeechModelSelection, SpeechProvider};
 use std::fs;
 
 fn speech(base_url: &str, api_key: Option<&str>) -> SpeechProvider {
@@ -12,55 +12,157 @@ fn speech(base_url: &str, api_key: Option<&str>) -> SpeechProvider {
     }
 }
 
+fn select(provider_id: &str, model: &str) -> Option<SpeechModelSelection> {
+    Some(SpeechModelSelection {
+        provider_id: provider_id.into(),
+        model: model.into(),
+    })
+}
+
+fn provider(model: &str, url: &str) -> ProviderEntry {
+    let mut entry = ProviderEntry::new("p", model);
+    entry.base_url = url.into();
+    entry.speech_models = Some(vec!["dictation".into()]);
+    entry
+}
+
 #[test]
-fn speech_provider_updates_preserve_model_defaults_and_never_enter_model_lists() {
+fn speech_selection_resolves_the_enabled_providers_live_url_and_key() {
     let dir = tempfile::tempdir().unwrap();
     let store = ProviderStore::new(dir.path().to_owned());
-    let mut model = ProviderEntry::new("code", "programming");
-    model.base_url = "https://model.example/v1".into();
-    model.endpoint_format = "openai_chat".into();
-    model.api_key = Some("code-key".into());
-    store.upsert(model, true).unwrap();
-    store.set_default("code", Some("programming")).unwrap();
-    let before = serde_json::to_value(store.list()).unwrap();
-    let saved = speech("https://voice.example/v1", Some("speech-key"));
-    assert!(!format!("{saved:?}").contains("speech-key"));
-
-    store.set_speech_provider(Some(saved.clone())).unwrap();
-    assert_eq!(serde_json::to_value(store.list()).unwrap(), before);
+    let mut entry = provider("text", "https://voice.example/v1");
+    entry.api_key = Some("test-key".into());
+    entry.supports_vision = Some(true);
+    entry.speech_models = Some(vec![" dictation ".into(), "dictation".into()]);
+    store.upsert(entry.clone(), true).unwrap();
+    store.set_default("p", Some("text")).unwrap();
+    assert!(store.speech_provider().unwrap().is_none());
+    assert!(store.set_default_speech_model(select("p", "text")).is_err());
+    assert!(store
+        .set_default_speech_model(select("missing", "dictation"))
+        .is_err());
+    let saved = store
+        .set_default_speech_model(select("p", "dictation"))
+        .unwrap();
+    assert_eq!(saved.default_speech_model, select("p", "dictation"));
+    assert_eq!(saved.default_model.as_deref(), Some("text"));
     assert_eq!(
-        store.get("code").unwrap().api_key.as_deref(),
-        Some("code-key")
+        saved.providers[0].speech_models,
+        Some(vec!["dictation".into()])
     );
-    let reloaded = ProviderStore::new(dir.path().to_owned());
-    assert_eq!(reloaded.speech_provider().unwrap(), Some(saved.clone()));
-    assert_eq!(serde_json::to_value(reloaded.list()).unwrap(), before);
-    reloaded.delete("code").unwrap();
-    assert!(reloaded.resolve(None).is_none());
+    let settings = store.speech_provider().unwrap().unwrap();
     assert_eq!(
-        ProviderStore::new(dir.path().to_owned())
-            .speech_provider()
-            .unwrap(),
-        Some(saved)
+        settings,
+        speech("https://voice.example/v1", Some("test-key"))
     );
+    assert!(!format!("{settings:?}").contains("test-key"));
+    assert_eq!(store.resolve(None).unwrap().model, "text");
+    assert!(store
+        .resolve_for_model(None, Some("dictation".into()))
+        .is_err());
+    assert!(store.context_window_for(None, Some("dictation")).is_none());
+    assert!(store.resolve_vision(None, Some("dictation")).is_none());
+    assert!(store.set_default("p", Some("dictation")).is_err());
+    entry.base_url = "https://new.example".into();
+    entry.api_key = Some("new-key".into());
+    entry.speech_models = None;
+    store.upsert(entry, false).unwrap();
+    let reopened = ProviderStore::new(dir.path().to_owned());
+    assert_eq!(
+        reopened.speech_provider().unwrap(),
+        Some(speech("https://new.example", Some("new-key")))
+    );
+    let cleared = reopened.set_default_speech_model(None).unwrap();
+    assert_eq!(cleared.default_speech_model, None);
+    assert_eq!(cleared.default_model.as_deref(), Some("text"));
+    assert_eq!(
+        cleared.providers[0].speech_models,
+        Some(vec!["dictation".into()])
+    );
+    assert_eq!(reopened.speech_provider().unwrap(), None);
+}
 
-    for key in [Some("   "), None] {
-        reloaded
-            .set_speech_provider(Some(speech("https://voice.example/v1", Some("key"))))
+#[test]
+fn speech_only_entries_cannot_become_chat_models_even_with_credentials() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    let mut entry = provider("", "http://localhost:5000/v1");
+    entry.api_key = Some("key".into());
+    entry.supports_vision = Some(true);
+    assert!(store.upsert(entry.clone(), true).is_err());
+    let saved = store.upsert(entry, false).unwrap();
+    assert_eq!(saved.default_provider_id, None);
+    assert!(store.resolve(Some("p")).is_none());
+    assert!(store
+        .resolve_for_model(Some("p"), Some("text".into()))
+        .is_err());
+    assert!(store.resolve_vision(Some("p"), None).is_none());
+    assert!(store.context_window_for(Some("p"), None).is_none());
+    assert!(store.set_default("p", None).is_err());
+    store
+        .set_default_speech_model(select("p", "dictation"))
+        .unwrap();
+    assert_eq!(
+        store.speech_provider().unwrap(),
+        Some(speech("http://localhost:5000/v1", Some("key")))
+    );
+}
+
+#[test]
+fn mutating_a_provider_prunes_only_invalid_selections() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    let mut entry = provider("text", "https://voice.example");
+    for action in ["disable", "prune", "delete"] {
+        entry.enabled = true;
+        entry.speech_models = Some(vec!["dictation".into()]);
+        store.upsert(entry.clone(), true).unwrap();
+        store
+            .set_default_speech_model(select("p", "dictation"))
             .unwrap();
-        reloaded
-            .set_speech_provider(Some(speech("https://voice.example/v1", key)))
-            .unwrap();
-        assert_eq!(reloaded.speech_provider().unwrap().unwrap().api_key, None);
+        let saved = match action {
+            "disable" => {
+                entry.enabled = false;
+                store.upsert(entry.clone(), false).unwrap()
+            }
+            "prune" => {
+                entry.speech_models = Some(vec![]);
+                store.upsert(entry.clone(), false).unwrap()
+            }
+            _ => store.delete("p").unwrap(),
+        };
+        assert_eq!(saved.default_speech_model, None);
+        assert!(store
+            .set_default_speech_model(select("p", "dictation"))
+            .is_err());
+        assert_eq!(
+            ProviderStore::new(dir.path().to_owned())
+                .speech_provider()
+                .unwrap(),
+            None
+        );
     }
-    reloaded.set_speech_provider(None).unwrap();
-    reloaded.set_speech_provider(None).unwrap();
-    assert_eq!(
-        ProviderStore::new(dir.path().to_owned())
-            .speech_provider()
-            .unwrap(),
-        None
-    );
+}
+
+#[test]
+fn speech_models_must_not_overlap_even_when_an_inventory_is_omitted() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    let mut entry = provider("dictation", "https://voice.example");
+    assert!(store.upsert(entry.clone(), false).is_err());
+    entry.model = "text".into();
+    entry.models = Some(serde_json::from_str(r#"["dictation"]"#).unwrap());
+    assert!(store.upsert(entry.clone(), false).is_err());
+    entry.models = Some(serde_json::from_str(r#"["other"]"#).unwrap());
+    store.upsert(entry.clone(), false).unwrap();
+    entry.models = None;
+    entry.speech_models = Some(vec!["other".into()]);
+    assert!(store.upsert(entry.clone(), false).is_err());
+    entry.speech_models = None;
+    entry.model = "dictation".into();
+    assert!(store.upsert(entry.clone(), false).is_err());
+    entry.model.clear();
+    assert!(store.upsert(entry, false).is_err());
 }
 
 #[test]
@@ -74,8 +176,11 @@ fn speech_provider_accepts_https_or_explicit_http_loopback_only() {
         "http://[::1]:8080/v1",
         "http://[::1]",
     ] {
-        store.set_speech_provider(Some(speech(url, None))).unwrap();
+        store.upsert(provider("", url), false).unwrap();
     }
+    store
+        .set_default_speech_model(select("p", "dictation"))
+        .unwrap();
     let previous = store.speech_provider().unwrap();
     for url in [
         "",
@@ -96,14 +201,12 @@ fn speech_provider_accepts_https_or_explicit_http_loopback_only() {
         "https://user:secret@voice.example",
         r"https://voice.example\other",
     ] {
-        let error = store
-            .set_speech_provider(Some(speech(url, Some("secret"))))
-            .unwrap_err();
+        let error = store.upsert(provider("", url), false).unwrap_err();
         assert!(!error.message.contains("secret"));
     }
-    let mut invalid = speech("https://voice.example", None);
-    invalid.model = "   ".into();
-    assert!(store.set_speech_provider(Some(invalid)).is_err());
+    let mut invalid = provider("", "https://voice.example");
+    invalid.speech_models = Some(vec!["   ".into()]);
+    assert!(store.upsert(invalid, false).is_err());
     assert_eq!(store.speech_provider().unwrap(), previous);
 }
 
@@ -115,9 +218,12 @@ fn speech_provider_does_not_overwrite_a_corrupt_model_table() {
     let store = ProviderStore::new(dir.path().to_owned());
     assert!(store.speech_provider().is_err());
     assert!(store
-        .set_speech_provider(Some(speech("https://voice.example", None)))
+        .set_default_speech_model(select("p", "dictation"))
         .is_err());
-    assert!(store.set_speech_provider(None).is_err());
+    assert!(store.set_default_speech_model(None).is_err());
+    assert!(store
+        .upsert(provider("", "https://voice.example"), false)
+        .is_err());
     assert_eq!(fs::read(path).unwrap(), b"{invalid");
 }
 
@@ -127,8 +233,148 @@ fn speech_provider_writes_publish_only_after_persistence() {
     let data = dir.path().join("blocked");
     let store = ProviderStore::new(data.clone());
     fs::write(&data, "not a directory").unwrap();
-    let result = store.set_speech_provider(Some(speech("https://voice.example", None)));
+    let result = store.upsert(provider("", "https://voice.example"), false);
     assert!(result.is_err());
     fs::remove_file(data).unwrap();
     assert_eq!(store.speech_provider().unwrap(), None);
+}
+
+#[test]
+fn legacy_speech_settings_join_the_matching_provider_only_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("providers.json");
+    let mut model = ProviderEntry::new("code", "programming");
+    model.base_url = "https://api.siliconflow.cn".into();
+    model.api_key = Some("shared-key".into());
+    let old = serde_json::json!({
+        "providers": [model],
+        "default_provider_id": "code",
+        "default_model": "programming",
+        "speech_provider": speech("https://api.siliconflow.cn/v1", Some("shared-key"))
+    });
+    fs::write(&path, old.to_string()).unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    let list = serde_json::to_value(store.list()).unwrap();
+    assert_eq!(list["default_speech_model"]["provider_id"], "code");
+    assert_eq!(list["default_speech_model"]["model"], "dictation");
+    assert_eq!(list["providers"][0]["speech_models"][0], "dictation");
+    assert_eq!(list["providers"].as_array().unwrap().len(), 1);
+    assert_eq!(list["default_model"], "programming");
+    assert!(!list.to_string().contains("shared-key"));
+    let migrated = fs::read_to_string(&path).unwrap();
+    assert_eq!(migrated.matches("shared-key").count(), 1);
+    assert!(!migrated.contains("speech_provider"));
+    let reloaded = ProviderStore::new(dir.path().to_owned());
+    assert_eq!(serde_json::to_value(reloaded.list()).unwrap(), list);
+    assert_eq!(fs::read_to_string(path).unwrap(), migrated);
+}
+
+#[test]
+fn speech_limit_is_independent_and_counts_distinct_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    let mut entry = provider("text", "https://voice.example");
+    let count = ProviderEntry::MODELS_MAX;
+    let inventory: Vec<_> = (0..count).map(|i| format!("text-{i}")).collect();
+    entry.models = Some(serde_json::from_value(serde_json::json!(inventory)).unwrap());
+    let mut ids: Vec<_> = (0..count).map(|i| format!("audio-{i}")).collect();
+    ids.push("audio-1".into());
+    entry.speech_models = Some(ids.clone());
+    let saved = store.upsert(entry.clone(), false).unwrap();
+    assert_eq!(saved.providers[0].speech_models.as_ref().unwrap().len(), 64);
+    ids.push("too-many".into());
+    entry.speech_models = Some(ids);
+    assert!(store.upsert(entry, false).is_err());
+}
+
+#[test]
+fn legacy_conflicts_create_an_independent_speech_provider_without_overwriting_chat() {
+    for conflict in ["key", "disabled", "model", "path"] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("providers.json");
+        let mut entry = ProviderEntry::new("speech", "code");
+        entry.base_url = "https://voice.example".into();
+        entry.api_key = Some("original-key".into());
+        match conflict {
+            "key" => entry.api_key = Some("other-key".into()),
+            "disabled" => entry.enabled = false,
+            "model" => entry.model = "dictation".into(),
+            _ => entry.base_url = "https://voice.example/proxy".into(),
+        }
+        let original = speech("https://voice.example/v1", Some("original-key"));
+        let old = serde_json::json!({"providers":[entry],"speech_provider":original});
+        fs::write(&path, old.to_string()).unwrap();
+        let store = ProviderStore::new(dir.path().to_owned());
+        assert_eq!(store.get("speech").unwrap(), entry);
+        let selected = store.list().default_speech_model.unwrap();
+        assert_ne!(selected.provider_id, "speech");
+        assert!(store.resolve(Some(&selected.provider_id)).is_none());
+        assert!(store.list().default_provider_id.is_none());
+        assert_eq!(store.speech_provider().unwrap(), Some(original));
+        assert!(!fs::read_to_string(path)
+            .unwrap()
+            .contains("speech_provider"));
+    }
+}
+
+#[test]
+fn invalid_legacy_address_is_never_migrated_or_returned() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("providers.json");
+    let old =
+        serde_json::json!({"speech_provider":speech("http://remote.example",Some("private"))})
+            .to_string();
+    fs::write(&path, &old).unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    let error = store.speech_provider().unwrap_err();
+    assert!(!error.message.contains("private"));
+    assert_eq!(fs::read_to_string(path).unwrap(), old);
+}
+
+#[test]
+fn standalone_keyless_speech_survives_a_failed_migration_write_and_a_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("blocked");
+    fs::write(&data, "not a directory").unwrap();
+    let path = data.join("providers.json");
+    let legacy = speech("http://localhost:8080", None);
+    let old = serde_json::json!({"speech_provider":legacy});
+    let mut snapshot = serde_json::from_value(old.clone()).unwrap();
+    super::super::migration::migrate_on_open(&path, &mut snapshot);
+    assert!(snapshot.speech_provider.is_none());
+    assert!(snapshot.default_speech_model.is_some());
+    assert_eq!(snapshot.providers.len(), 1);
+    assert!(!path.exists());
+    fs::remove_file(&data).unwrap();
+    fs::create_dir_all(&data).unwrap();
+    fs::write(&path, old.to_string()).unwrap();
+    let store = ProviderStore::new(data);
+    assert_eq!(store.speech_provider().unwrap(), Some(legacy));
+    assert_eq!(*store.lock(), snapshot);
+    assert!(store.resolve(None).is_none());
+}
+
+#[test]
+fn changing_a_default_chat_provider_to_speech_only_drops_the_chat_pin() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    let mut entry = provider("chat", "https://voice.example");
+    entry.api_key = Some("test-key".into());
+    store.upsert(entry.clone(), true).unwrap();
+    store.set_default("p", Some("chat")).unwrap();
+    store
+        .set_default_speech_model(select("p", "dictation"))
+        .unwrap();
+    entry.model.clear();
+    entry.api_key = None;
+    entry.speech_models = None;
+    let result = store.upsert(entry, false).unwrap();
+    assert!(result.default_model.is_none());
+    assert!(result.default_provider_id.is_none());
+    assert!(result.active_provider_id.is_none());
+    assert!(store.resolve(None).is_none());
+    assert_eq!(
+        store.speech_provider().unwrap(),
+        Some(speech("https://voice.example", Some("test-key")))
+    );
 }

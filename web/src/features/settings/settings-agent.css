@@ -421,7 +421,7 @@
 .ark-provider-detail__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--ark-border-muted); }
 .ark-provider-detail__head h2 { margin: 0; font-size: var(--ark-fs-title); }
 .ark-provider-detail__head p { margin: 3px 0 0; color: var(--ark-text-faint); font-family: var(--ark-mono); font-size: var(--ark-fs-ui); }
-.ark-provider-detail__section { padding: 12px 14px; border-bottom: 1px solid var(--ark-border-muted); }
+.ark-provider-detail__section { min-width: 0; padding: 12px 14px; border-bottom: 1px solid var(--ark-border-muted); }
 .ark-provider-detail__section:last-child { border-bottom: 0; }
 .ark-provider-detail__section h3 { margin: 0 0 8px; font-size: var(--ark-fs-meta); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ark-text-faint); }
 .ark-provider-kv { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 5px 12px; font-size: var(--ark-fs-ui); color: var(--ark-text-dim); }
@@ -457,12 +457,12 @@
 .ark-provider-kv code.is-faint { color: var(--ark-text-faint); }
 .ark-provider-kv__key { display: inline-flex; align-items: center; gap: 8px; }
 
-.ark-provider-table { overflow: hidden; border: 1px solid var(--ark-border); border-radius: var(--ark-radius); }
+.ark-provider-table { overflow-x: auto; border: 1px solid var(--ark-border); border-radius: var(--ark-radius); }
 .ark-provider-table table { width: 100%; border-collapse: collapse; font-size: var(--ark-fs-ui); }
 .ark-provider-table th, .ark-provider-table td { padding: 5px 10px; text-align: left; border-bottom: 1px solid var(--ark-border-muted); }
 .ark-provider-table th { font-family: var(--ark-display); font-size: var(--ark-fs-meta); font-weight: 700; letter-spacing: 0.03em; color: var(--ark-text-faint); background: var(--ark-bg-raised); }
 .ark-provider-table tr:last-child td { border-bottom: 0; }
-.ark-provider-table td.is-mono { font-family: var(--ark-mono); font-variant-numeric: tabular-nums; }
+.ark-provider-table td.is-mono { font-family: var(--ark-mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 .ark-provider-test { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid transparent; border-left: 2px solid var(--ark-ok); border-radius: var(--ark-radius-sm); background: var(--ark-ok-wash); }
 .ark-provider-test.is-fail { border-left-color: var(--ark-error); background: var(--ark-error-wash); }

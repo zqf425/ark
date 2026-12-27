@@ -36,7 +36,7 @@ impl crate::TurnRunner for NoopRunner {
 }
 
 #[derive(Default)]
-struct Providers(std::sync::Mutex<Option<ark_contract::SpeechProvider>>);
+struct Providers(std::sync::Mutex<Option<ark_contract::SpeechModelSelection>>);
 
 #[async_trait::async_trait]
 impl ProviderService for Providers {
@@ -49,15 +49,27 @@ impl ProviderService for Providers {
     }
 
     fn speech_provider(&self) -> ark_common::Result<Option<ark_contract::SpeechProvider>> {
-        Ok(self.0.lock().unwrap().clone())
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|speech| ark_contract::SpeechProvider {
+                base_url: "https://voice.example/v1".into(),
+                model: speech.model.clone(),
+                api_key: Some("sample-key".into()),
+            }))
     }
 
-    fn set_speech_provider(
+    fn set_default_speech_model(
         &self,
-        settings: Option<ark_contract::SpeechProvider>,
-    ) -> ark_common::Result<()> {
-        *self.0.lock().unwrap() = settings;
-        Ok(())
+        selection: Option<ark_contract::SpeechModelSelection>,
+    ) -> ark_common::Result<ark_contract::ProviderListResponse> {
+        *self.0.lock().unwrap() = selection.clone();
+        Ok(ark_contract::ProviderListResponse {
+            default_speech_model: selection,
+            ..Default::default()
+        })
     }
 
     fn upsert(

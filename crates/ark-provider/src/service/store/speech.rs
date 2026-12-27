@@ -1,110 +1,85 @@
-//! Independent desktop transcription settings in the model provider document.
+//! Resolve the desktop's speech selection against the current provider snapshot.
 
 use std::sync::MutexGuard;
 
 use ark_common::{ArkError, Result};
-use ark_contract::SpeechProvider;
-use url::Url;
+use ark_contract::{ProviderListResponse, SpeechModelSelection, SpeechProvider};
 
-use super::{load_document, Document, DocumentLoad, ProviderStore};
-use crate::domain::validate_model;
+use super::{list_from_document, load_document, migration, Document, DocumentLoad, ProviderStore};
+use crate::domain::speech::normalize_settings;
 
 impl ProviderStore {
-    /// Read the optional full `SpeechProvider` for the desktop host, including its key.
+    /// Resolve the desktop speech selection, returning its current URL and key
+    /// as `Result<Option<SpeechProvider>>`. No selection means system dictation.
     pub fn speech_provider(&self) -> Result<Option<SpeechProvider>> {
-        Ok(self.speech_snapshot()?.speech_provider.clone())
+        let document = self.speech_snapshot()?;
+        if document.speech_provider.is_some() {
+            return Err(ArkError::store("invalid legacy speech configuration"));
+        }
+        document
+            .effective_speech_selection()
+            .map(|selection| resolve(&document, selection))
+            .transpose()
     }
 
-    /// Replace the optional speech configuration, clearing it on `None`.
-    /// Returns `Result<()>` after the shared provider snapshot is persisted.
-    pub fn set_speech_provider(&self, settings: Option<SpeechProvider>) -> Result<()> {
-        let settings = settings.map(normalize).transpose()?;
+    /// Select an enabled provider's speech model, or clear only the selection
+    /// with `None`. Returns the redacted `ProviderListResponse` after persistence.
+    pub fn set_default_speech_model(
+        &self,
+        selection: Option<SpeechModelSelection>,
+    ) -> Result<ProviderListResponse> {
         let document = self.speech_snapshot()?;
-        if document.speech_provider == settings {
-            return Ok(());
+        let selection = selection.map(|value| SpeechModelSelection {
+            provider_id: value.provider_id.trim().to_owned(),
+            model: value.model.trim().to_owned(),
+        });
+        if let Some(value) = &selection {
+            resolve(&document, value)?;
+        }
+        if document.default_speech_model == selection && document.speech_provider.is_none() {
+            return Ok(list_from_document(&document));
         }
         let mut next = document.clone();
-        next.speech_provider = settings;
-        self.commit(document, next)?;
-        Ok(())
+        next.speech_provider = None;
+        next.default_speech_model = selection;
+        self.commit(document, next)
     }
 
-    // The model editor can recover a damaged file from an empty startup snapshot.
-    // A speech-only request must never use that fallback to replace model settings.
-    fn speech_snapshot(&self) -> Result<MutexGuard<'_, Document>> {
+    // Never replace an unreadable model table with its empty startup fallback.
+    pub(super) fn speech_snapshot(&self) -> Result<MutexGuard<'_, Document>> {
         let document = self.lock();
         match load_document(&self.path) {
-            DocumentLoad::Loaded(current) if current == *document => Ok(document),
+            DocumentLoad::Loaded(mut current) => {
+                if current != *document {
+                    migration::migrate(&mut current)?;
+                }
+                if current == *document {
+                    return Ok(document);
+                }
+            }
             DocumentLoad::Missing
                 if *document == Document::default() && !self.path.try_exists()? =>
             {
-                Ok(document)
+                return Ok(document)
             }
-            DocumentLoad::Unusable(_) => Err(ArkError::store("cannot read provider configuration")),
-            _ => Err(ArkError::conflict(
-                "provider configuration changed outside the runtime",
-            )),
+            DocumentLoad::Unusable(_) => {
+                return Err(ArkError::store("cannot read provider configuration"))
+            }
+            DocumentLoad::Missing => {}
         }
+        Err(ArkError::conflict(
+            "provider configuration changed outside the runtime",
+        ))
     }
 }
 
-fn normalize(mut settings: SpeechProvider) -> Result<SpeechProvider> {
-    let base_url = settings.base_url.trim();
-    if !allowed_url(base_url) {
-        return Err(ArkError::validation(
-            "speech base_url requires HTTPS or loopback HTTP without credentials, query or fragment",
-        ));
-    }
-    settings.base_url = base_url.trim_end_matches('/').to_owned();
-    settings.model = validate_model(&settings.model)?;
-    settings.api_key = settings
-        .api_key
-        .as_deref()
-        .map(str::trim)
-        .filter(|key| !key.is_empty())
-        .map(str::to_owned);
-    if settings.model.contains(char::is_control)
-        || settings
-            .api_key
-            .as_deref()
-            .is_some_and(|key| key.contains(char::is_control))
-    {
-        return Err(ArkError::validation("invalid speech model or API key"));
-    }
-    Ok(settings)
-}
-
-fn allowed_url(value: &str) -> bool {
-    let Some((_, rest)) = value.split_once("://") else {
-        return false;
-    };
-    let authority = rest.split('/').next().unwrap_or_default();
-    if authority.is_empty()
-        || authority.contains('@')
-        || value.contains('\\')
-        || value
-            .chars()
-            .any(|ch| ch.is_control() || ch.is_whitespace())
-    {
-        return false;
-    }
-    let Ok(url) = Url::parse(value) else {
-        return false;
-    };
-    if url.host().is_none()
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return false;
-    }
-    // Inspect the literal host too: URL parsing normalizes e.g. 127.1 to 127.0.0.1.
-    let host = authority
-        .rsplit_once(':')
-        .filter(|(_, port)| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
-        .map_or(authority, |(host, _)| host);
-    url.scheme() == "https"
-        || (url.scheme() == "http"
-            && (host.eq_ignore_ascii_case("localhost") || matches!(host, "127.0.0.1" | "[::1]")))
+fn resolve(document: &Document, selection: &SpeechModelSelection) -> Result<SpeechProvider> {
+    let entry = document
+        .speech_entry(selection)
+        .ok_or_else(|| ArkError::validation("speech model is unavailable on this provider"))?;
+    normalize_settings(SpeechProvider {
+        base_url: entry.base_url.clone(),
+        model: selection.model.clone(),
+        api_key: entry.api_key.clone(),
+    })
 }

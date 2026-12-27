@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ProviderView } from '../contracts'
-import { resolveModelProviderSelection, toDefaultModelGroups, toModelProviderGroups } from './groups'
+import { resolveModelProviderSelection, toDefaultModelGroups, toModelProviderGroups, toSpeechModelGroups } from './groups'
 
 function provider(id: string, model: string, inventory: string[] = []): ProviderView {
   return {
@@ -33,9 +33,25 @@ describe('two-level provider/model menu grouping', () => {
     expect(first?.label).toBe('DeepSeek 官方')
   })
 
-  it('keeps disabled providers and empty inventories visible', () => {
-    const disabled = { ...provider('off', ''), enabled: false }
-    expect(toModelProviderGroups([disabled])).toEqual([{ id: 'off', label: 'off', models: [] }])
+  it('excludes speech-only providers while keeping disabled chat providers visible', () => {
+    const disabled = { ...provider('off', 'chat'), enabled: false }
+    const speech = { ...provider('speech', '  '), speech_models: ['asr'] }
+    const expected = [{ id: 'off', label: 'off', models: ['chat'] }]
+    expect(toModelProviderGroups([disabled, speech])).toEqual(expected)
+    expect(toDefaultModelGroups([disabled, speech])).toEqual(expected)
+  })
+
+  it('groups only speech models from enabled providers and keeps their labels', () => {
+    const groups = toSpeechModelGroups([
+      provider('chat', 'chat'),
+      { ...provider('off', ''), enabled: false, speech_models: ['asr'] },
+      { ...provider('mixed', 'chat'), label: ' Both ', speech_models: [' a ', 'b', '', 'a'] },
+      { ...provider('voice', ''), speech_models: ['a'] }
+    ])
+    expect(groups).toEqual([
+      { id: 'mixed', label: 'Both', models: ['a', 'b'] },
+      { id: 'voice', label: 'voice', models: ['a'] }
+    ])
   })
 
   it('default-model groups expose the stored model plus the whole inventory', () => {

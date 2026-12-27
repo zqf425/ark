@@ -55,9 +55,12 @@ pub trait ProviderService: Send + Sync {
     /// Read desktop speech settings, including the key, as an optional wire object.
     fn speech_provider(&self) -> Result<Option<ark_contract::SpeechProvider>>;
 
-    /// Replace the full speech configuration or clear it with `None`. Returns
-    /// `Result<()>` without credentials or a model list.
-    fn set_speech_provider(&self, settings: Option<ark_contract::SpeechProvider>) -> Result<()>;
+    /// Select an enabled provider's transcription model, or None for system dictation.
+    /// Returns the refreshed, redacted provider list with both defaults.
+    fn set_default_speech_model(
+        &self,
+        selection: Option<ark_contract::SpeechModelSelection>,
+    ) -> Result<ProviderListResponse>;
 
     fn upsert(&self, entry: ProviderEntry, make_default: bool) -> Result<ProviderListResponse>;
 

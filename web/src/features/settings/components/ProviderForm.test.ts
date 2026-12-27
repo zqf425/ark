@@ -134,3 +134,50 @@ describe('manual model append', () => {
     expect(appendManualModel(draft, '')).toBe(draft)
   })
 })
+
+describe('provider model purposes', () => {
+  const initial = { ...emptyDraft(), id: 'mix', base_url: 'https://gateway.test/v1' }
+
+  it('saves manual speech-only rows without chat metadata or a key', () => {
+    const first = appendManualModel(initial, 'one', true)
+    const draft = appendManualModel(first, 'two', true)
+    const result = buildEntry(draft, false)
+    expect(result).toMatchObject({ ok: true, entry: { model: '', models: [], speech_models: ['one', 'two'] } })
+    if (!result.ok) return
+    expect(result.entry.context_window_tokens).toBeUndefined()
+    expect(result.entry.supports_vision).toBeUndefined()
+    expect(result.entry.api_key).toBeUndefined()
+    expect(buildEntry(draftFromView(result.entry), true)).toEqual(result)
+    expect(buildEntry(appendManualModel(draft, 'chat'), false)).toMatchObject({ ok: false })
+  })
+
+  it('uses the first chat row with its own metadata even when the first import is speech', () => {
+    const merged = mergeImportedModels({ ...initial, api_key: 'key' }, [
+      { id: 'A', speech: true, alreadyPresent: false, label: null, supports_vision: true },
+      { id: 'voice-named-chat', alreadyPresent: false, label: null, context_window_tokens: 128000, supports_vision: false },
+      { id: 'chat-named-speech', speech: true, alreadyPresent: false, label: null },
+      { id: 'B', alreadyPresent: false, label: null, supports_vision: true }
+    ])
+    const saved = buildEntry(merged, false)
+    expect(saved).toMatchObject({
+      ok: true, entry: {
+        model: 'voice-named-chat', context_window_tokens: 128000, supports_vision: false,
+        models: [{ id: 'B', supports_vision: true }], speech_models: ['A', 'chat-named-speech']
+      }
+    })
+    if (!saved.ok) return
+    const reloaded = draftFromView(saved.entry)
+    expect(buildEntry(reloaded, true)).toEqual(saved)
+    expect(buildEntry({ ...reloaded, models: reloaded.models.filter((item) => !item.speech) }, true))
+      .toMatchObject({ ok: true, entry: { speech_models: [] } })
+  })
+
+  it('prevents conflicting model purposes and enforces the speech cap independently', () => {
+    const mixed = { ...initial, model: 'chat', api_key: 'key' }
+    expect(buildEntry({ ...mixed, models: [{ id: ' chat ', speech: true }] }, true).ok).toBe(false)
+    const speech = Array.from({ length: 64 }, (_, i) => ({ id: 's' + i, speech: true }))
+    const draft = { ...mixed, models: [...speech, { id: 'other' }] }
+    expect(buildEntry(draft, true).ok).toBe(true)
+    expect(buildEntry({ ...draft, models: [...speech, { id: 'excess', speech: true }] }, true).ok).toBe(false)
+  })
+})

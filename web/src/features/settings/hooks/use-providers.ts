@@ -15,9 +15,10 @@ import type {
   ProviderTestRequest,
   ProviderTestResponse,
   ProviderUpsertRequest,
-  ProviderView
+  ProviderView,
+  SpeechModelSelection
 } from '../../../shared/contracts'
-import { deleteProvider, getProvider, listProviderModels, listProviders, setDefaultProvider, testProvider, upsertProvider } from '../api/providers-api'
+import { deleteProvider, getProvider, listProviderModels, listProviders, setDefaultProvider, setDefaultSpeechModel, testProvider, upsertProvider } from '../api/providers-api'
 import { useMounted } from '../../../shared/api/use-mounted'
 import { attempt, describeApiError, type Outcome } from '../api/outcome'
 
@@ -26,6 +27,7 @@ export type ProvidersApi = {
   defaultProviderId: string | null
   /** Model pinned for the default provider; null means its stored `model`. */
   defaultModel: string | null
+  defaultSpeechModel: SpeechModelSelection | null
   activeProviderId: string | null
   status: LoadStatus
   error: string | null
@@ -43,6 +45,7 @@ export type ProvidersApi = {
   upsert: (request: ProviderUpsertRequest) => Promise<Outcome<ProviderListResponse>>
   remove: (providerId: string) => Promise<Outcome<ProviderListResponse>>
   setDefault: (providerId: string, model?: string) => Promise<Outcome<ProviderListResponse>>
+  setDefaultSpeechModel: (selection: SpeechModelSelection | null) => Promise<Outcome<ProviderListResponse>>
   test: (request: ProviderTestRequest) => Promise<Outcome<ProviderTestResponse>>
   models: (request: ProviderModelCatalogRequest) => Promise<Outcome<ProviderModelCatalogResponse>>
 }
@@ -51,6 +54,7 @@ export function useProviders(): ProvidersApi {
   const [providers, setProviders] = useState<ProviderView[]>([])
   const [defaultProviderId, setDefaultProviderId] = useState<string | null>(null)
   const [defaultModel, setDefaultModel] = useState<string | null>(null)
+  const [defaultSpeechModel, setSpeechSelection] = useState<SpeechModelSelection | null>(null)
   const [activeProviderId, setActiveProviderId] = useState<string | null>(null)
   const [status, setStatus] = useState<LoadStatus>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -62,6 +66,7 @@ export function useProviders(): ProvidersApi {
     setProviders(response.providers ?? [])
     setDefaultProviderId(response.default_provider_id ?? null)
     setDefaultModel(response.default_model ?? null)
+    setSpeechSelection(response.default_speech_model ?? null)
     setActiveProviderId(response.active_provider_id ?? null)
   }, [])
 
@@ -114,6 +119,11 @@ export function useProviders(): ProvidersApi {
       mutate(`default:${providerId}`, () => setDefaultProvider(providerId, model)),
     [mutate]
   )
+  const setSpeechDefault = useCallback(
+    (selection: SpeechModelSelection | null) =>
+      mutate('default-speech-model', () => setDefaultSpeechModel(selection)),
+    [mutate]
+  )
   const test = useCallback(async (request: ProviderTestRequest) => {
     setBusy(`test:${request.provider_id ?? request.entry?.id ?? 'draft'}`)
     const outcome = await attempt(() => testProvider(request))
@@ -131,5 +141,8 @@ export function useProviders(): ProvidersApi {
     void refresh()
   }, [refresh])
 
-  return { providers, defaultProviderId, defaultModel, activeProviderId, status, error, busy, catalogBusy, refresh, get, upsert, remove, setDefault, test, models }
+  return {
+    providers, defaultProviderId, defaultModel, defaultSpeechModel, activeProviderId, status, error, busy, catalogBusy,
+    refresh, get, upsert, remove, setDefault, setDefaultSpeechModel: setSpeechDefault, test, models
+  }
 }

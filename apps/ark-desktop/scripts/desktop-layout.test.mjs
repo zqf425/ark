@@ -216,11 +216,11 @@ test('dictation stays in the desktop shell and releases the session on navigatio
   const handlers = main.match(/generate_handler!\[([\s\S]*?)\]/)?.[1]
   assert.ok(handlers)
   for (const name of [
-    'dictation_supported', 'dictation_start', 'dictation_progress', 'dictation_stop',
-    'dictation_settings', 'dictation_save_settings', 'dictation_clear_settings'
+    'dictation_supported', 'dictation_start', 'dictation_progress', 'dictation_stop'
   ]) {
     assert.ok(handlers.includes(name), 'missing desktop command ' + name)
   }
+  assert.doesNotMatch(handlers, /dictation_(?:save_|clear_)?settings/)
   assert.match(main, /\.on_page_load\([\s\S]*?cancel_active\(/)
   assert.match(main, /RunEvent::Exit[\s\S]*?cancel_active\(/)
 })

@@ -12,7 +12,8 @@ import type {
   ProviderModelCatalogResponse,
   ProviderTestRequest,
   ProviderTestResponse,
-  ProviderUpsertRequest
+  ProviderUpsertRequest,
+  SpeechModelSelection
 } from '../../../shared/contracts'
 import { del, get, post } from '../../../shared/api/client'
 
@@ -62,6 +63,11 @@ export function setDefaultProvider(providerId: string, model?: string): Promise<
   return post<ProviderListResponse>(`/v1/runtime/providers/${encodeURIComponent(providerId)}/default`, {
     model: model?.trim() ? model.trim() : null
   })
+}
+
+/** Persist a provider/model pair or JSON null for system dictation, returning the updated list. */
+export function setDefaultSpeechModel(selection: SpeechModelSelection | null): Promise<ProviderListResponse> {
+  return post<ProviderListResponse>('/v1/runtime/default-speech-model', selection)
 }
 
 /** `POST /v1/runtime/providers/test` — probe a stored id or an unsaved entry. */

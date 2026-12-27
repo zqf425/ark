@@ -6,7 +6,6 @@
  */
 import type {
   ProviderModelCatalogRequest,
-  ProviderModelInventoryItem,
   ProviderModelSummary
 } from '../../../shared/contracts'
 import { PROVIDER_DEFAULT_CONTEXT_WINDOW, PROVIDER_MODELS_MAX } from '../../../shared/contracts/web-only'
@@ -88,6 +87,7 @@ export type ImportCandidate = {
   label: string | null
   /** Already the default model or inside the saved inventory. */
   alreadyPresent: boolean
+  speech?: boolean
   context_window_tokens?: number
   supports_vision?: boolean
 }
@@ -112,12 +112,11 @@ export function parsePastedModelIds(text: string): string[] {
 export function buildImportCandidates(
   catalog: ProviderModelSummary[],
   pastedText: string,
-  draft: Pick<ProviderDraft, 'model' | 'models'>
+  draft: Pick<ProviderDraft, 'model' | 'models' | 'speech'>
 ): ImportCandidate[] {
-  const present = new Set<string>([
-    draft.model.trim(),
-    ...draft.models.map((item) => item.id.trim())
-  ].filter(Boolean))
+  const present = new Map<string, boolean>()
+  if (draft.model.trim()) present.set(draft.model.trim(), !!draft.speech)
+  for (const item of draft.models) present.set(item.id.trim(), !!item.speech)
   const rows: ImportCandidate[] = []
   const seen = new Set<string>()
   for (const model of catalog) {
@@ -132,6 +131,7 @@ export function buildImportCandidates(
       id: model.id,
       label,
       alreadyPresent: present.has(model.id),
+      ...(present.get(model.id) ? { speech: true } : {}),
       context_window_tokens: model.context_window_tokens ?? PROVIDER_DEFAULT_CONTEXT_WINDOW,
       ...(model.supports_vision !== undefined
         ? { supports_vision: model.supports_vision }
@@ -147,6 +147,7 @@ export function buildImportCandidates(
       id,
       label: translateNow('settings.providerImport.fallbackContext'),
       alreadyPresent: present.has(id),
+      ...(present.get(id) ? { speech: true } : {}),
       context_window_tokens: PROVIDER_DEFAULT_CONTEXT_WINDOW
     })
   }
@@ -172,45 +173,36 @@ export function defaultImportSelection(rows: ImportCandidate[]): Set<string> {
 }
 
 /**
- * Fold a confirmed selection into the draft. The default model is only
- * backfilled when empty (the form requires one), and the inventory keeps the
- * dialog's order. Catalog metadata rides along so the per-model context
- * window / vision flag survives the import without a second editing pass.
+ * Keep the dialog order and explicit purpose. The wire builder selects the
+ * first chat row and strips context and vision from speech rows on save.
  */
 export function mergeImportedModels(
   draft: ProviderDraft,
   selected: readonly ImportCandidate[]
 ): ProviderDraft {
-  // The backfilled default must not also sit in the inventory: the store
-  // normalizes duplicates of `model` away, so mirror that here.
-  const defaultModel = draft.model.trim() || selected.find((row) => row.id.trim())?.id.trim() || ''
+  const firstId = draft.model.trim() || selected.find((row) => row.id.trim())?.id.trim() || ''
   const models = [...draft.models]
   let context_window_tokens = draft.context_window_tokens
   let supports_vision = draft.supports_vision
   for (const row of selected) {
     const id = row.id.trim()
-    if (!id || id === defaultModel || models.some((seen) => seen.id === id)) continue
+    if (!id || id === firstId || models.some((seen) => seen.id.trim() === id)) continue
     models.push({
       id,
-      ...(row.context_window_tokens !== undefined
-        ? { context_window_tokens: row.context_window_tokens }
-        : { context_window_tokens: PROVIDER_DEFAULT_CONTEXT_WINDOW }),
+      ...(row.speech ? { speech: true } : {}),
+      context_window_tokens: row.context_window_tokens ?? PROVIDER_DEFAULT_CONTEXT_WINDOW,
       ...(row.supports_vision !== undefined
         ? { supports_vision: row.supports_vision }
         : {})
     })
   }
-  // The default model's metadata lives at entry level — that is what the
-  // runtime reads for the stored model, and the store strips `model` from the
-  // inventory — so a catalog row for the default model mirrors its metadata up.
-  const defaultRow = selected.find((row) => row.id.trim() === defaultModel)
-  if (defaultRow) {
-    context_window_tokens = String(defaultRow.context_window_tokens ?? PROVIDER_DEFAULT_CONTEXT_WINDOW)
-    if (defaultRow.supports_vision !== undefined) {
-      supports_vision = defaultRow.supports_vision
-    }
+  const first = selected.find((row) => row.id.trim() === firstId)
+  if (first) {
+    context_window_tokens = String(first.context_window_tokens ?? PROVIDER_DEFAULT_CONTEXT_WINDOW)
+    if (first.supports_vision !== undefined) supports_vision = first.supports_vision
   }
-  return { ...draft, models, model: defaultModel, context_window_tokens, supports_vision }
+  const speech = draft.model.trim() ? draft.speech : first?.speech
+  return { ...draft, models, model: firstId, speech, context_window_tokens, supports_vision }
 }
 
 /**
@@ -224,22 +216,20 @@ export function mergeImportedModels(
  * unknown — a manual row starts with no window/vision values instead of the
  * 256K import fallback, because nothing remote was probed here.
  */
-export function appendManualModel(draft: ProviderDraft, rawId: string): ProviderDraft {
+export function appendManualModel(draft: ProviderDraft, rawId: string, speech = false): ProviderDraft {
   const id = rawId.trim()
   const defaultModel = draft.model.trim()
-  if (!id || id === defaultModel || draft.models.some((item) => item.id === id)) {
+  if (!id || id === defaultModel || draft.models.some((item) => item.id.trim() === id)) {
     return draft
   }
   if (!defaultModel) {
-    // The empty draft has no default yet: the first hand-entered id becomes
-    // the default model, mirroring the import dialog's backfill rule.
-    return { ...draft, model: id }
+    return { ...draft, model: id, speech }
   }
-  return { ...draft, models: [...draft.models, { id }] }
+  return { ...draft, models: [...draft.models, speech ? { id, speech } : { id }] }
 }
 
 /**
- * Patch one inventory row's metadata in place (the id never changes).
+ * Use the row index when editing ids as more than one can temporarily be blank.
  *
  * Fields the patch does not mention keep their current value; an explicit
  * `undefined` clears the field back to "unknown" — the key is dropped rather
@@ -247,19 +237,16 @@ export function appendManualModel(draft: ProviderDraft, rawId: string): Provider
  */
 export function updateInventoryItem(
   draft: ProviderDraft,
-  id: string,
-  patch: { context_window_tokens?: number; supports_vision?: boolean }
+  target: string | number,
+  patch: Partial<ProviderDraft['models'][number]>
 ): ProviderDraft {
   return {
     ...draft,
-    models: draft.models.map((item) => {
-      if (item.id !== id) return item
-      const next: ProviderModelInventoryItem = { id }
-      const contextWindow =
-        'context_window_tokens' in patch ? patch.context_window_tokens : item.context_window_tokens
-      if (contextWindow !== undefined) next.context_window_tokens = contextWindow
-      const vision = 'supports_vision' in patch ? patch.supports_vision : item.supports_vision
-      if (vision !== undefined) next.supports_vision = vision
+    models: draft.models.map((item, index) => {
+      if (typeof target === 'number' ? index !== target : item.id !== target) return item
+      const next = { ...item, ...patch }
+      if (next.context_window_tokens === undefined) delete next.context_window_tokens
+      if (next.supports_vision === undefined) delete next.supports_vision
       return next
     })
   }

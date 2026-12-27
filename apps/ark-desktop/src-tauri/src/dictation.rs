@@ -9,7 +9,7 @@ use std::sync::{
 mod capture;
 mod feedback;
 mod service;
-pub(super) mod settings;
+mod settings;
 use feedback::Feedback;
 
 #[cfg(target_os = "macos")]

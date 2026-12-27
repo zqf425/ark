@@ -97,6 +97,20 @@
   overflow-wrap: anywhere;
 }
 
+.ark-importdialog__choice {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.ark-field__select.ark-provider-model__purpose {
+  width: auto;
+  flex: none;
+}
+
 .ark-importdialog__row .ark-settings__hint {
   margin-left: auto;
   max-width: 40%;
@@ -126,19 +140,17 @@
   border-top: 1px solid var(--ark-border-muted);
 }
 
-/* Per-model metadata rows in the provider form's inventory list. The id column
-   has the same flex basis for the default model's editable input and the
-   imported models' read-only label, so every row's controls line up. */
+/* Reserve space for the purpose selector even with long model names. */
 .ark-importdialog__row .ark-provider-model__id {
-  flex: 1 1 200px;
-  min-width: 140px;
+  flex: 1 1 150px;
+  min-width: min(130px, 100%);
   max-width: 320px;
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-ui);
 }
 
 .ark-importdialog__row .ark-provider-model__context {
-  width: 140px;
+  width: 118px;
   margin-left: auto;
   flex: none;
 }
@@ -160,14 +172,28 @@
 
 /* Hand-entered model row under the inventory: full-width input with the
    append action right beside it, mirroring the link-button language. */
-.ark-provider-form__manual-model {
-  width: 100%;
-  margin-top: 2px;
+.ark-provider-form__manual {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.ark-provider-form__models .ark-linkbtn {
-  align-self: flex-start;
-  margin-top: 4px;
+.ark-provider-form__manual-model {
+  flex: 1 1 160px;
+}
+
+@media (max-width: 540px) {
+  .ark-importdialog__choice {
+    flex-wrap: wrap;
+  }
+
+  .ark-importdialog__choice .ark-settings__hint {
+    max-width: none;
+    margin-left: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

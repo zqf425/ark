@@ -93,8 +93,11 @@ impl ProviderService for ProviderAdapter {
         self.inner.speech_provider()
     }
 
-    fn set_speech_provider(&self, settings: Option<ark_contract::SpeechProvider>) -> Result<()> {
-        self.inner.set_speech_provider(settings)
+    fn set_default_speech_model(
+        &self,
+        selection: Option<ark_contract::SpeechModelSelection>,
+    ) -> Result<ProviderListResponse> {
+        self.inner.set_default_speech_model(selection)
     }
 
     fn upsert(&self, entry: ProviderEntry, make_default: bool) -> Result<ProviderListResponse> {

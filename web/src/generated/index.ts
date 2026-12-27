@@ -107,6 +107,7 @@ export type { SubagentSettings } from "./SubagentSettings";
 export type { SkillsSettings } from "./SkillsSettings";
 export type { TuningSettings } from "./TuningSettings";
 export type { ProviderEntry } from "./ProviderEntry";
+export type { SpeechModelSelection } from "./SpeechModelSelection";
 export type { SpeechProvider } from "./SpeechProvider";
 export type { ProviderView } from "./ProviderView";
 export type { ProviderListResponse } from "./ProviderListResponse";

@@ -11,6 +11,10 @@ skill 视图，以及插件宿主的只读报告（`PluginHostReport`、`PluginE
 平行清单。wire 字段全量使用 snake_case 命名（生成的 TypeScript 同名，如 `thread_id`、`prompt_tokens`），
 child-runs 系列曾有的 camelCase 例外已随生成类型管线移除；子代理路由的查询参数名同为 `parent_thread_id`/`thread_id`/`since_seq`（无 camelCase 别名）。新增字段不得引入其他命名风格。
 
+供应商条目的 `speech_models` 只存语音模型 ID，缺席表示保留，显式空数组表示清空。
+`ProviderListResponse.default_speech_model` 是独立的 `SpeechModelSelection`（供应商 ID 和模型 ID），
+缺席时使用系统听写。普通模型字段与供应商列表保持向后兼容。
+
 桌面听写通过 `SpeechProvider` 交换 `base_url`、`model` 和 `api_key`。未配置时整个对象为
 `null`，已配置但无密钥时 `api_key` 为 `null`。该类型由 `ts_export` 生成，完整读取仅供桌面宿主，
 不进入 `ProviderListResponse` 或 MCP 目录。调试输出只标明是否有密钥。

@@ -27,13 +27,22 @@ function dedupeModels(ids: readonly string[]): string[] {
   return out
 }
 
-/** Build the left column; disabled providers stay visible (they can be re-enabled). */
+/** Chat menus skip speech-only providers. Disabled chat providers stay visible as before. */
 export function toModelProviderGroups(providers: readonly ProviderView[]): ModelProviderGroup[] {
-  return providers.map((provider) => ({
+  return providers.filter((provider) => provider.model.trim()).map((provider) => ({
     id: provider.id,
     label: provider.label?.trim() || provider.id,
     models: dedupeModels([provider.model, ...provider.models.map((item) => item.id)])
   }))
+}
+
+/** Dictation only offers explicitly registered speech models on enabled providers. */
+export function toSpeechModelGroups(providers: readonly ProviderView[]): ModelProviderGroup[] {
+  return providers.flatMap((provider) => {
+    if (!provider.enabled) return []
+    const models = dedupeModels(provider.speech_models ?? [])
+    return models.length ? [{ id: provider.id, label: provider.label?.trim() || provider.id, models }] : []
+  })
 }
 
 export type ResolvedSelection = {

@@ -9,7 +9,7 @@
 平台服务及工作区/provider/skill 基础服务。
 
 `ProviderService::speech_provider()` 读取桌面听写专用的 `Result<Option<SpeechProvider>>`，
-`set_speech_provider(Option<SpeechProvider>)` 整体替换或清除并返回 `Result<()>`。
+`set_default_speech_model(Option<SpeechModelSelection>)` 保存或清除语音模型引用并返回脱敏的 `Result<ProviderListResponse>`。
 含密钥的完整对象只用于桌面宿主的配置请求，模型列表、端点解析和模型目录端口不返回它。
 
 `AttachmentStore` 是附件字节与元数据的专用边界：上传端在交给实现前解码 transport Base64，读取端

@@ -7,7 +7,7 @@
  */
 
 import { readToken } from './api/client'
-import type { DictationProgress, DictationProvider, DictationSettings } from './contracts'
+import type { DictationProgress, DictationProvider } from './contracts'
 
 type TauriInternals = {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>
@@ -48,30 +48,6 @@ export const desktopDictation: DictationProvider = {
     if (!bridge) return null
     return bridge.invoke<DictationProgress | null>('dictation_progress', { sessionId })
   }
-}
-
-/** A missing settings bridge must not appear as a successfully read system default. */
-function dictationHost(): TauriInternals {
-  const host = internals()
-  if (!host) throw new Error('settings_unavailable')
-  return host
-}
-
-export async function getDictationSettings(): Promise<DictationSettings | null> {
-  const auth = runtimeAuth()
-  return auth ? dictationHost().invoke<DictationSettings | null>('dictation_settings', auth)
-    : dictationHost().invoke<DictationSettings | null>('dictation_settings')
-}
-
-/** null retains a key on the same host URL, an empty string removes it. */
-export async function saveDictationSettings(baseUrl: string, model: string, apiKey: string | null): Promise<DictationSettings> {
-  return dictationHost().invoke<DictationSettings>('dictation_save_settings', { baseUrl, model, apiKey, ...runtimeAuth() })
-}
-
-export async function clearDictationSettings(): Promise<void> {
-  const auth = runtimeAuth()
-  if (auth) await dictationHost().invoke<void>('dictation_clear_settings', auth)
-  else await dictationHost().invoke<void>('dictation_clear_settings')
 }
 
 /** The shell blocks startup before any API request if the listener cannot be reused. */

@@ -243,9 +243,11 @@ fn provider_routes() -> Router<AppState> {
     Router::new()
         .route(
             "/v1/runtime/speech-provider",
-            get(crate::api::handlers::base::speech_provider_get)
-                .post(crate::api::handlers::base::speech_provider_set)
-                .delete(crate::api::handlers::base::speech_provider_delete),
+            get(crate::api::handlers::base::speech_provider_get),
+        )
+        .route(
+            "/v1/runtime/default-speech-model",
+            post(crate::api::handlers::base::default_speech_model_set),
         )
         .route(
             "/v1/runtime/providers",

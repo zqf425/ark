@@ -167,6 +167,14 @@ pub struct MemoryDiagnosticsResponse {
 // Model providers
 // ---------------------------------------------------------------------------
 
+/// Reference to a provider's transcription model. No URL or credentials are copied.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+pub struct SpeechModelSelection {
+    pub provider_id: String,
+    pub model: String,
+}
+
 /// Desktop-only transcription settings returned by the protected speech endpoint.
 /// Never included in provider lists, model resolution or MCP discovery.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -238,6 +246,10 @@ pub struct ProviderEntry {
     /// silently wipe an imported inventory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models: Option<Vec<ProviderModelInventoryItem>>,
+    /// Speech-only model ids. Omission preserves the inventory on partial updates.
+    /// An explicit empty array clears it. A speech-only provider has an empty chat model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speech_models: Option<Vec<String>>,
 }
 
 /// One entry of a provider's imported model inventory.
@@ -319,6 +331,7 @@ impl ProviderEntry {
             context_window_tokens: None,
             supports_vision: None,
             models: None,
+            speech_models: None,
         }
     }
 }
@@ -351,6 +364,9 @@ pub struct ProviderView {
     /// Redacted inventory mirror of [`ProviderEntry::models`].
     #[serde(default)]
     pub models: Vec<ProviderModelInventoryItem>,
+    /// Transcription ids, excluded from every chat model picker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speech_models: Option<Vec<String>>,
 }
 
 /// `GET /v1/runtime/model-providers`.
@@ -365,6 +381,9 @@ pub struct ProviderListResponse {
     /// model only overrides what a turn resolves from that provider.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
+    /// Absent means system dictation. Selection is independent of the chat default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_speech_model: Option<SpeechModelSelection>,
     /// Provider id the running process is actually bound to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_provider_id: Option<String>,

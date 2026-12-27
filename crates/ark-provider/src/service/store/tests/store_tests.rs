@@ -729,6 +729,7 @@ fn concurrent_resolution_never_mixes_credentials_and_model_metadata() {
             providers: vec![entry],
             default_provider_id: Some("p".into()),
             default_model: None,
+            default_speech_model: None,
             speech_provider: None,
         }
     };

@@ -2,6 +2,7 @@ export { ModelProviderMenu, type ModelProviderMenuProps, type ModelProviderClear
 export {
   toModelProviderGroups,
   toDefaultModelGroups,
+  toSpeechModelGroups,
   resolveModelProviderSelection,
   type ModelProviderGroup,
   type ModelProviderSelection,
