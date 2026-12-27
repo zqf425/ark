@@ -22,6 +22,10 @@
   `GET /v1/runtime/providers/{id}` 为设置编辑返回完整 `ProviderEntry`，包括已存 API key。两者都位于
   protected router，配置 bearer token 时必须认证；未配置 token 时依赖仅监听 loopback 的本地授权边界。
   该边界不隔离不可信本地进程，完整条目不得进入列表、诊断、日志或错误。
+- 桌面宿主通过 `/v1/runtime/speech-provider` 管理独立的听写配置，沿用上述完整读取端点的鉴权边界。
+  `GET` 返回 `null` 或含密钥的 `SpeechProvider`，响应设置 `Cache-Control: no-store`。
+  `POST` 全量替换，空密钥清除旧值。`DELETE` 幂等清除。两种写操作成功均返回 204，不回显密钥。
+  请求体解析失败只返回通用校验错误。该接口不注册 MCP 工具，不传输音频。
 - `GET /v1/runtime/providers/context-window`（handler `providers_context_window`）是会话上下文环的
   取数端点：查询键 `provider_id`/`model` 均可省略（省略即默认供应商 + pin/存储模型），返回
   `ProviderContextWindow`（生效模型 id + 窗口 + 压缩阈值）；provider 完全不可用时 404，渲染层据此
@@ -409,11 +413,11 @@ durable replay 遇到满队列只保留记录,并在当前 supervisor 内等待�
 
 当前路由以 `src/api/routes.rs` 为准。新增或修改路由必须同步更新 wire DTO、接口测试、渲染层 client
 和对应需求设计；不在本文维护第二份易漂移的完整路由表。`protected_routes()` 按资源域拆为一组私有
-builder（threads/turns/diagnostics/platform services/settings/workbench/gates/memory/
+builder（threads/turns/diagnostics/providers/platform services/settings/workbench/gates/memory/
 child-runs/sessions/schedules/im/subagents/pending），每个函数一个域、不超过函数行数上限；合并
-结果仍是本文件拥有的唯一可审计路由面。线程接口测试按主题拆在 `api/handlers/threads/tests/` 下的
-三个套件文件（list/projection、runtime override、workspace/bulk-delete），经 `#[path]` 挂回同一
-`tests` 模块共享 doubles。
+结果仍是本文件拥有的唯一可审计路由面。线程接口测试按主题拆在 `api/handlers/threads/tests/` 下。
+同目录的 `speech_provider_tests.rs` 复用该模块的 `ProviderService` 替身，验证听写服务配置的
+鉴权、读取、替换、删除和错误响应。
 
 附件路由为 `POST /v1/attachments`、`GET /v1/attachments/{id}`、`DELETE /v1/attachments/{id}`、
 `GET /v1/attachments/{id}/content`、`GET /v1/attachments/diagnostics`，以及线程侧的关联入口

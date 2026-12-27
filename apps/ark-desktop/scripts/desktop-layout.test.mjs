@@ -215,7 +215,10 @@ test('dictation stays in the desktop shell and releases the session on navigatio
   const main = readFileSync(resolve(desktopRoot, 'src-tauri/src/main.rs'), 'utf8')
   const handlers = main.match(/generate_handler!\[([\s\S]*?)\]/)?.[1]
   assert.ok(handlers)
-  for (const name of ['dictation_supported', 'dictation_start', 'dictation_progress', 'dictation_stop']) {
+  for (const name of [
+    'dictation_supported', 'dictation_start', 'dictation_progress', 'dictation_stop',
+    'dictation_settings', 'dictation_save_settings', 'dictation_clear_settings'
+  ]) {
     assert.ok(handlers.includes(name), 'missing desktop command ' + name)
   }
   assert.match(main, /\.on_page_load\([\s\S]*?cancel_active\(/)

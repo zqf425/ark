@@ -18,6 +18,16 @@ API key 在 upsert 路径是写入输入，读取分两个出口：列表/能力
 served-model 校验、context window 查找与 config 组装；纯选择 helper 是 `domain::validate::resolve_from_document`。
 不得先释放锁再重新读取目标条目，否则并发换表可能把旧凭据与新模型的窗口/能力拼成一份配置。
 
+`providers.json` 顶层可选的 `speech_provider` 保存桌面听写服务。旧文件字段缺省即未配置，
+删除时省略该字段。密钥和编程模型的密钥一样以明文保存在本地配置文件中。
+`ProviderStore` 在同一把锁内核对磁盘文档与内存快照，若文档损坏或已在进程外修改，
+语音读写返回错误，防止用启动时的空表覆盖编程模型。更新沿用 `commit` 原子写入，成功后才发布新快照。
+语音配置不参与 `providers` 列表、模型目录、默认模型选择和回合解析。
+
+语音服务保存全量对象，`api_key` 为 `null` 或空白时清除旧值。`model` 和 `base_url` 均不可为空，
+地址只允许 HTTPS 或明确以 `127.0.0.1`、`localhost`、`[::1]` 为主机的 HTTP，
+拒绝用户信息、查询参数和片段。服务端不发起听写请求。
+
 默认条目是管理面的一部分：`upsert(entry, make_default)` 可在写入时设默认（禁用条目不可设默认）、
 `set_default` 要求目标存在且启用、删除默认条目即清空默认；`default_provider_id` 持久化在
 `providers.json`。list 视图同时返回 `active_provider_id`（当前可实际服务的默认条目）与有效的

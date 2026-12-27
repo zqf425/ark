@@ -52,6 +52,13 @@ pub trait ProviderService: Send + Sync {
     /// form may call this; `list()` stays deliberately redacted.
     fn get(&self, id: &str) -> Result<ProviderEntry>;
 
+    /// Read desktop speech settings, including the key, as an optional wire object.
+    fn speech_provider(&self) -> Result<Option<ark_contract::SpeechProvider>>;
+
+    /// Replace the full speech configuration or clear it with `None`. Returns
+    /// `Result<()>` without credentials or a model list.
+    fn set_speech_provider(&self, settings: Option<ark_contract::SpeechProvider>) -> Result<()>;
+
     fn upsert(&self, entry: ProviderEntry, make_default: bool) -> Result<ProviderListResponse>;
 
     fn delete(&self, id: &str) -> Result<ProviderListResponse>;

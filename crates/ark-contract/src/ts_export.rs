@@ -45,7 +45,7 @@ use crate::{
     ResolveUserInputRequest, ResumeChildRequest, ReviewRequest, RewindRequest, RewindResponse,
     RunStatus, RuntimeConfigView, RuntimeEvent, RuntimeInfo, ScheduleKind, ScheduledRunRecord,
     ScheduledTask, ScheduledTaskListResponse, SessionResumeResponse, SkillDiagnostics,
-    SkillLoadWarning, SkillSource, SkillSummary, SkillsSettings, SteerChildRequest,
+    SkillLoadWarning, SkillSource, SkillSummary, SkillsSettings, SpeechProvider, SteerChildRequest,
     SubagentSettings, SwitchWorkspaceRequest, TaskSchedule, TerminalEntriesResponse, TerminalEntry,
     ThreadDetail, ThreadExport, ThreadItem, ThreadListQuery, ThreadRuntimeSettings,
     ThreadRuntimeSnapshot, ThreadSkillsResponse, ThreadSummary, ThreadUsageResponse, TodoEntry,
@@ -128,6 +128,12 @@ fn export_roots(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     LlmRound::export_all_to(dir)?;
     LlmRoundError::export_all_to(dir)?;
     LlmRoundsResponse::export_all_to(dir)?;
+    export_runtime(dir)?;
+    export_settings(dir)?;
+    export_im(dir)
+}
+
+fn export_runtime(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     // ---- trace analysis (requirements/trace-analysis.md) ----
     TraceStatsResponse::export_all_to(dir)?;
     TurnStat::export_all_to(dir)?;
@@ -183,6 +189,10 @@ fn export_roots(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     SteerChildRequest::export_all_to(dir)?;
     ResumeChildRequest::export_all_to(dir)?;
 
+    Ok(())
+}
+
+fn export_settings(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     // ---- settings surface ----
     RuntimeConfigView::export_all_to(dir)?;
     ConfigPatch::export_all_to(dir)?;
@@ -191,6 +201,7 @@ fn export_roots(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     SkillsSettings::export_all_to(dir)?;
     TuningSettings::export_all_to(dir)?;
     ProviderEntry::export_all_to(dir)?;
+    SpeechProvider::export_all_to(dir)?;
     ProviderView::export_all_to(dir)?;
     ProviderListResponse::export_all_to(dir)?;
     ProviderContextWindow::export_all_to(dir)?;
@@ -234,6 +245,10 @@ fn export_roots(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     CreateScheduleRequest::export_all_to(dir)?;
     UpdateScheduleRequest::export_all_to(dir)?;
 
+    Ok(())
+}
+
+fn export_im(dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     // ---- IM channels ----
     ImSettings::export_all_to(dir)?;
     ImChannelKind::export_all_to(dir)?;
@@ -397,6 +412,7 @@ const ROOT_NAMES: &[&str] = &[
     "SkillsSettings",
     "TuningSettings",
     "ProviderEntry",
+    "SpeechProvider",
     "ProviderView",
     "ProviderListResponse",
     "ProviderContextWindow",
@@ -614,6 +630,9 @@ mod tests {
         assert!(thread_id.contains("type ThreadId = string"), "{thread_id}");
         let thread = std::fs::read_to_string(dir.join("ThreadSummary.ts")).unwrap();
         assert!(thread.contains("thread_id: ThreadId"), "{thread}");
+
+        let speech = std::fs::read_to_string(dir.join("SpeechProvider.ts")).unwrap();
+        assert!(speech.contains("api_key: string | null"), "{speech}");
 
         let resume = std::fs::read_to_string(dir.join("ResumeChildRequest.ts")).unwrap();
         assert!(resume.contains("text: string"), "{resume}");

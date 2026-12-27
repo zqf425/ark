@@ -28,7 +28,7 @@ async fn a_new_thread_seeds_the_configured_default_workspace() {
         dir.path().to_path_buf(),
         "test",
     )
-    .with_base_services(BaseServices::new().with_providers(Arc::new(Providers)));
+    .with_base_services(BaseServices::new().with_providers(Arc::new(Providers::default())));
 
     let summary = crate::service::create_thread(&state, "seeded", None)
         .await
@@ -69,7 +69,7 @@ async fn the_default_workspace_seed_is_normalized() {
         dir.path().to_path_buf(),
         "test",
     )
-    .with_base_services(BaseServices::new().with_providers(Arc::new(Providers)));
+    .with_base_services(BaseServices::new().with_providers(Arc::new(Providers::default())));
 
     let summary = crate::service::create_thread(&state, "seeded", None)
         .await
@@ -588,7 +588,7 @@ async fn bulk_delete_serializes_runtime_patch_with_its_delete_commit() {
     .with_base_services(
         BaseServices::new()
             .with_workspace(Arc::new(FixedWorkspace::new(Some("/w/alpha"))))
-            .with_providers(Arc::new(Providers)),
+            .with_providers(Arc::new(Providers::default())),
     );
     gated.delete.enable();
     let entered = gated.delete.entered.notified();

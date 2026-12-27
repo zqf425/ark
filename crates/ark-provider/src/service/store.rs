@@ -13,6 +13,8 @@
 //! including its api key, only for the settings edit form; `resolve()` hands the
 //! key to `ark-llm` in-process. Neither exit is logged.
 
+mod speech;
+
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -669,6 +671,8 @@ fn validate_for_probe(entry: &ProviderEntry) -> std::result::Result<(), String> 
 
 #[cfg(test)]
 mod tests {
+    mod speech;
+
     // The suite lives in its own file (AGENTS §4 file-size limit); declared as
     // a descendant so the suite still sees this module through `super::*`.
     // `#[path]` resolves against the module's directory (`src/service/store/`).

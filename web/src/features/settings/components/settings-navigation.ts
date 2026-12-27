@@ -5,6 +5,7 @@ export type SettingsSectionId =
   | 'general'
   | 'runtime'
   | 'providers'
+  | 'dictation'
   | 'integrations'
   | 'plugins'
   | 'memory'
@@ -33,6 +34,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'general', group: 'foundation', icon: 'settings', labelKey: 'settings.nav.general.label', detailKey: 'settings.nav.general.detail' },
   { id: 'runtime', group: 'foundation', icon: 'terminal', labelKey: 'settings.nav.runtime.label', detailKey: 'settings.nav.runtime.detail' },
   { id: 'providers', group: 'foundation', icon: 'layers', labelKey: 'settings.nav.providers.label', detailKey: 'settings.nav.providers.detail' },
+  { id: 'dictation', group: 'foundation', icon: 'microphone', labelKey: 'settings.nav.dictation.label', detailKey: 'settings.nav.dictation.detail' },
   { id: 'integrations', group: 'capabilities', icon: 'code', labelKey: 'settings.nav.integrations.label', detailKey: 'settings.nav.integrations.detail' },
   { id: 'plugins', group: 'capabilities', icon: 'plugin', labelKey: 'settings.nav.plugins.label', detailKey: 'settings.nav.plugins.detail' },
   { id: 'memory', group: 'capabilities', icon: 'memory', labelKey: 'settings.nav.memory.label', detailKey: 'settings.nav.memory.detail' },

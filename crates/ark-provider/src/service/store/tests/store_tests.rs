@@ -729,6 +729,7 @@ fn concurrent_resolution_never_mixes_credentials_and_model_metadata() {
             providers: vec![entry],
             default_provider_id: Some("p".into()),
             default_model: None,
+            speech_provider: None,
         }
     };
     let first = revision("key-a", 111_111);

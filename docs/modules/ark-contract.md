@@ -11,6 +11,10 @@ skill 视图，以及插件宿主的只读报告（`PluginHostReport`、`PluginE
 平行清单。wire 字段全量使用 snake_case 命名（生成的 TypeScript 同名，如 `thread_id`、`prompt_tokens`），
 child-runs 系列曾有的 camelCase 例外已随生成类型管线移除；子代理路由的查询参数名同为 `parent_thread_id`/`thread_id`/`since_seq`（无 camelCase 别名）。新增字段不得引入其他命名风格。
 
+桌面听写通过 `SpeechProvider` 交换 `base_url`、`model` 和 `api_key`。未配置时整个对象为
+`null`，已配置但无密钥时 `api_key` 为 `null`。该类型由 `ts_export` 生成，完整读取仅供桌面宿主，
+不进入 `ProviderListResponse` 或 MCP 目录。调试输出只标明是否有密钥。
+
 `ResumeChildRequest.text` 是必填字符串，生成类型与 Web 调用均要求传入。缺失字段在反序列化时
 默认成空串，便于 HTTP 边界对缺失、空白消息统一返回 `validation_error`。
 

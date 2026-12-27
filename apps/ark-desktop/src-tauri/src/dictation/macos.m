@@ -91,6 +91,23 @@ static int authorizeMicrophone(ArkControl control, double deadline) {
         AVAuthorizationStatusAuthorized ? beforeCapture(control) : ArkPermissionDenied;
 }
 
+// Service-backed input uses only the microphone, even when access to
+// Apple's speech recognizer is unavailable or explicitly denied.
+int ark_authorize_microphone(const void *context, uint8_t (*poll)(const void *)) {
+    @autoreleasepool {
+        @try {
+            if (![NSBundle.mainBundle objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"]) {
+                return ArkPermissionDenied;
+            }
+            ArkControl control = {.context = context, .poll = poll};
+            return authorizeMicrophone(control, now() + 30);
+        } @catch (NSException *exception) {
+            (void)exception;
+            return ArkMicrophone;
+        }
+    }
+}
+
 static int recognitionError(NSError *error) {
     if ([error.domain isEqualToString:@"kLSRErrorDomain"]) {
         if (error.code == 102 || error.code == 201) return ArkOfflineUnavailable;

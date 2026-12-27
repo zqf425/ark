@@ -15,6 +15,7 @@ struct Progress {
     level: u8,
     preview: String,
     finishing: bool,
+    service: bool,
 }
 
 impl Progress {
@@ -50,6 +51,11 @@ impl Feedback {
         )
     }
 
+    /// Mark a service-backed capture before recording starts. Returns unit.
+    pub(super) fn use_service(&self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).service = true;
+    }
+
     /// Freeze this capture's duration and clear the meter during finalization. Returns unit.
     pub(super) fn finishing(&self) {
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -66,6 +72,7 @@ impl Feedback {
             "elapsedMs": state.elapsed.as_millis() as u64,
             "level": state.level,
             "preview": state.preview,
+            "service": state.service,
         }))
     }
 }

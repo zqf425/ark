@@ -21,6 +21,9 @@ pub struct ProvidersDocument {
     /// persist a model without its provider.
     #[serde(default)]
     pub default_model: Option<String>,
+    /// Independent of model entries and defaults; absent on older installations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speech_provider: Option<ark_contract::SpeechProvider>,
 }
 
 impl ProvidersDocument {
@@ -112,6 +115,7 @@ impl ProvidersDocument {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn entry(id: &str) -> ProviderEntry {
         ProviderEntry::new(id, "model-x")
@@ -170,5 +174,24 @@ mod tests {
         doc.put(entry("a"));
         let ids: Vec<String> = doc.views().into_iter().map(|view| view.id).collect();
         assert_eq!(ids, vec!["a".to_string(), "z".to_string()]);
+    }
+
+    #[test]
+    fn speech_provider_round_trips_without_becoming_a_model() {
+        let speech = json!({"base_url":"https://voice.example/v1","model":"voice","api_key":null});
+        let document: ProvidersDocument =
+            serde_json::from_value(json!({"speech_provider": speech})).unwrap();
+        assert!(document.providers.is_empty());
+        assert!(document.default_provider_id.is_none());
+        assert_eq!(
+            serde_json::to_value(document).unwrap()["speech_provider"],
+            speech
+        );
+        let old: ProvidersDocument = serde_json::from_str("{}").unwrap();
+        assert!(old.speech_provider.is_none());
+        assert!(serde_json::to_value(old)
+            .unwrap()
+            .get("speech_provider")
+            .is_none());
     }
 }

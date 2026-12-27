@@ -160,6 +160,7 @@ export type {
   DictationPhase,
   DictationProgress,
   DictationProvider,
+  DictationSettings,
   EndpointFormat,
   LoadStatus,
   LogLevel,

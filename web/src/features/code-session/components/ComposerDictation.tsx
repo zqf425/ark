@@ -11,6 +11,11 @@ const ERRORS = new Map<string, MessageKey>([
   ['microphone', 'canvas.dictation.microphone'],
   ['permission_denied', 'canvas.dictation.permissionDenied'],
   ['offline_unavailable', 'canvas.dictation.offlineUnavailable'],
+  ['service_auth', 'canvas.dictation.serviceAuth'],
+  ['service_unavailable', 'canvas.dictation.serviceUnavailable'],
+  ['service_rejected', 'canvas.dictation.serviceRejected'],
+  ['service_response', 'canvas.dictation.serviceResponse'],
+  ['settings_unavailable', 'canvas.dictation.settingsUnavailable'],
   ['no_speech', 'canvas.dictation.noSpeech'],
   ['timeout', 'canvas.dictation.timeout']
 ])
@@ -228,7 +233,9 @@ function LiveDictation({ voice, id }: { voice: Voice; id: string }): JSX.Element
   const preparing = !legacy && !sample
   const label = finishing ? 'canvas.dictation.finishing'
     : preparing ? 'canvas.dictation.preparing' : 'canvas.dictation.listening'
-  const hint = finishing ? 'canvas.dictation.finalHint'
+  const hint = sample?.service
+    ? (finishing ? 'canvas.dictation.serviceFinishing' : 'canvas.dictation.serviceHint')
+    : finishing ? 'canvas.dictation.finalHint'
     : legacy ? 'canvas.dictation.manualHint'
       : preparing ? 'canvas.dictation.readyHint' : 'canvas.dictation.autoHint'
   return (
@@ -249,7 +256,7 @@ function LiveDictation({ voice, id }: { voice: Voice; id: string }): JSX.Element
           </Button>
         </div>
       </div>
-      {sample?.preview ? (
+      {sample?.preview && !sample.service ? (
         <div className="ark-dictation__preview">
           <span>{t('canvas.dictation.preview')}</span>
           <div><span>{sample.preview}</span></div>

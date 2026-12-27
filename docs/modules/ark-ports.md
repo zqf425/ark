@@ -8,6 +8,10 @@
 端口按领域分组：模型、工具与沙箱、会话存储和事件、子代理、后端集成、HTTP/MCP/UI 总线、
 平台服务及工作区/provider/skill 基础服务。
 
+`ProviderService::speech_provider()` 读取桌面听写专用的 `Result<Option<SpeechProvider>>`，
+`set_speech_provider(Option<SpeechProvider>)` 整体替换或清除并返回 `Result<()>`。
+含密钥的完整对象只用于桌面宿主的配置请求，模型列表、端点解析和模型目录端口不返回它。
+
 `AttachmentStore` 是附件字节与元数据的专用边界：上传端在交给实现前解码 transport Base64，读取端
 只能通过服务端生成的 `AttachmentId` 取得元数据或原始字节。端口不接受路径，因此 HTTP 或 agent
 层不能借此访问任意本地文件。存储只拥有字节与元数据，不拥有线程：所以 `diagnostics` 的已关联集合

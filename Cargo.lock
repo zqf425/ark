@@ -33,6 +33,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "alsa"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "812947049edcd670a82cd5c73c3661d2e58468577ba8489de58e1a73c04cbd5d"
+dependencies = [
+ "alsa-sys",
+ "bitflags 2.13.2",
+ "cfg-if",
+ "libc",
+]
+
+[[package]]
+name = "alsa-sys"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad7569085a265dd3f607ebecce7458eaab2132a84393534c95b18dcbc3f31e04"
+dependencies = [
+ "libc",
+ "pkg-config",
+]
+
+[[package]]
 name = "android_system_properties"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -49,7 +71,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "ark-agent"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -65,7 +87,7 @@ dependencies = [
 
 [[package]]
 name = "ark-common"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "chrono",
  "encoding_rs",
@@ -79,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "ark-config"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -93,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "ark-contract"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "chrono",
@@ -105,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "ark-delegation"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -122,10 +144,12 @@ dependencies = [
 
 [[package]]
 name = "ark-desktop"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "anyhow",
  "cc",
+ "cpal",
+ "reqwest 0.12.28",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -139,7 +163,7 @@ dependencies = [
 
 [[package]]
 name = "ark-http"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -154,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "ark-im"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -174,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "ark-llm"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -191,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "ark-mcp"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -206,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "ark-memory-plugin"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-http",
@@ -223,7 +247,7 @@ dependencies = [
 
 [[package]]
 name = "ark-obs"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -237,7 +261,7 @@ dependencies = [
 
 [[package]]
 name = "ark-plugin"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -254,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "ark-ports"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -268,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "ark-provider"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -285,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "ark-schedule"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -295,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "ark-server"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-agent",
  "ark-common",
@@ -325,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "ark-skills"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -340,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "ark-store"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -358,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "ark-studio"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -370,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "ark-tool"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -384,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "ark-ui"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -396,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "ark-workspace"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-common",
  "ark-contract",
@@ -408,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "arkd"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ark-agent",
  "ark-common",
@@ -1061,6 +1085,50 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
+name = "coreaudio-rs"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d5d7dca3ebcf65a035582c9ad4385371a9d9ee6537474d2a278f4e1e475bb58"
+dependencies = [
+ "bitflags 2.13.2",
+ "libc",
+ "objc2-audio-toolbox",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+]
+
+[[package]]
+name = "cpal"
+version = "0.17.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8942da362c0f0d895d7cac616263f2f9424edc5687364dfd1d25ef7eba506d7"
+dependencies = [
+ "alsa",
+ "coreaudio-rs",
+ "dasp_sample",
+ "jni",
+ "js-sys",
+ "libc",
+ "mach2",
+ "ndk",
+ "ndk-context",
+ "num-derive",
+ "num-traits",
+ "objc2",
+ "objc2-audio-toolbox",
+ "objc2-avf-audio",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "windows",
+]
+
+[[package]]
 name = "cpufeatures"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1174,6 +1242,12 @@ dependencies = [
  "quote",
  "syn 3.0.9",
 ]
+
+[[package]]
+name = "dasp_sample"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
 
 [[package]]
 name = "data-encoding"
@@ -2625,6 +2699,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mach2"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a1b95cd5421ec55b445b5ae102f5ea0e768de1f82bd3001e11f426c269c3aea"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2670,6 +2753,16 @@ name = "mime"
 version = "0.3.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
+
+[[package]]
+name = "mime_guess"
+version = "2.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e"
+dependencies = [
+ "mime",
+ "unicase",
+]
 
 [[package]]
 name = "miniz_oxide"
@@ -2795,6 +2888,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441"
 
 [[package]]
+name = "num-derive"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed3955f1a9c7c0c15e092f9c887db08b1fc683305fdf6eb6684f22555355e202"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2850,6 +2954,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-audio-toolbox"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6948501a91121d6399b79abaa33a8aa4ea7857fe019f341b8c23ad6e81b79b08"
+dependencies = [
+ "bitflags 2.13.2",
+ "libc",
+ "objc2",
+ "objc2-core-audio",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation",
+]
+
+[[package]]
+name = "objc2-avf-audio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
+dependencies = [
+ "objc2",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "objc2-cloud-kit"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2858,6 +2987,29 @@ dependencies = [
  "bitflags 2.13.2",
  "objc2",
  "objc2-foundation",
+]
+
+[[package]]
+name = "objc2-core-audio"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
+dependencies = [
+ "dispatch2",
+ "objc2",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-foundation",
+]
+
+[[package]]
+name = "objc2-core-audio-types"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
+dependencies = [
+ "bitflags 2.13.2",
+ "objc2",
 ]
 
 [[package]]
@@ -2877,7 +3029,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
 dependencies = [
  "bitflags 2.13.2",
+ "block2",
  "dispatch2",
+ "libc",
  "objc2",
 ]
 
@@ -3626,6 +3780,7 @@ dependencies = [
  "hyper-util",
  "js-sys",
  "log",
+ "mime_guess",
  "percent-encoding",
  "pin-project-lite",
  "quinn",
@@ -5282,6 +5437,12 @@ dependencies = [
  "tempfile",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "unicase"
+version = "2.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
 
 [[package]]
 name = "unicode-ident"

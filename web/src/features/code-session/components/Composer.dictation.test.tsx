@@ -123,6 +123,24 @@ describe('desktop Mandarin dictation in the shared composer', () => {
     expect(harness.text()).toContain('自动结束')
   })
 
+  it('discloses service uploads and suppresses previews before accepting the final text', async () => {
+    vi.useFakeTimers()
+    progress.mockResolvedValue({ service: true, phase: 'listening', level: 40, elapsedMs: 2650, preview: '临时内容' })
+    harness = await mountWithProviders(<Composer threadId={THREAD} />)
+    await click(mic())
+    await tick()
+    expect(harness.text()).toContain('录音结束后')
+    expect(harness.text()).toContain('自定义服务')
+    expect(harness.text()).not.toContain('临时内容')
+    expect(meter()?.getAttribute('aria-valuenow')).toBe('40')
+    await click(finish()!)
+    expect(harness.text()).toContain('自定义服务')
+    expect(input().value).toBe('')
+    await act(async () => { speech.resolve('完成转写') })
+    expect(input().value).toBe('完成转写')
+    expect(startTurn).not.toHaveBeenCalled()
+  })
+
   it('reflects automatic finalization without a second stop or polling after it finishes', async () => {
     vi.useFakeTimers()
     progress.mockResolvedValueOnce(null)
@@ -285,6 +303,8 @@ describe('desktop Mandarin dictation in the shared composer', () => {
   it.each([
     ['busy', '其他'], ['recognizer_missing', '普通话'], ['microphone', '麦克风'], ['no_speech', '语音'],
     ['permission_denied', '系统设置'], ['offline_unavailable', '语言包'],
+    ['service_auth', 'API Key'], ['service_unavailable', '连接'], ['service_rejected', '拒绝'],
+    ['service_response', '响应'], ['settings_unavailable', '语音输入'],
     ['failed', '失败'], ['timeout', '超时'], ['unknown private error', '失败'], ['cancelled', '']
   ])('handles %s without changing the draft or exposing bridge errors', async (code, hint) => {
     useCodeSessionStore.getState().setDraft(THREAD, '草稿')

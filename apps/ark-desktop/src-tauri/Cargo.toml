@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 anyhow = "1"
 serde_json = { workspace = true }
+reqwest = { workspace = true, features = ["multipart"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 # System-level session notifications (Windows toast / macOS NSUserNotification
@@ -22,6 +23,9 @@ tauri-plugin-opener = "2"
 tauri-plugin-shell = "2"
 # The readiness watcher sleeps between `/health` polls on tauri's tokio runtime.
 tokio = { version = "1", default-features = false, features = ["time"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+cpal = "0.17.3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

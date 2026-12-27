@@ -295,7 +295,7 @@ fn counting_state(
         data_dir.to_path_buf(),
         "test",
     )
-    .with_base_services(BaseServices::new().with_providers(Arc::new(Providers)));
+    .with_base_services(BaseServices::new().with_providers(Arc::new(Providers::default())));
     (state, gated)
 }
 

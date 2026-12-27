@@ -12,6 +12,14 @@ export interface DictationProgress {
   level: number
   elapsedMs: number
   preview: string
+  service?: boolean
+}
+
+/** Desktop preferences projection. The host never sends the API key back. */
+export interface DictationSettings {
+  baseUrl: string
+  model: string
+  hasApiKey: boolean
 }
 
 export interface DictationProvider {

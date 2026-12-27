@@ -27,7 +27,7 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_shell::{process::CommandEvent, ShellExt};
 
 const RUNTIME_PORT: u16 = 18_791;
-const RUNTIME_ADDRESS: &str = "127.0.0.1:18791";
+pub(super) const RUNTIME_ADDRESS: &str = "127.0.0.1:18791";
 /// The server drains for 10 seconds; leave time for its final process teardown.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(12);
 const SHUTDOWN_POLL_INTERVAL: Duration = Duration::from_millis(100);

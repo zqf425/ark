@@ -119,6 +119,7 @@ fn protected_routes() -> Router<AppState> {
         .merge(turn_routes())
         .merge(diagnostics_routes())
         .merge(lifecycle_routes())
+        .merge(provider_routes())
         .merge(platform_service_routes())
         .merge(settings_routes())
         .merge(workbench_routes())
@@ -237,10 +238,15 @@ fn lifecycle_routes() -> Router<AppState> {
     )
 }
 
-/// Platform services under `/v1/runtime` (design §7.5.4): providers, skills,
-/// workspace, MCP servers and the plugin host report.
-fn platform_service_routes() -> Router<AppState> {
+/// Model routing and independent desktop speech settings.
+fn provider_routes() -> Router<AppState> {
     Router::new()
+        .route(
+            "/v1/runtime/speech-provider",
+            get(crate::api::handlers::base::speech_provider_get)
+                .post(crate::api::handlers::base::speech_provider_set)
+                .delete(crate::api::handlers::base::speech_provider_delete),
+        )
         .route(
             "/v1/runtime/providers",
             get(crate::api::handlers::base::providers_list)
@@ -267,6 +273,11 @@ fn platform_service_routes() -> Router<AppState> {
             "/v1/runtime/providers/{id}/default",
             post(crate::api::handlers::base::providers_set_default),
         )
+}
+
+/// Platform services (design §7.5.4): skills, workspace, MCP servers and plugins.
+fn platform_service_routes() -> Router<AppState> {
+    Router::new()
         .route("/v1/skills", get(crate::api::handlers::base::skills_list))
         .route(
             "/v1/workspace/status",

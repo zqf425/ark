@@ -6,7 +6,10 @@ use std::sync::{
     Arc, Mutex,
 };
 
+mod capture;
 mod feedback;
+mod service;
+pub(super) mod settings;
 use feedback::Feedback;
 
 #[cfg(target_os = "macos")]
@@ -149,17 +152,35 @@ pub(super) fn dictation_supported() -> bool {
     cfg!(any(windows, target_os = "macos"))
 }
 
-/// Start one local capture. Takes managed state and a session ID string.
+fn recognize_with(
+    config: Option<&settings::Service>,
+    signal: &AtomicU8,
+    feedback: &Feedback,
+) -> Transcript {
+    let Some(service) = config else {
+        return recognize(signal, feedback);
+    };
+    feedback.use_service();
+    let wav = capture::record(signal, feedback)?;
+    feedback.finishing();
+    tauri::async_runtime::block_on(service::transcribe(service, wav, signal))
+}
+
+/// Start one capture with managed state, session ID and optional runtime token strings.
 /// Resolves to the final text or a stable, localizable error key.
 #[tauri::command]
 pub(super) async fn dictation_start(
     state: tauri::State<'_, Dictation>,
     session_id: String,
+    runtime_token: Option<String>,
 ) -> Result<String, &'static str> {
     let session = state.acquire(session_id)?;
-    tauri::async_runtime::spawn_blocking(move || session.run(recognize))
-        .await
-        .map_err(|_| "failed")?
+    let config = settings::resolve(runtime_token).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        session.run(|signal, feedback| recognize_with(config.as_ref(), signal, feedback))
+    })
+    .await
+    .map_err(|_| "failed")?
 }
 
 /// Read live progress by session ID string. Returns a snapshot or null for inactive sessions.

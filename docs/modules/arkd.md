@@ -158,6 +158,9 @@ per-thread supervisor；lag 时扫描线程并由持久 inbox 去重恢复。`Ag
 模型清单的兜底一致）推导，压缩不被禁用；运行时在 provider 未声明窗口时记录告警，提示用户补配真实上限。
 已运行回合继续使用创建时快照；阈值始终存在，防止 prompt 无界增长。
 
+桌面听写设置也由 `ProviderAdapter` 转发到同一个 `ProviderStore` 的 `speech_provider` 和
+`set_speech_provider`。组合根不创建第二份 store，不把语音服务注册为编程模型、工具或 MCP 能力。
+
 `ProviderAdapter` 转发端口方法 `context_window_for(id, model)` 到
 `ProviderStore` 的同名实现，供 `GET /v1/runtime/providers/context-window` 会话水位端点与 MCP 工具
 `provider_context_window` 使用；适配器保持机械转发，不复制窗口选取规则。

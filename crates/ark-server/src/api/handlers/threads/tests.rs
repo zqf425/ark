@@ -35,7 +35,8 @@ impl crate::TurnRunner for NoopRunner {
     }
 }
 
-struct Providers;
+#[derive(Default)]
+struct Providers(std::sync::Mutex<Option<ark_contract::SpeechProvider>>);
 
 #[async_trait::async_trait]
 impl ProviderService for Providers {
@@ -45,6 +46,18 @@ impl ProviderService for Providers {
 
     fn get(&self, _id: &str) -> ark_common::Result<ark_contract::ProviderEntry> {
         unreachable!("not used by this test")
+    }
+
+    fn speech_provider(&self) -> ark_common::Result<Option<ark_contract::SpeechProvider>> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+
+    fn set_speech_provider(
+        &self,
+        settings: Option<ark_contract::SpeechProvider>,
+    ) -> ark_common::Result<()> {
+        *self.0.lock().unwrap() = settings;
+        Ok(())
     }
 
     fn upsert(
@@ -117,7 +130,7 @@ fn state(data_dir: &std::path::Path) -> AppState {
         data_dir.to_path_buf(),
         "test",
     )
-    .with_base_services(BaseServices::new().with_providers(Arc::new(Providers)))
+    .with_base_services(BaseServices::new().with_providers(Arc::new(Providers::default())))
 }
 
 /// A fresh random data directory, removed when the guard drops.
@@ -134,4 +147,5 @@ fn test_dir(tag: &str) -> tempfile::TempDir {
 mod children_active_tests;
 mod list_and_projection_tests;
 mod runtime_override_tests;
+mod speech_provider_tests;
 mod workspace_tests;

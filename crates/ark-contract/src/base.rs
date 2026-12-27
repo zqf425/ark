@@ -167,6 +167,23 @@ pub struct MemoryDiagnosticsResponse {
 // Model providers
 // ---------------------------------------------------------------------------
 
+/// Desktop-only transcription settings returned by the protected speech endpoint.
+/// Never included in provider lists, model resolution or MCP discovery.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+pub struct SpeechProvider {
+    pub base_url: String,
+    pub model: String,
+    pub api_key: Option<String>,
+}
+
+impl std::fmt::Debug for SpeechProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpeechProvider")
+            .field("has_api_key", &self.api_key.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 /// One configured model provider.
 ///
 /// `api_key` is an input on the upsert path. The list read path goes through
