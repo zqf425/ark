@@ -47,6 +47,8 @@ pub struct SkillsConfig {
     pub enabled: bool,
     /// Base roots (usually global). `~` is expanded at scan time.
     pub roots: Vec<PathBuf>,
+    /// Absolute paths suppressed by the directory manager. No files are removed.
+    pub excluded_dirs: Vec<PathBuf>,
     /// Workspace-relative directories appended to the base roots.
     pub workspace_dirs: Vec<String>,
     /// Maximum number of skills activated for one turn.
@@ -64,6 +66,7 @@ impl Default for SkillsConfig {
             // Conventional defaults, shared with `default_roots()` so the
             // "skip when absent" rule and the default list never drift.
             roots: default_roots(),
+            excluded_dirs: Vec::new(),
             workspace_dirs: vec![".agents/skills".to_string(), "skills".to_string()],
             active_limit: DEFAULT_ACTIVE_LIMIT,
             instruction_budget_bytes: DEFAULT_INSTRUCTION_BUDGET_BYTES,
@@ -81,13 +84,7 @@ impl SkillsConfig {
     pub fn base_roots(&self, workspace: &Path) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = Vec::new();
         for root in &self.roots {
-            let expanded = expand_home(root);
-            let absolute = if expanded.is_absolute() {
-                expanded
-            } else {
-                workspace.join(expanded)
-            };
-            push_unique(&mut out, normalize_lexically(&absolute));
+            push_unique(&mut out, resolve_path(root, workspace));
         }
         for dir in &self.workspace_dirs {
             let trimmed = dir.trim();
@@ -96,12 +93,48 @@ impl SkillsConfig {
             }
             push_unique(&mut out, normalize_lexically(&workspace.join(trimmed)));
         }
+        for excluded in &self.excluded_dirs {
+            let path = resolve_path(excluded, workspace);
+            out.retain(|root| !same_path(root, &path));
+        }
         out
+    }
+
+    // Match configured spellings to the same paths used by discovery so
+    // removing a tilde-prefixed directory edits the original configuration.
+    pub(crate) fn root_aliases(
+        &self,
+        workspace: &Path,
+    ) -> std::collections::BTreeMap<String, String> {
+        self.roots
+            .iter()
+            .chain(&self.excluded_dirs)
+            .filter_map(|raw| {
+                let source = raw.to_string_lossy();
+                let resolved = resolve_path(raw, workspace)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                (source != resolved).then(|| (source.into_owned(), resolved))
+            })
+            .collect()
     }
 }
 
+fn resolve_path(root: &Path, workspace: &Path) -> PathBuf {
+    let expanded = expand_home(root);
+    if expanded.is_absolute() {
+        normalize_lexically(&expanded)
+    } else {
+        normalize_lexically(&workspace.join(expanded))
+    }
+}
+
+fn same_path(left: &Path, right: &Path) -> bool {
+    left == right || (cfg!(windows) && left.as_os_str().eq_ignore_ascii_case(right.as_os_str()))
+}
+
 fn push_unique(out: &mut Vec<PathBuf>, path: PathBuf) {
-    if !out.iter().any(|existing| existing == &path) {
+    if !out.iter().any(|existing| same_path(existing, &path)) {
         out.push(path);
     }
 }
@@ -165,6 +198,23 @@ fn normalize_lexically(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn excluding_a_scan_path_hides_it_without_touching_disk_or_other_workspaces() {
+        let workspace = std::env::temp_dir().join("skill-root-a");
+        let other = std::env::temp_dir().join("skill-root-b");
+        let mut config = SkillsConfig::default();
+        let root = config.roots[0].clone();
+        let local = workspace.join("skills");
+        assert!(config.base_roots(&workspace).contains(&root));
+        config.excluded_dirs = vec![root.clone(), local.clone()];
+        assert!(!config.base_roots(&workspace).contains(&root));
+        assert!(!config.base_roots(&workspace).contains(&local));
+        assert!(config.base_roots(&other).contains(&other.join("skills")));
+        config.excluded_dirs.clear();
+        assert!(config.base_roots(&workspace).contains(&root));
+        assert!(config.base_roots(&workspace).contains(&local));
+    }
 
     #[test]
     fn defaults_match_the_contract() {

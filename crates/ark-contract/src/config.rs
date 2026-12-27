@@ -237,6 +237,10 @@ pub struct SkillsSettings {
     /// key would force every consumer into `?? []` fallbacks.
     #[serde(default)]
     pub extra_dirs: Vec<String>,
+    /// Absolute default roots removed from discovery. An omitted field in
+    /// an older settings patch preserves prior exclusions, [] restores all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excluded_dirs: Option<Vec<String>>,
 }
 
 /// Bounds on `extra_dirs`. Beyond 16 roots the per-request rescan cost and the
@@ -249,6 +253,7 @@ impl Default for SkillsSettings {
         Self {
             enabled: true,
             extra_dirs: Vec::new(),
+            excluded_dirs: None,
         }
     }
 }

@@ -207,6 +207,7 @@ mod tests {
             skills: Some(ark_contract::SkillsSettings {
                 enabled: false,
                 extra_dirs: vec![absolute.clone()],
+                excluded_dirs: None,
             }),
             ..ConfigPatch::default()
         });

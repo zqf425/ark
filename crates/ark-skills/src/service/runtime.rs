@@ -112,9 +112,11 @@ impl SkillRuntime {
     pub fn diagnostics(&self) -> SkillDiagnostics {
         let config = (self.config)();
         let snapshot = self.read();
+        let aliases = config.root_aliases(&self.workspace);
         SkillDiagnostics {
             enabled: config.enabled,
             roots: self.display_roots(&config),
+            root_aliases: (!aliases.is_empty()).then_some(aliases),
             skills: snapshot.skills.iter().map(LoadedSkill::summary).collect(),
             validation_errors: snapshot.validation_errors.clone(),
         }
@@ -553,6 +555,21 @@ mod tests {
         assert!(diagnostics.skills[0].entry_path.ends_with("SKILL.md"));
         assert_eq!(runtime.list().skills.len(), 1);
         assert_eq!(runtime.count(), 1);
+    }
+
+    #[test]
+    fn excluded_directory_disappears_from_scan_but_not_from_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample/SKILL.md");
+        write(&path, "---\nname: Sample\n---\n\ntext\n");
+        let runtime = runtime_with(dir.path(), |config| {
+            config.excluded_dirs = vec![dir.path().to_path_buf()];
+        });
+        let snapshot = runtime.list();
+        assert!(snapshot.roots.is_empty());
+        assert!(snapshot.skills.is_empty());
+        assert!(path.is_file());
+        assert_eq!(runtime_with(dir.path(), |_| {}).list().skills.len(), 1);
     }
 
     #[test]

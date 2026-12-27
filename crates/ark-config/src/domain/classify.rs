@@ -149,6 +149,7 @@ mod tests {
             skills: Some(ark_contract::SkillsSettings {
                 enabled: false,
                 extra_dirs: Vec::new(),
+                excluded_dirs: None,
             }),
             ..ConfigPatch::default()
         };

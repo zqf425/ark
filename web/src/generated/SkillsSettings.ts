@@ -16,4 +16,9 @@ export type SkillsSettings = { enabled: boolean,
  * Always serialized: the settings view reads it as a list, and a missing
  * key would force every consumer into `?? []` fallbacks.
  */
-extra_dirs: Array<string>, };
+extra_dirs: Array<string>, 
+/**
+ * Absolute default roots removed from discovery. An omitted field in
+ * an older settings patch preserves prior exclusions, [] restores all.
+ */
+excluded_dirs?: Array<string>, };

@@ -288,17 +288,7 @@ impl RuntimeConfig {
             }
         }
         if let Some(value) = &patch.skills {
-            // Trim before storing: validation and the skill runtime must see
-            // the same normalized strings, or a padded path could pass
-            // validation and then resolve as a workspace-relative root.
-            let normalized = SkillsSettings {
-                extra_dirs: value
-                    .extra_dirs
-                    .iter()
-                    .map(|dir| dir.trim().to_string())
-                    .collect(),
-                enabled: value.enabled,
-            };
+            let normalized = normalized_skills(&next.skills, value);
             if next.skills != normalized {
                 next.skills = normalized;
                 changed.push(FieldPath::new("skills"));
@@ -399,32 +389,55 @@ fn validate_approvals(settings: &ApprovalSettings) -> Result<(), String> {
 /// silently change meaning when the workspace switches, which is exactly what
 /// this config surface exists to avoid. Validation runs on the *normalized*
 /// candidate, so stored values and checked values cannot diverge.
+// Validate and scan the same spelling. A padded absolute path must never
+// become a workspace-relative scan, even after restoring an older config.
+fn normalized_skills(current: &SkillsSettings, patch: &SkillsSettings) -> SkillsSettings {
+    let trimmed = |dirs: &[String]| dirs.iter().map(|dir| dir.trim().to_owned()).collect();
+    SkillsSettings {
+        enabled: patch.enabled,
+        extra_dirs: trimmed(&patch.extra_dirs),
+        excluded_dirs: patch
+            .excluded_dirs
+            .as_deref()
+            .map(trimmed)
+            .or_else(|| current.excluded_dirs.clone()),
+    }
+}
+
 fn validate_skills(skills: &SkillsSettings) -> Result<(), String> {
+    if skills.extra_dirs.len() > SKILLS_EXTRA_DIRS_MAX {
+        return Err(format!(
+            "skills.extra_dirs has more than {SKILLS_EXTRA_DIRS_MAX} entries"
+        ));
+    }
+    validate_skill_paths("extra_dirs", &skills.extra_dirs)?;
+    if let Some(paths) = &skills.excluded_dirs {
+        validate_skill_paths("excluded_dirs", paths)?;
+    }
+    Ok(())
+}
+
+fn validate_skill_paths(field: &str, paths: &[String]) -> Result<(), String> {
     let mut seen = std::collections::HashSet::new();
-    for dir in &skills.extra_dirs {
+    for dir in paths {
         let trimmed = dir.trim();
         if trimmed.is_empty() {
-            return Err("skills.extra_dirs contains an empty path".to_string());
+            return Err(format!("skills.{field} contains an empty path"));
         }
         if trimmed.chars().count() > SKILLS_EXTRA_DIR_MAX_CHARS {
             return Err(format!(
-                "skills.extra_dirs entry exceeds {SKILLS_EXTRA_DIR_MAX_CHARS} characters"
+                "skills.{field} entry exceeds {SKILLS_EXTRA_DIR_MAX_CHARS} characters"
             ));
         }
         let is_absolute = std::path::Path::new(trimmed).is_absolute();
         if !is_absolute && !trimmed.starts_with('~') {
             return Err(format!(
-                "skills.extra_dirs entry must be absolute or ~-prefixed: {trimmed}"
+                "skills.{field} entry must be absolute or ~-prefixed: {trimmed}"
             ));
         }
         if !seen.insert(trimmed.to_string()) {
-            return Err(format!("skills.extra_dirs contains a duplicate: {trimmed}"));
+            return Err(format!("skills.{field} contains a duplicate: {trimmed}"));
         }
-    }
-    if skills.extra_dirs.len() > SKILLS_EXTRA_DIRS_MAX {
-        return Err(format!(
-            "skills.extra_dirs has more than {SKILLS_EXTRA_DIRS_MAX} entries"
-        ));
     }
     Ok(())
 }
@@ -522,6 +535,31 @@ mod tests {
     }
 
     #[test]
+    fn excluded_directories_are_validated_and_preserved_for_old_patches() {
+        let patch = |paths: Option<Vec<String>>| ConfigPatch {
+            skills: Some(SkillsSettings {
+                excluded_dirs: paths,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let config = RuntimeConfig::default();
+        assert!(config
+            .candidate(&patch(Some(vec!["relative".into()])))
+            .is_err());
+        let (hidden, _) = config
+            .candidate(&patch(Some(vec![" ~/.agents/skills ".into()])))
+            .unwrap();
+        let (same, _) = hidden.candidate(&patch(None)).unwrap();
+        assert_eq!(
+            same.skills.excluded_dirs,
+            Some(vec!["~/.agents/skills".to_owned()])
+        );
+        let (restored, _) = hidden.candidate(&patch(Some(vec![]))).unwrap();
+        assert_eq!(restored.skills.excluded_dirs, Some(vec![]));
+    }
+
+    #[test]
     fn skills_patch_is_trimmed_before_it_is_stored() {
         let config = RuntimeConfig::default();
         let absolute = std::env::temp_dir().join("skills");
@@ -530,6 +568,7 @@ mod tests {
             skills: Some(SkillsSettings {
                 enabled: true,
                 extra_dirs: vec![format!("  {absolute}  "), "~/sk".to_string()],
+                excluded_dirs: None,
             }),
             ..ConfigPatch::default()
         };
@@ -546,6 +585,7 @@ mod tests {
             skills: Some(SkillsSettings {
                 enabled: true,
                 extra_dirs: vec!["  relative  ".to_string()],
+                excluded_dirs: None,
             }),
             ..ConfigPatch::default()
         };

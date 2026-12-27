@@ -577,6 +577,9 @@ pub struct SkillLoadWarning {
 pub struct SkillDiagnostics {
     pub enabled: bool,
     pub roots: Vec<String>,
+    /// Configured spelling to resolved directory, for editing paths such as ~/work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_aliases: Option<BTreeMap<String, String>>,
     pub skills: Vec<SkillSummary>,
     pub validation_errors: Vec<SkillLoadWarning>,
 }

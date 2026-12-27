@@ -39,7 +39,7 @@ pub const SUBAGENT_KEYS: &[&str] = &[
 ];
 
 /// Keys nested under `skills`.
-pub const SKILLS_KEYS: &[&str] = &["enabled", "extra_dirs"];
+pub const SKILLS_KEYS: &[&str] = &["enabled", "extra_dirs", "excluded_dirs"];
 
 /// Keys nested under `hooks`.
 pub const HOOK_KEYS: &[&str] = &["pre_tool_use", "post_tool_use"];
@@ -159,6 +159,11 @@ fn diagnose_nested(
     let report_missing = parent != "hooks";
     if report_missing {
         for key in keys {
+            // Exclusions were added after extra_dirs. An old settings
+            // document with no removed roots is still complete.
+            if parent == "skills" && *key == "excluded_dirs" {
+                continue;
+            }
             if !nested.contains_key(*key) {
                 diagnostics.missing.push(format!("{parent}.{key}"));
             }
@@ -180,7 +185,10 @@ mod tests {
     /// of being silently misreported as unknown at load time.
     #[test]
     fn key_tables_match_the_serialized_schema() {
-        let document = serde_json::to_value(RuntimeConfig::default()).expect("config serializes");
+        let mut config = RuntimeConfig::default();
+        // Explicitly include optional fields when checking the entire key table.
+        config.skills.excluded_dirs = Some(Vec::new());
+        let document = serde_json::to_value(config).expect("config serializes");
         let object = document.as_object().expect("config is an object");
 
         let mut serialized: Vec<&str> = object.keys().map(String::as_str).collect();

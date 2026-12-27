@@ -228,6 +228,7 @@ fn skills_config_source_reads_the_latest_snapshot() {
         skills: Some(ark_contract::SkillsSettings {
             enabled: false,
             extra_dirs: vec![extra_skills.to_string_lossy().into_owned()],
+            excluded_dirs: None,
         }),
         ..ark_contract::ConfigPatch::default()
     });

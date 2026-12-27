@@ -1,54 +1,46 @@
-/**
- * Skill discovery view (v1 routes). Read-only by design: roots come from the
- * runtime config, so the page only reports what was discovered and what failed.
- */
-import { useCallback, useEffect, useState } from 'react'
-import type {
-  LoadStatus, SkillLoadWarning, SkillSummary } from '../../../shared/contracts'
+/** The settings surface only needs effective scan roots and their source aliases. */
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { LoadStatus, SkillDiagnostics } from '../../../shared/contracts'
 import { useMounted } from '../../../shared/api/use-mounted'
 import { listSkills } from '../api/skills-api'
 import { describeApiError } from '../api/outcome'
 
 export type SkillsApi = {
-  enabled: boolean
   roots: string[]
-  skills: SkillSummary[]
-  validationErrors: SkillLoadWarning[]
+  rootAliases: NonNullable<SkillDiagnostics['root_aliases']>
   status: LoadStatus
   error: string | null
   refresh: () => Promise<void>
 }
 
 export function useSkills(): SkillsApi {
-  const [enabled, setEnabled] = useState(false)
   const [roots, setRoots] = useState<string[]>([])
-  const [skills, setSkills] = useState<SkillSummary[]>([])
-  const [validationErrors, setValidationErrors] = useState<SkillLoadWarning[]>([])
+  const [rootAliases, setRootAliases] = useState<SkillsApi['rootAliases']>({})
   const [status, setStatus] = useState<LoadStatus>('idle')
   const [error, setError] = useState<string | null>(null)
   const mounted = useMounted()
+  const sequence = useRef(0)
 
   const refresh = useCallback(async () => {
-    setStatus((prev) => (prev === 'ready' ? prev : 'loading'))
+    const request = ++sequence.current
+    setStatus('loading')
     try {
       const response = await listSkills()
-      if (!mounted.current) return
-      setEnabled(Boolean(response.enabled))
+      if (!mounted.current || request !== sequence.current) return
       setRoots(response.roots ?? [])
-      setSkills(response.skills ?? [])
-      setValidationErrors(response.validation_errors ?? [])
+      setRootAliases(response.root_aliases ?? {})
       setError(null)
       setStatus('ready')
     } catch (thrown) {
-      if (!mounted.current) return
+      if (!mounted.current || request !== sequence.current) return
       setError(describeApiError(thrown).message)
       setStatus('error')
     }
-  }, [])
+  }, [mounted])
 
   useEffect(() => {
     void refresh()
   }, [refresh])
 
-  return { enabled, roots, skills, validationErrors, status, error, refresh }
+  return { roots, rootAliases, status, error, refresh }
 }
