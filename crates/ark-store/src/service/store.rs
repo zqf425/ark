@@ -332,7 +332,7 @@ pub struct FileSessionStore {
     /// Per-parent serialization for the authoritative child-run log and its
     /// derived index. Atomic rename prevents torn files, but only this lock
     /// prevents a concurrent append from being lost by delete's read/modify/write.
-    child_logs: Mutex<HashMap<ThreadId, Arc<Mutex<()>>>>,
+    child_logs: Mutex<HashMap<ThreadId, Arc<Mutex<super::child_service::ChildProjection>>>>,
     /// Cross-process exclusivity over `data/.lock` (design §7.4.3).
     ///
     /// Declared last so it is the **last** field dropped: every writer actor and
@@ -458,23 +458,19 @@ impl FileSessionStore {
     pub(crate) fn with_child_log_lock<T>(
         &self,
         parent: ThreadId,
-        operation: impl FnOnce() -> Result<T>,
+        operation: impl FnOnce(&mut super::child_service::ChildProjection) -> Result<T>,
     ) -> Result<T> {
         let lock = {
             let mut locks = self
                 .child_logs
                 .lock()
                 .map_err(|_| ArkError::internal("child log lock table poisoned"))?;
-            Arc::clone(
-                locks
-                    .entry(parent)
-                    .or_insert_with(|| Arc::new(Mutex::new(()))),
-            )
+            Arc::clone(locks.entry(parent).or_default())
         };
-        let _guard = lock
+        let mut guard = lock
             .lock()
             .map_err(|_| ArkError::internal("child log lock poisoned"))?;
-        operation()
+        operation(&mut guard)
     }
 
     /// Paths for one thread directory.
@@ -623,6 +619,9 @@ impl FileSessionStore {
             .lock()
             .map_err(|_| ArkError::internal("child locator lock poisoned"))?
             .retain_parent(thread);
+        if let Ok(mut logs) = self.child_logs.lock() {
+            logs.remove(&thread);
+        }
         Ok(())
     }
 

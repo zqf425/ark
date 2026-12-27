@@ -236,7 +236,7 @@ pub(crate) fn append_text_outcome(
     }
 }
 
-fn tail_lacks_newline(path: &Path) -> Result<bool> {
+pub(crate) fn tail_lacks_newline(path: &Path) -> Result<bool> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = match std::fs::File::open(path) {
         Ok(file) => file,

@@ -40,6 +40,11 @@ pub fn append_child_run_blocking(
 /// reconciliation path reports as a repair rather than hiding it.
 pub fn repair_child_runs_tail_blocking(parent_paths: &ThreadPaths) -> Result<u64> {
     let path = parent_paths.children_runs();
+    // A healthy append log ends in LF. Only examine the record bytes
+    // on the exceptional path (unclean shutdown or a legacy final line).
+    if !crate::store::event_log::tail_lacks_newline(&path)? {
+        return Ok(0);
+    }
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(0),
@@ -87,6 +92,39 @@ pub fn repair_child_runs_tail_blocking(parent_paths: &ThreadPaths) -> Result<u64
     file.sync_all()
         .map_err(|err| ArkError::store(format!("truncate child log fsync failed: {err}")))?;
     Ok(bytes.len() as u64 - keep)
+}
+
+/// Resolve the last durable row for ChildId. The normal completion path
+/// just appended this record. Fall back to the full log for large or old rows.
+pub(crate) fn latest_child_run_blocking(
+    paths: &ThreadPaths,
+    child: ChildId,
+) -> Result<Option<ChildRunRecord>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = match std::fs::File::open(paths.children_runs()) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err.into()),
+    };
+    let start = file.metadata()?.len().saturating_sub(16 * 1024);
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    // Skip the potentially partial first row, even when it happens to parse.
+    let mut rows = bytes.split(|byte| *byte == b'\n');
+    if start != 0 {
+        rows.next();
+    }
+    if let Some(found) = rows
+        .rev()
+        .filter_map(|line| serde_json::from_slice::<ChildRunRecord>(line).ok())
+        .find(|r| r.child_id == child)
+    {
+        return Ok(Some(found));
+    }
+    Ok(read_child_runs_blocking(paths)
+        .into_iter()
+        .rfind(|r| r.child_id == child))
 }
 
 /// Read every parsable record from `children/runs.jsonl`.

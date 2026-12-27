@@ -52,7 +52,15 @@ impl<'a> ChildStore<'a> {
 
     /// The derived cache (never used for authorization).
     pub fn index(&self) -> Option<ChildIndexFile> {
-        read_child_index_blocking(&self.parent_paths())
+        self.store
+            .with_child_log_lock(self.parent, |cache| {
+                Ok(cache
+                    .index
+                    .clone()
+                    .or_else(|| read_child_index_blocking(&self.parent_paths())))
+            })
+            .ok()
+            .flatten()
     }
 
     /// Children that still own work; the delete gate reads this.
@@ -62,7 +70,8 @@ impl<'a> ChildStore<'a> {
 
     /// Rebuild `index.json` from the log and return the authoritative entries.
     pub fn sync_index(&self) -> Result<Vec<ChildIndexEntry>> {
-        self.store.with_child_log_lock(self.parent, || {
+        self.store.with_child_log_lock(self.parent, |cache| {
+            *cache = Default::default();
             sync_child_index_blocking(
                 &self.parent_paths(),
                 self.parent,
@@ -231,5 +240,49 @@ mod tests {
             .exists());
         assert_eq!(store.child_store(parent.thread_id).cleanup_tombstones(), 1);
         assert!(!tombstone.dir().exists());
+    }
+}
+
+/// Projection owned by the same per-parent lock as append, delete and repair.
+/// Only the log is authoritative. Readers of the derived index can see the
+/// latest snapshot here between disk flushes.
+#[derive(Default)]
+pub(crate) struct ChildProjection {
+    index: Option<ChildIndexFile>,
+    positions: std::collections::HashMap<ChildId, usize>,
+    changes: usize,
+}
+
+impl ChildProjection {
+    /// Apply one committed ChildRunRecord to the per-parent cache. Batch
+    /// snapshots proportionally to their size to bound total bytes written.
+    pub(crate) fn record(&mut self, paths: &ThreadPaths, record: &ChildRunRecord) -> Result<()> {
+        let fresh = self.index.is_none();
+        if fresh {
+            let children = crate::store::child_store::child_entries_blocking(paths);
+            self.positions = children
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (c.child_id, i))
+                .collect();
+            self.index = Some(ChildIndexFile {
+                version: ChildIndexFile::VERSION,
+                children,
+            });
+        }
+        let index = self.index.as_mut().expect("initialized projection");
+        let entry = ChildIndexEntry::from_record(record);
+        if let Some(&at) = self.positions.get(&record.child_id) {
+            index.children[at] = entry;
+        } else {
+            self.positions.insert(record.child_id, index.children.len());
+            index.children.push(entry);
+        }
+        self.changes += 1;
+        if fresh || self.changes >= index.children.len() {
+            write_json_atomic(&paths.children_index(), index)?;
+            self.changes = 0;
+        }
+        Ok(())
     }
 }

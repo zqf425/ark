@@ -255,7 +255,8 @@ fn sweep_children(store: &FileSessionStore, disk: &[DiskThread]) -> Result<usize
         // Lock order is always parent log -> locator. Do not hold the global
         // locator while waiting for a parent lock: append/delete take the same
         // locks in this order.
-        store.with_child_log_lock(item.thread_id, || {
+        store.with_child_log_lock(item.thread_id, |projection| {
+            *projection = Default::default();
             let mut locator = store
                 .children
                 .lock()

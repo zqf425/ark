@@ -7,7 +7,6 @@
 use crate::domain::layout::ThreadPaths;
 use crate::domain::thread_file::ThreadFile;
 use crate::service::store::FileSessionStore;
-use crate::store::child_store::rebuild_child_index_blocking;
 use crate::store::index::{IndexEntry, ThreadIndex};
 use ark_common::{ArkError, ArkErrorCode, Result, ThreadId};
 use ark_contract::{RuntimeEvent, ThreadItem};
@@ -171,7 +170,7 @@ impl FileSessionStore {
     /// terminal row had not been written and keep the child `running` in memory
     /// until the next restart (P1-3).
     pub(crate) fn append_child_run_blocking(&self, record: &ChildRunRecord) -> Result<()> {
-        self.with_child_log_lock(record.parent_thread_id, || {
+        self.with_child_log_lock(record.parent_thread_id, |cache| {
             let parent = record.parent_thread_id;
             let parent_paths = self.thread_paths(parent);
             let child_paths = self.paths.child(&parent, &record.child_id);
@@ -180,20 +179,33 @@ impl FileSessionStore {
                 parent,
                 self.paths.child_rel(&parent, &record.child_id),
             );
-            let mut locator = self
-                .children
-                .lock()
-                .map_err(|_| ArkError::internal("child locator lock poisoned"))?;
-            locator.ensure_available(record.child_id, &location)?;
-            crate::store::child_store::append_child_run_blocking(
+            // Reserve ownership before disk I/O so other parents cannot claim
+            // the same id. Never hold the shared locator across log I/O.
+            let inserted = {
+                let mut locator = self
+                    .children
+                    .lock()
+                    .map_err(|_| ArkError::internal("child locator lock poisoned"))?;
+                let first = locator.get(&record.child_id).is_none();
+                locator.claim(record.child_id, location)?;
+                first
+            };
+            if let Err(error) = crate::store::child_store::append_child_run_blocking(
                 &parent_paths,
                 record,
                 self.config.limits().fsync_on_append,
-            )?;
-            locator.insert(record.child_id, location);
+            ) {
+                if inserted {
+                    if let Ok(mut locator) = self.children.lock() {
+                        locator.remove(&record.child_id);
+                    }
+                }
+                *cache = Default::default();
+                return Err(error);
+            }
             // Cache only: a failure here is reported, never propagated, because
             // the next read or reconcile rebuilds it from the log.
-            if let Err(err) = rebuild_child_index_blocking(&parent_paths) {
+            if let Err(err) = cache.record(&parent_paths, record) {
                 tracing::warn!(
                     parent = %parent,
                     child = %record.child_id,
@@ -442,7 +454,7 @@ impl SessionStore for FileSessionStore {
         // `create_child_dir` enforces the depth policy, so a child of a child is
         // refused at the one place that can actually create directories.
         run_child_io(|| {
-            self.with_child_log_lock(parent, || {
+            self.with_child_log_lock(parent, |_| {
                 let paths = self.paths.child(&parent, &child);
                 self.registry.ensure_not_deleting(&paths)?;
                 self.child_store(parent)
@@ -456,10 +468,26 @@ impl SessionStore for FileSessionStore {
         run_child_io(|| self.append_child_run_blocking(&record))
     }
 
+    async fn latest_child_run(
+        &self,
+        parent: ThreadId,
+        child: ark_common::ChildId,
+    ) -> Result<Option<ChildRunRecord>> {
+        self.require_thread_file(parent)?;
+        run_child_io(|| {
+            self.with_child_log_lock(parent, |_| {
+                crate::store::child_store::latest_child_run_blocking(
+                    &self.thread_paths(parent),
+                    child,
+                )
+            })
+        })
+    }
+
     async fn list_child_runs(&self, parent: ThreadId) -> Result<Vec<ChildRunRecord>> {
         self.require_thread_file(parent)?;
         run_child_io(|| {
-            self.with_child_log_lock(parent, || {
+            self.with_child_log_lock(parent, |_| {
                 Ok(crate::store::child_store::read_child_runs_blocking(
                     &self.thread_paths(parent),
                 ))
@@ -482,7 +510,8 @@ impl SessionStore for FileSessionStore {
         deletion.drain().await;
         #[cfg(test)]
         self.wait_for_child_delete_test_gate().await;
-        self.with_child_log_lock(parent, || {
+        self.with_child_log_lock(parent, |cache| {
+            *cache = Default::default();
             let removed = crate::store::child_store::remove_child_run_blocking(
                 &paths,
                 child,

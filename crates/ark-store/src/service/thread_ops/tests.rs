@@ -473,3 +473,33 @@ fn legacy_index_json_without_created_at_falls_back_to_updated_at() {
     assert_eq!(meta.created_at, row.updated_at);
     assert_eq!(meta.updated_at, row.updated_at);
 }
+
+#[tokio::test]
+async fn child_snapshots_batch_writes_but_in_process_index_stays_current() {
+    use ark_common::ChildRunStatus::*;
+    let dir = TempDir::new("child-index-batch");
+    let store = test_store(&dir);
+    let parent = store.create_thread("batch").await.unwrap().thread_id;
+    let children = store.child_store(parent);
+    let mut snapshots = 0;
+    let mut previous = None;
+    for i in 1..=20 {
+        let child = ChildId::new();
+        for status in [Queued, Running, Completed] {
+            store
+                .append_child_run(child_record(parent, child, status))
+                .await
+                .unwrap();
+            let disk = std::fs::read(children.parent_paths().children_index()).unwrap();
+            if previous.as_ref() != Some(&disk) {
+                snapshots += 1;
+            }
+            previous = Some(disk);
+            let current = children.index().unwrap();
+            assert_eq!(current.children.len(), i);
+            assert_eq!(current.children.last().unwrap().status, status);
+        }
+    }
+    assert!(snapshots < 30, "{snapshots} full rewrites for 60 appends");
+    assert_eq!(children.sync_index().unwrap(), children.entries());
+}

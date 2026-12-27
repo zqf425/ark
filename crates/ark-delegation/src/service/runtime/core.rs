@@ -624,10 +624,10 @@ impl RuntimeCore {
         &self,
         record: &ChildRunRecord,
     ) -> ark_common::Result<bool> {
-        let records = self.store.list_child_runs(record.parent_thread_id).await?;
-        Ok(records
-            .into_iter()
-            .rfind(|candidate| candidate.child_id == record.child_id)
+        Ok(self
+            .store
+            .latest_child_run(record.parent_thread_id, record.child_id)
+            .await?
             .map(|latest| {
                 !latest.is_active()
                     && latest.status == record.status

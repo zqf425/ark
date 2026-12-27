@@ -294,6 +294,19 @@ pub trait SessionStore: Send + Sync {
     /// Rebuild the `child_id -> parent_thread_id` map from the authoritative log.
     async fn list_child_runs(&self, parent: ThreadId) -> Result<Vec<ChildRunRecord>>;
 
+    /// Read the latest durable ChildRunRecord for (ThreadId, ChildId), or None.
+    async fn latest_child_run(
+        &self,
+        parent: ThreadId,
+        child: ChildId,
+    ) -> Result<Option<ChildRunRecord>> {
+        Ok(self
+            .list_child_runs(parent)
+            .await?
+            .into_iter()
+            .rfind(|r| r.child_id == child))
+    }
+
     /// Destroy one child run: its session directory and every record it owns.
     ///
     /// Returns `false` when `parent` has no such child, so the caller can answer
