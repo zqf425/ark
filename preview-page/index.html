@@ -3,74 +3,362 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>欢迎</title>
+    <title>给你的惊喜</title>
     <style>
       :root {
-        color-scheme: light;
-        --bg: #f4efe6;
-        --ink: #1c1915;
-        --muted: #6b6258;
-        --card: #fffaf3;
-        --line: #e4d8c8;
-        --accent: #c45c26;
+        color-scheme: dark;
+        --ink: #f7f3ff;
+        --muted: rgba(247, 243, 255, 0.74);
+        --glass: rgba(14, 8, 28, 0.5);
+        --line: rgba(255, 255, 255, 0.16);
       }
 
       * {
         box-sizing: border-box;
       }
 
+      html,
       body {
         margin: 0;
+        min-height: 100%;
+      }
+
+      body {
         min-height: 100vh;
-        display: grid;
-        place-items: center;
-        padding: 32px 20px;
-        font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", serif;
-        background:
-          radial-gradient(circle at top left, #fbe7d2 0, transparent 42%),
-          radial-gradient(circle at bottom right, #e7efe4 0, transparent 38%),
-          var(--bg);
+        overflow-x: hidden;
         color: var(--ink);
+        font-family: "Avenir Next", "PingFang SC", "Noto Sans SC", sans-serif;
+        background: #070612;
+      }
+
+      .sky,
+      .aurora,
+      .grid {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+
+      .sky {
+        background:
+          radial-gradient(circle at 18% 20%, rgba(255, 92, 168, 0.38), transparent 28%),
+          radial-gradient(circle at 82% 12%, rgba(92, 168, 255, 0.32), transparent 26%),
+          radial-gradient(circle at 70% 82%, rgba(168, 92, 255, 0.34), transparent 30%),
+          linear-gradient(160deg, #090714 0%, #140b28 48%, #07141f 100%);
+      }
+
+      .aurora {
+        background: conic-gradient(
+          from 120deg at 50% 50%,
+          rgba(255, 79, 163, 0.18),
+          rgba(88, 196, 255, 0.16),
+          rgba(186, 104, 255, 0.2),
+          rgba(255, 79, 163, 0.18)
+        );
+        filter: blur(40px);
+        animation: spin 18s linear infinite;
+        opacity: 0.85;
+      }
+
+      .grid {
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+        background-size: 48px 48px;
+        mask-image: radial-gradient(circle at center, black 35%, transparent 80%);
+        animation: drift 16s linear infinite;
+      }
+
+      .orb {
+        position: fixed;
+        width: 220px;
+        height: 220px;
+        border-radius: 50%;
+        filter: blur(8px);
+        mix-blend-mode: screen;
+        pointer-events: none;
+        animation: float 9s ease-in-out infinite;
+      }
+
+      .orb.one {
+        top: 12%;
+        left: 8%;
+        background: radial-gradient(circle, rgba(255, 120, 190, 0.9), transparent 68%);
+      }
+
+      .orb.two {
+        right: 10%;
+        bottom: 14%;
+        background: radial-gradient(circle, rgba(90, 190, 255, 0.85), transparent 68%);
+        animation-delay: -3s;
+      }
+
+      .spark {
+        position: fixed;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: white;
+        box-shadow: 0 0 16px 4px rgba(255, 255, 255, 0.7);
+        animation: twinkle 3.4s ease-in-out infinite;
+        pointer-events: none;
       }
 
       main {
-        width: min(560px, 100%);
-        padding: 40px 36px;
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-radius: 24px;
-        box-shadow: 0 18px 50px rgba(70, 48, 24, 0.08);
+        position: relative;
+        z-index: 1;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 28px 18px;
       }
 
-      p.kicker {
+      .card {
+        width: min(760px, 100%);
+        padding: 36px 28px 30px;
+        border: 1px solid var(--line);
+        border-radius: 32px;
+        background: var(--glass);
+        box-shadow:
+          0 30px 80px rgba(0, 0, 0, 0.38),
+          inset 0 1px 0 rgba(255, 255, 255, 0.18);
+        backdrop-filter: blur(22px);
+        text-align: center;
+        animation: rise 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+      }
+
+      .kicker {
         margin: 0 0 12px;
-        font-family: ui-sans-serif, system-ui, sans-serif;
         font-size: 12px;
-        letter-spacing: 0.16em;
+        letter-spacing: 0.28em;
         text-transform: uppercase;
-        color: var(--accent);
+        color: #ffb3dc;
       }
 
       h1 {
-        margin: 0 0 16px;
-        font-size: clamp(32px, 6vw, 44px);
-        line-height: 1.15;
-        font-weight: 600;
+        margin: 0 0 22px;
+        font-size: clamp(32px, 6vw, 54px);
+        line-height: 1.08;
+        letter-spacing: -0.04em;
+        background: linear-gradient(90deg, #fff 0%, #ffd1ea 35%, #9ad8ff 70%, #fff 100%);
+        background-size: 200% 100%;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: shine 5s linear infinite;
       }
 
-      p.lead {
-        margin: 0;
-        font-size: 18px;
-        line-height: 1.7;
+      .frame-wrap {
+        display: grid;
+        place-items: center;
+        margin: 0 auto 22px;
+      }
+
+      .frame {
+        position: relative;
+        width: min(420px, 86vw);
+        aspect-ratio: 4 / 5;
+        padding: 16px;
+        border-radius: 28px;
+        background:
+          linear-gradient(145deg, #f7d7a8, #c9894a 28%, #f3e0b8 52%, #a86b32 78%, #f0d3a0);
+        box-shadow:
+          0 24px 50px rgba(0, 0, 0, 0.38),
+          0 0 0 1px rgba(255, 236, 196, 0.35),
+          0 0 40px rgba(255, 170, 210, 0.18);
+        animation: glow 4.8s ease-in-out infinite;
+      }
+
+      .frame::before,
+      .frame::after {
+        content: "";
+        position: absolute;
+        width: 28px;
+        height: 28px;
+        border: 2px solid rgba(255, 244, 220, 0.85);
+      }
+
+      .frame::before {
+        top: 10px;
+        left: 10px;
+        border-right: 0;
+        border-bottom: 0;
+        border-radius: 8px 0 0 0;
+      }
+
+      .frame::after {
+        right: 10px;
+        bottom: 10px;
+        border-left: 0;
+        border-top: 0;
+        border-radius: 0 0 8px 0;
+      }
+
+      .photo {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: 16px;
+        display: none;
+        background: #120c1d;
+      }
+
+      .placeholder {
+        height: 100%;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        border-radius: 16px;
+        background:
+          radial-gradient(circle at 50% 30%, rgba(255, 170, 214, 0.28), transparent 42%),
+          linear-gradient(180deg, #1a1028, #0d1422);
         color: var(--muted);
+      }
+
+      .placeholder strong {
+        display: block;
+        margin-bottom: 8px;
+        color: #fff;
+        font-size: 20px;
+      }
+
+      .lead {
+        margin: 0 auto 18px;
+        max-width: 32em;
+        font-size: 17px;
+        line-height: 1.75;
+        color: var(--muted);
+      }
+
+      .pulse {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 16px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        color: #ffe6f4;
+        font-size: 14px;
+      }
+
+      .pulse i {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #ff6eb4;
+        box-shadow: 0 0 0 0 rgba(255, 110, 180, 0.7);
+        animation: ping 1.8s ease-out infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg) scale(1.15);
+        }
+      }
+
+      @keyframes drift {
+        to {
+          background-position: 48px 48px;
+        }
+      }
+
+      @keyframes float {
+        0%,
+        100% {
+          transform: translate3d(0, 0, 0);
+        }
+        50% {
+          transform: translate3d(18px, -22px, 0);
+        }
+      }
+
+      @keyframes twinkle {
+        0%,
+        100% {
+          opacity: 0.2;
+          transform: scale(0.7);
+        }
+        50% {
+          opacity: 1;
+          transform: scale(1.2);
+        }
+      }
+
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(24px) scale(0.98);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+
+      @keyframes shine {
+        to {
+          background-position: 200% 0;
+        }
+      }
+
+      @keyframes ping {
+        70% {
+          box-shadow: 0 0 0 12px rgba(255, 110, 180, 0);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgba(255, 110, 180, 0);
+        }
+      }
+
+      @keyframes glow {
+        0%,
+        100% {
+          filter: saturate(1);
+        }
+        50% {
+          filter: saturate(1.18) brightness(1.05);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+        }
       }
     </style>
   </head>
   <body>
+    <div class="sky"></div>
+    <div class="aurora"></div>
+    <div class="grid"></div>
+    <div class="orb one"></div>
+    <div class="orb two"></div>
+    <span class="spark" style="top: 18%; left: 22%; animation-delay: 0.2s"></span>
+    <span class="spark" style="top: 28%; left: 78%; animation-delay: 0.8s"></span>
+    <span class="spark" style="top: 72%; left: 16%; animation-delay: 1.4s"></span>
+    <span class="spark" style="top: 64%; left: 84%; animation-delay: 2s"></span>
+    <span class="spark" style="top: 42%; left: 50%; animation-delay: 1.1s"></span>
     <main>
-      <p class="kicker">静态预览</p>
-      <h1>页面已经准备好了</h1>
-      <p class="lead">这是一个最简单的单页站点，用来确认部署和访问效果。打开后即可看到这段内容。</p>
+      <section class="card">
+        <p class="kicker">Surprise</p>
+        <h1>这一页，只为你们亮起来</h1>
+        <div class="frame-wrap">
+          <div class="frame" aria-label="合照相框">
+            <!-- 合照上传后，把文件放到 preview-page/couple.jpg，并给下面的 img 加上 src。 -->
+            <img class="photo" alt="我们的合照" />
+            <div class="placeholder">
+              <div>
+                <strong>合照相框已就位</strong>
+                工作区里还没有你们的合照。照片传来后，会替换这里的占位画面。
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="lead">光会流动，颜色会呼吸。中间这只相框留给你们的合照，上传后就会换成真正的画面。</p>
+        <div class="pulse"><i></i>等待合照到来</div>
+      </section>
     </main>
   </body>
 </html>
