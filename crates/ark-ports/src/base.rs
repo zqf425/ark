@@ -113,7 +113,7 @@ pub trait WorkspaceService: Send + Sync {
     /// active. Returns a conflict instead of cancelling work.
     fn switch(&self, path: &str, active_runs: usize) -> Result<WorkspaceView>;
 
-    /// Bounded Git diff for the active canonical root.
+    /// Return the bounded Git diff and generation from one active workspace lease.
     fn diff(&self) -> Result<WorkspaceDiff>;
 }
 

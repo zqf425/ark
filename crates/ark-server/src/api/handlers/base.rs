@@ -492,18 +492,14 @@ pub async fn workspace_diff(
         .as_ref()
         .cloned()
         .ok_or_else(|| missing("workspace"))?;
-    let diff = tokio::task::spawn_blocking(move || {
-        let mut diff = service.diff()?;
-        diff.generation = service.view().generation;
-        Ok::<_, ark_common::ArkError>(diff)
-    })
-    .await
-    .map_err(|error| {
-        ApiError::new(
-            ark_common::ArkErrorCode::InternalError,
-            format!("workspace diff task failed: {error}"),
-        )
-    })??;
+    let diff = tokio::task::spawn_blocking(move || service.diff())
+        .await
+        .map_err(|error| {
+            ApiError::new(
+                ark_common::ArkErrorCode::InternalError,
+                format!("workspace diff task failed: {error}"),
+            )
+        })??;
     Ok(Json(diff))
 }
 

@@ -211,7 +211,10 @@ impl WorkspaceService for WorkspaceAdapter {
     }
 
     fn diff(&self) -> Result<WorkspaceDiff> {
-        self.inner.diff(&self.roots.lease().canonical_root)
+        let lease = self.roots.lease();
+        let mut diff = self.inner.diff(&lease.canonical_root)?;
+        diff.generation = lease.generation;
+        Ok(diff)
     }
 }
 

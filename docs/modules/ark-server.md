@@ -468,7 +468,7 @@ ASCII 安全文件名的 `Content-Disposition: attachment`；非 UUID、缺元�
 
 工作区路由只经 `WorkspaceService` 读取 active view、执行 switch 和取得 diff。切换时将 parent
 `TurnRegistry` 与 active child 数相加；非零即返回 `Conflict`/409，不能隐式取消。diff 响应带
-generation，客户端必须丢弃 generation 已变的旧响应。`status` 与 `diff` 都会拉起 `git` 子进程
+服务读根时的 generation，HTTP 层原样透传，客户端必须丢弃 generation 已变的旧响应。`status` 与 `diff` 都会拉起 `git` 子进程
 （每次调用有硬超时），因此与 `file`/`pick` 一样在 `spawn_blocking` 中执行，不占用异步工作线程。
 
 `/v1/memory` 的 GET、POST、PATCH、DELETE 及 `/v1/memory/diagnostics` 仅解包 HTTP 并调用

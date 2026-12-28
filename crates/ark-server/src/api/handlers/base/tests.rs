@@ -127,7 +127,18 @@ impl WorkspaceService for Workspace {
     }
 
     fn diff(&self) -> ark_common::Result<ark_contract::WorkspaceDiff> {
-        unreachable!("not used by this test")
+        // Another client switches roots while git is still producing the old diff.
+        let generation = self.generation.fetch_add(1, Ordering::Relaxed);
+        Ok(ark_contract::WorkspaceDiff {
+            generation,
+            head_sha: None,
+            staged: vec![],
+            unstaged: vec![],
+            untracked: vec![],
+            file_count: 0,
+            patch_bytes: 0,
+            truncated: false,
+        })
     }
 }
 
@@ -239,6 +250,15 @@ async fn active_child_run_makes_workspace_switch_return_409() {
     state.subagents.registry = Some(Arc::new(ActiveChildRegistry));
 
     assert_workspace_switch_conflict(state, 1).await;
+}
+
+#[tokio::test]
+async fn workspace_diff_keeps_the_generation_of_its_leased_root() {
+    let dir = test_dir();
+    let state = state(dir.path());
+    let Json(diff) = workspace_diff(State(state.clone())).await.unwrap();
+    assert_eq!(diff.generation, 0);
+    assert_eq!(state.base.workspace.unwrap().view().generation, 1);
 }
 
 #[tokio::test]

@@ -30,7 +30,7 @@ lease，禁止每次工具调用重读配置。切换取得 workspace write gate
 
 Git 与路径处理唯一宿主为 `ark-workspace`。runner 禁 pager/hooks/external diff/textconv/color，使用固定
 timeout、真实路径 containment、`--porcelain -z`、文件/字节/行数/单 patch 上限。超限或二进制在 DTO 明示，
-不得静默读取大型或未跟踪敏感文件。diff 仅针对 active canonical root；generation/head 改变时 web 丢弃旧响应。
+不得静默读取大型或未跟踪敏感文件。diff 仅针对 active canonical root，根路径与 generation 取自同一个 WorkspaceLease，禁止在 Git 返回后从当前视图重新取值。generation/head 改变时 web 丢弃旧响应。
 
 Tauri 保持薄宿主：不新增 command、dialog、shell plugin 或 WebView 文件访问；工作区切换始终经 arkd HTTP。
 
