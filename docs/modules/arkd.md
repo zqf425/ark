@@ -52,7 +52,7 @@
 回合启动时，组合根把 `TurnJob.attachment_ids`（已由边界层按 `attachment_associated` 事件校验过）
 交给 `TurnEvents::with_attachments` 写入 `turn_started` 作审计。附件 v2 第二期起，组合根另以
 `attachment_seed::resolve_attachments`（纯函数，唯一决策点）在种子构建时解析这些 id：图片仅当
-provider 的模型目录显式声明 `supports_vision`（`ProviderStore::resolve_vision`，`None` 视为未声明）
+provider 的模型目录显式声明 `supports_vision`（`ProviderStore::resolve_turn`，`None` 视为未声明）
 才读字节并以 base64 注入 `ModelMessage.images`；非图片/降级/超预算（每回合 20 MiB）/
 读取失败的附件以 `preview_text` 拼入用户消息文本，随持久 item 进入历史回放。每个附件的传递结果
 记入 `turn_started.attachment_outcomes`，并且同一记录随 `TurnEvents` 交给 reactor 写到本回合的
@@ -335,3 +335,7 @@ IM 渠道编排（`ark_server::ImService`）走同一模式：`wiring/mod.rs` �
 
 装配变更至少执行 `cargo check -p arkd`；涉及运行时、存储或并发时执行 workspace 测试，并验证启动/停机
 收敛路径。
+
+## 当前实现 · 回合输入装配
+
+父回合在处理附件前解析一次供应商，首条消息和后续 steer 复用同一识图声明。装配端读取恢复事件并重新授权附件，调用 ark-agent 的恢复投影生成历史和待写入消息。

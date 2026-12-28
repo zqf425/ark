@@ -2,6 +2,7 @@
 
 use super::history::conversation_history;
 use super::*;
+use ark_agent::Recovery;
 
 /// One turn, driven by the real reactor (`ark-agent`), with the real store and
 /// the real tool registry behind the ports.
@@ -34,13 +35,6 @@ pub(super) struct AgentTurnRunner {
     /// Hook bus (requirements/plugin-hook-bus.md). Shared with the child
     /// executor and the AppState, so one broker instance owns every decision.
     pub(super) hooks: Arc<dyn ark_ports::HookBroker>,
-}
-
-pub(super) struct Recovery {
-    origin: Option<TurnId>,
-    attempt: u32,
-    reason: String,
-    completed: Option<HashSet<TurnId>>,
 }
 
 impl AgentTurnRunner {
@@ -291,8 +285,14 @@ impl AgentTurnRunner {
         let thread = self.store.get_thread(job.thread_id).await?;
         let workspace = self.workspace_for_runtime(&thread.runtime)?;
         let snapshot = self.config.snapshot();
+        let (provider, vision) = resolve_thread_provider(
+            &self.providers,
+            thread.runtime.provider_id.as_deref(),
+            thread.runtime.model,
+            thread.runtime.reasoning_effort,
+        )?;
         let (attachments, events, writer, attachment_resolver) = self
-            .parent_delivery(job, &thread.runtime, recovery.map(|r| r.attempt))
+            .parent_delivery(job, vision, recovery.map(|r| r.attempt))
             .await?;
         let (history, message) = prepare_user_message(&job.source, &items, recovery, attachments);
         let (runner, catalog) = self.tools.for_turn()?;
@@ -305,12 +305,6 @@ impl AgentTurnRunner {
             &plan,
             &snapshot.subagents,
         );
-        let provider = resolve_thread_provider(
-            &self.providers,
-            thread.runtime.provider_id.as_deref(),
-            thread.runtime.model,
-            thread.runtime.reasoning_effort,
-        )?;
         let autonomy =
             autonomy_from_override_or_default(thread.runtime.autonomy.as_deref(), &snapshot)?;
         let unattended = gates_for_turn(self.unattended, &job.source);
@@ -437,7 +431,7 @@ impl AgentTurnRunner {
     async fn parent_delivery(
         &self,
         job: &TurnJob,
-        runtime: &ark_contract::ThreadRuntimeSettings,
+        vision: Option<bool>,
         recovery: Option<u32>,
     ) -> Result<(
         crate::attachment_seed::AttachmentSeed,
@@ -446,11 +440,6 @@ impl AgentTurnRunner {
         ark_agent::SteerAttachmentResolver,
     )> {
         let is_auto = matches!(&job.source, TurnSource::AutoContinuation);
-        // Vision follows the effective model: a thread override reads the
-        // inventory entry recorded for that model when there is one.
-        let vision = self
-            .providers
-            .resolve_vision(runtime.provider_id.as_deref(), runtime.model.as_deref());
         let budget = crate::attachment_seed::AttachmentBudget::new(
             crate::attachment_seed::IMAGE_BUDGET_BYTES,
         );
@@ -527,96 +516,6 @@ impl AgentTurnRunner {
     }
 }
 
-/// Whether some assistant row after the newest user row belongs to a turn that
-/// really completed.
-///
-/// Item status cannot answer this: the reactor flushes every open stream item
-/// as `Completed` on the failure path too, so a turn cut down mid-stream still
-/// leaves a "completed" assistant row. Judging by that row alone marked all 14
-/// recoveries of one thread as answered and re-persisted the same request as a
-/// new user bubble — the reason one question looked like four.
-///
-/// `completed_turns == None` means the interaction log could not be read; the
-/// caller then falls back to the status rule, which can only re-persist a
-/// bubble and never drop a user message.
-pub(super) fn answered_after_last_user(
-    items: &[ark_contract::ThreadItem],
-    completed_turns: Option<&HashSet<TurnId>>,
-) -> bool {
-    let Some(start) = items
-        .iter()
-        .rposition(|item| item.kind == ark_contract::ItemKind::UserMessage)
-    else {
-        return false;
-    };
-    items[start + 1..].iter().any(|item| {
-        item.kind == ark_contract::ItemKind::AssistantMessage
-            // The projection drops empty assistant rows; keep the two views
-            // answering the same question.
-            && item
-                .text
-                .as_deref()
-                .is_some_and(|text| !text.trim().is_empty())
-            && match completed_turns {
-                None => true,
-                Some(turns) => turns.contains(&item.turn_id),
-            }
-    })
-}
-
-impl Recovery {
-    /// Resolve one retry chain from the attempt number and optional lifecycle
-    /// events. Returns Recovery, with no origin if the log is unavailable.
-    pub(super) fn from_events(
-        attempt: u32,
-        events: Option<Vec<ark_contract::RuntimeEvent>>,
-    ) -> Self {
-        let mut reason = None;
-        let mut origin = None;
-        let completed = events.map(|events| {
-            let mut turns = HashSet::new();
-            for event in events {
-                match event {
-                    ark_contract::RuntimeEvent::TurnStarted {
-                        turn_id,
-                        auto_recovery: 0,
-                        auto_continuation,
-                        ..
-                    } => {
-                        origin = (!auto_continuation).then_some(turn_id);
-                    }
-                    ark_contract::RuntimeEvent::TurnCompleted { turn_id, .. } => {
-                        turns.insert(turn_id);
-                    }
-                    ark_contract::RuntimeEvent::TurnFailed { message, .. } => {
-                        reason = Some(message)
-                    }
-                    _ => {}
-                }
-            }
-            turns
-        });
-        Self {
-            origin,
-            attempt,
-            completed,
-            reason: reason.unwrap_or_else(|| "previous model request failed".to_string()),
-        }
-    }
-
-    fn opening_item(&self, items: &[ark_contract::ThreadItem]) -> Option<ark_common::ItemId> {
-        let turn = self.origin?;
-        if answered_after_last_user(items, self.completed.as_ref()) {
-            return None;
-        }
-        // The reactor persists the opening request before any steered rows.
-        items
-            .iter()
-            .find(|item| item.turn_id == turn && item.kind == ark_contract::ItemKind::UserMessage)
-            .map(|item| item.item_id)
-    }
-}
-
 /// Project the item slice for a TurnSource and optional Recovery, applying
 /// this attempt's AttachmentSeed. Returns history and an optional new user
 /// ModelMessage to persist. A steered row never owns the opening attachments.
@@ -630,25 +529,7 @@ pub(super) fn prepare_user_message(
         return (conversation_history(items), None);
     };
     let message = user_message_with_attachments(text.to_owned(), attachments);
-    let Some(item_id) = recovery.and_then(|r| r.opening_item(items)) else {
-        return (conversation_history(items), Some(message));
-    };
-    let (mut history, position) = ark_agent::model_history_with_user_index(items, Some(item_id));
-    if let Some(index) = position {
-        if !message.images.is_empty() || message.content != text {
-            history[index] = message;
-        }
-    } else {
-        // A checkpoint can hide the original item while later corrections
-        // remain visible. Restore only in memory, ahead of those corrections.
-        let after_checkpoint = usize::from(
-            history
-                .first()
-                .is_some_and(|row| row.role == ark_ports::ModelRole::System),
-        );
-        history.insert(after_checkpoint, message);
-    }
-    (history, None)
+    ark_agent::project_user_message(items, recovery, text, message)
 }
 
 /// Resolve the parent turn's provider from the live table, then apply the
@@ -664,16 +545,16 @@ fn resolve_thread_provider(
     provider_id: Option<&str>,
     model: Option<String>,
     reasoning_effort: Option<String>,
-) -> Result<Option<ark_llm::ProviderConfig>> {
-    let mut provider = match providers.resolve_for_model(provider_id, model) {
+) -> Result<(Option<ark_llm::ProviderConfig>, Option<bool>)> {
+    let (mut provider, vision) = match providers.resolve_turn(provider_id, model) {
         // The table has no usable entry for the *default* path: fall back to
         // the legacy `model_providers` / local-model selection in
         // `model_for_turn` (headless-run.md's provider-less smoke depends on
         // it; review R3). A *named* provider that fails is a real
         // configuration error and surfaces its diagnostic.
-        Ok(provider) => Some(provider),
+        Ok((provider, vision)) => (Some(provider), vision),
         Err(error) if provider_id.is_none() && error.code == ark_common::ArkErrorCode::NotFound => {
-            None
+            (None, None)
         }
         Err(error) => return Err(error),
     };
@@ -682,7 +563,7 @@ fn resolve_thread_provider(
         // reasoning hint to the provider mapper.
         provider.reasoning_effort = reasoning_effort.filter(|value| !value.is_empty());
     }
-    Ok(provider)
+    Ok((provider, vision))
 }
 
 /// Build the user message for one turn from the typed text and the resolved

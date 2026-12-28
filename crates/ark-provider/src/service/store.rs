@@ -289,6 +289,12 @@ impl ProviderStore {
         self.commit(document, next)
     }
 
+    /// Return whether an optional provider ID resolves to a usable endpoint.
+    pub fn endpoint_available(&self, id: Option<&str>) -> bool {
+        resolve_from_document(&self.lock(), id)
+            .is_some_and(|(entry, _)| super::entry_config::usable(entry))
+    }
+
     /// Resolve a provider into client configuration.
     ///
     /// `None` selects the default. The result is `None` when nothing is
@@ -300,14 +306,7 @@ impl ProviderStore {
     /// replaces the entry's stored `model`, and the context window follows the
     /// inventory row recorded for that model.
     pub fn resolve(&self, id: Option<&str>) -> Option<ProviderConfig> {
-        let document = self.lock();
-        let (target, pinned) = resolve_from_document(&document, id)?;
-        let mut config = config_from_entry(target)?;
-        if let Some(model) = pinned {
-            config.model = model.clone();
-            config.context_window_tokens = context_window_for_model(target, &model);
-        }
-        Some(config)
+        self.resolve_turn(id, None).ok().map(|(config, _)| config)
     }
 
     /// Whether the resolved provider's model explicitly declared vision support.
@@ -326,23 +325,37 @@ impl ProviderStore {
         let model = model
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .or(pinned.as_deref());
-        if let Some(model) = model {
-            if is_speech_model(target, model) {
-                return None;
-            }
-            if model == target.model {
-                return target.supports_vision;
-            }
-            if let Some(item) = target.models.iter().flatten().find(|item| item.id == model) {
-                return item.supports_vision;
-            }
-            // An override without inventory metadata is unknown. Inheriting the
-            // entry-level flag here would apply the default model's vision
-            // capability to a different model id that never declared it.
-            return None;
+            .or(pinned.as_deref())
+            .unwrap_or(&target.model);
+        vision_for_model(target, model)
+    }
+
+    /// Capture connection, window and vision for the same effective model.
+    /// An optional provider id and model yield ProviderConfig and its optional vision flag.
+    pub fn resolve_turn(
+        &self,
+        id: Option<&str>,
+        model: Option<String>,
+    ) -> Result<(ProviderConfig, Option<bool>)> {
+        let document = self.lock();
+        let trimmed = id.map(str::trim).filter(|value| !value.is_empty());
+        let (target, pinned) = resolve_from_document(&document, id)
+            .ok_or_else(|| unavailable_provider_error(trimmed))?;
+        let mut config =
+            config_from_entry(target).ok_or_else(|| unavailable_provider_error(trimmed))?;
+        let explicit = model
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        if let Some(name) = explicit {
+            validate_served_model(target, name)?;
         }
-        target.supports_vision
+        if let Some(name) = explicit.or(pinned.as_deref()) {
+            config.model = name.to_owned();
+            config.context_window_tokens = context_window_for_model(target, name);
+        }
+        let vision = vision_for_model(target, &config.model);
+        Ok((config, vision))
     }
 
     /// Resolve a provider for a turn that may override the model.
@@ -367,29 +380,7 @@ impl ProviderStore {
         id: Option<&str>,
         model: Option<String>,
     ) -> Result<ProviderConfig> {
-        let document = self.lock();
-        let trimmed = id.map(str::trim).filter(|value| !value.is_empty());
-        let (target, pinned) = resolve_from_document(&document, id)
-            .ok_or_else(|| unavailable_provider_error(trimmed))?;
-        let mut config =
-            config_from_entry(target).ok_or_else(|| unavailable_provider_error(trimmed))?;
-        if let Some(model) = pinned {
-            config.model = model.clone();
-            config.context_window_tokens = context_window_for_model(target, &model);
-        }
-        let Some(model) = model
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-        else {
-            return Ok(config);
-        };
-        validate_served_model(target, &model)?;
-        if model == config.model {
-            return Ok(config);
-        }
-        config.context_window_tokens = context_window_for_model(target, &model);
-        config.model = model;
-        Ok(config)
+        self.resolve_turn(id, model).map(|(config, _)| config)
     }
 
     /// Probe connectivity with one minimal request.
@@ -581,6 +572,21 @@ fn list_from_document(document: &Document) -> ProviderListResponse {
         compaction_threshold_tokens: threshold,
         context_window_tokens: window,
     }
+}
+
+fn vision_for_model(target: &ProviderEntry, model: &str) -> Option<bool> {
+    if is_speech_model(target, model) {
+        return None;
+    }
+    if model == target.model {
+        return target.supports_vision;
+    }
+    target
+        .models
+        .iter()
+        .flatten()
+        .find(|item| item.id == model)?
+        .supports_vision
 }
 
 fn unavailable_provider_error(id: Option<&str>) -> ArkError {

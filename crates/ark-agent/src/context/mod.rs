@@ -3,6 +3,7 @@
 pub mod checkpoint;
 pub mod completion;
 pub mod hygiene;
+mod recovery;
 pub mod replay;
 pub mod token;
 pub mod tool_output;
@@ -14,6 +15,7 @@ pub use completion::{
     MAX_AUTO_DELIVERY_ATTEMPTS, RECOVERY_MODEL_FAILURE_STREAK_LIMIT,
 };
 pub use hygiene::{HistoryHygiene, HygieneReport};
+pub use recovery::{project_user_message, Recovery};
 pub use replay::{model_history, model_history_with_user_index};
 pub use token::TokenEstimator;
 pub use tool_output::{

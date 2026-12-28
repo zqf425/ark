@@ -271,7 +271,7 @@ fn merge_runtime(
                 "provider service is not available in this build",
             )
         })?;
-        if providers.resolve_endpoint(provider_id.as_deref()).is_none() {
+        if !providers.endpoint_available(provider_id.as_deref()) {
             let message = provider_id
                 .as_deref()
                 .map(|id| format!("thread provider is unavailable: {id}"))

@@ -140,3 +140,7 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
 ## 子任务通知与日志查询（当前实现）
 
 EventSink::publish_child 带父回合标识，支持回退的持久宿主在同一写者内判断是否已失效并追加事件，失效返回 false。SessionStore::latest_child_run 按父会话与子任务读取最新权威行，默认由完整日志逆序查找。
+
+## 当前实现 · 回合输入边界
+
+ProviderService::endpoint_available 仅返回端点可用性。模型连接参数和凭据留在 provider 与调用模型的组合根之间。

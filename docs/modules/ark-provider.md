@@ -114,3 +114,7 @@ endpoint format 校验后写入 `ProviderConfig`。未知能力不发送显式 c
 发现以及失败后旧快照不变。`ProviderStore` 的单测宿主在 `service/store/tests/store_tests.rs`
 （经 `#[path]` 挂回 `store.rs` 的 `tests` 模块），`service/store/tests/speech.rs` 覆盖语音清单上限、默认选择、
 编程模型隔离和 0.4.6 迁移。
+
+## 当前实现 · 回合输入边界
+
+父回合通过 ProviderStore::resolve_turn 一次锁定同一份表，按显式覆盖、默认固定、登记模型的顺序选取模型，返回连接、窗口和识图声明。替换配置只影响下次解析。endpoint_available 仅检查可用性。

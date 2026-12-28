@@ -230,7 +230,7 @@
 - `POST /v1/subagents/config` 是子代理开关和并发上限的专用热更新入口，内部复用
   `ConfigPatch.subagents` 的校验、替换和持久化语义，并与 `/v1/runtime/config` 一样返回
   `ApplyResult`；不得路由到其他 split-config 占位 handler。
-- `PATCH /v1/threads/{id}` 写入 runtime 前必须通过 `ProviderService::resolve_endpoint` 校验显式
+- `PATCH /v1/threads/{id}` 写入 runtime 前必须通过 `ProviderService::endpoint_available` 校验显式
   provider，且非空 model 必须有可解析 provider；校验失败不得写入 store。覆盖字段按
   `merge_runtime` 的 `patch.or(current)` 逐项合并（本端点不支持经 PATCH 单项清空覆盖）；`autonomy`
   经 `Autonomy::parse` 校验，`reasoning_effort` 仅接受 `REASONING_EFFORTS`（`off|low|medium|high`），

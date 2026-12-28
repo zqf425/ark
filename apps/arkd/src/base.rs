@@ -22,8 +22,8 @@ use ark_contract::{
     WorkspaceStatus, WorkspaceView,
 };
 use ark_ports::{
-    FolderDialogService, LogDirectoryOpener, McpServerService, MemoryService, ModelEndpoint,
-    ProviderService, SkillService, Tool, WorkspaceService,
+    FolderDialogService, LogDirectoryOpener, McpServerService, MemoryService, ProviderService,
+    SkillService, Tool, WorkspaceService,
 };
 
 // ---------------------------------------------------------------------------
@@ -122,19 +122,8 @@ impl ProviderService for ProviderAdapter {
         self.inner.models(request).await
     }
 
-    fn resolve_endpoint(&self, id: Option<&str>) -> Option<ModelEndpoint> {
-        let config = self.inner.resolve(id)?;
-        Some(ModelEndpoint {
-            provider_id: config.provider_id,
-            model: config.model,
-            base_url: config.base_url,
-            api_key: config.api_key,
-            endpoint_format: config.endpoint_format.as_str().to_string(),
-            custom_endpoint: config.custom_endpoint,
-            max_tokens: config.max_tokens,
-            temperature: config.temperature,
-            reasoning_effort: config.reasoning_effort,
-        })
+    fn endpoint_available(&self, id: Option<&str>) -> bool {
+        self.inner.endpoint_available(id)
     }
 
     fn context_window_for(

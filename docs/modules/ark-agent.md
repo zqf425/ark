@@ -241,3 +241,7 @@ retry、`Usage`、模型失败/取消按 request id 关联，失败请求不补�
 （经 `#[path]` 挂回 `reactor.rs` 的 `tests` 模块），gate 与回归套件同目录并列；PendingGates 及其后的
 AG-03 以上回归住在 `reactor_descendant_tests.rs`，作为回归模块的 descendant 经 `use super::*` 复用
 私有 doubles；`reactor.rs` 与测试文件分别遵守单文件行数上限。
+
+## 当前实现 · 回合输入边界
+
+恢复链判定与重放由 context/recovery.rs 负责。由生命周期事件确认回答，按开场条目 ID 复用已重新授权的附件。压缩后只在模型历史中补回开场消息，保留后续 steer。

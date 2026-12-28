@@ -25,24 +25,6 @@ use std::sync::Arc;
 use crate::bus::UiCapability;
 use crate::tool::Tool;
 
-/// Provider table, resolved into a client config.
-///
-/// `api_key` travels in this struct because `arkd` is the only consumer and it
-/// builds the client immediately; it never reaches a log or an HTTP response.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ModelEndpoint {
-    pub provider_id: String,
-    pub model: String,
-    pub base_url: String,
-    pub api_key: String,
-    pub endpoint_format: String,
-    pub custom_endpoint: Option<String>,
-    pub max_tokens: Option<u32>,
-    pub temperature: Option<f32>,
-    /// Reasoning-effort override from the thread runtime settings.
-    pub reasoning_effort: Option<String>,
-}
-
 /// Model provider management (design §7.2 / §7.15).
 #[async_trait]
 pub trait ProviderService: Send + Sync {
@@ -83,9 +65,8 @@ pub trait ProviderService: Send + Sync {
         request: ProviderModelCatalogRequest,
     ) -> Result<ProviderModelCatalogResponse>;
 
-    /// Resolve the endpoint a turn should use. `None` when nothing usable is
-    /// configured, so `arkd` can fall back deliberately instead of guessing.
-    fn resolve_endpoint(&self, id: Option<&str>) -> Option<ModelEndpoint>;
+    /// Check an optional provider ID and return availability without exporting any credentials.
+    fn endpoint_available(&self, id: Option<&str>) -> bool;
 
     /// Context limits of one *effective model* (design §7.2).
     ///

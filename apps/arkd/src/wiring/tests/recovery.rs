@@ -1,6 +1,7 @@
-use super::super::turns::{prepare_user_message, Recovery};
+use super::super::turns::prepare_user_message;
 use super::*;
 use crate::attachment_seed::AttachmentSeed;
+use ark_agent::Recovery;
 use ark_contract::{ItemKind, ThreadItem};
 
 fn user(turn: TurnId, text: &str) -> ThreadItem {
@@ -180,57 +181,4 @@ fn explicit_turns_always_persist_their_user_text() {
         let (_, pending) = prepare_user_message(&source, &items, None, Default::default());
         assert_eq!(pending.unwrap().content, "again");
     }
-}
-
-/// A failed turn still leaves a `completed` assistant row: the reactor flushes
-/// every open stream item on the failure path. Counting that row as an answer
-/// suppressed nothing, so every recovery re-persisted the same request (one
-/// thread showed one question four times). Only a turn that reached
-/// `turn_completed` answers the request.
-#[test]
-fn a_failed_turns_assistant_fragment_does_not_count_as_an_answer() {
-    let failed_turn = TurnId::new();
-    let items = vec![
-        ark_contract::ThreadItem::new(failed_turn, ark_contract::ItemKind::UserMessage)
-            .with_text("same question")
-            .completed(),
-        ark_contract::ThreadItem::new(failed_turn, ark_contract::ItemKind::AssistantMessage)
-            .with_text("text flushed mid-stream")
-            .completed(),
-    ];
-    // The turn died on a model-request failure, so only other turns completed.
-    let completed: HashSet<TurnId> = HashSet::new();
-    assert!(!answered_after_last_user(&items, Some(&completed)));
-}
-
-/// The positive case keeps working: a completed turn's answer ends the request.
-#[test]
-fn a_completed_turns_answer_counts() {
-    let answered_turn = TurnId::new();
-    let items = vec![
-        ark_contract::ThreadItem::new(answered_turn, ark_contract::ItemKind::UserMessage)
-            .with_text("same question")
-            .completed(),
-        ark_contract::ThreadItem::new(answered_turn, ark_contract::ItemKind::AssistantMessage)
-            .with_text("the answer")
-            .completed(),
-    ];
-    let completed: HashSet<TurnId> = [answered_turn].into_iter().collect();
-    assert!(answered_after_last_user(&items, Some(&completed)));
-}
-
-/// An unreadable interaction log falls forward: the status-only rule may
-/// re-persist a bubble, but it never drops the user's request.
-#[test]
-fn an_unreadable_log_falls_back_to_the_status_rule() {
-    let turn = TurnId::new();
-    let items = vec![
-        ark_contract::ThreadItem::new(turn, ark_contract::ItemKind::UserMessage)
-            .with_text("question")
-            .completed(),
-        ark_contract::ThreadItem::new(turn, ark_contract::ItemKind::AssistantMessage)
-            .with_text("an answer")
-            .completed(),
-    ];
-    assert!(answered_after_last_user(&items, None));
 }

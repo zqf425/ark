@@ -3,8 +3,8 @@
 use super::history::conversation_history;
 use super::tools::{build_child_tools, build_tools};
 use super::turns::{
-    abort_interrupted_turns, answered_after_last_user, completion_inbox, finish_parent_turn,
-    gate_broker_for_turn, gates_for_turn, user_message_with_attachments,
+    abort_interrupted_turns, completion_inbox, finish_parent_turn, gate_broker_for_turn,
+    gates_for_turn, user_message_with_attachments,
 };
 use super::*;
 

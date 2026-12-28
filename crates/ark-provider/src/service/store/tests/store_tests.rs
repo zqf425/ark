@@ -968,3 +968,27 @@ fn the_store_is_send_and_sync() {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<ProviderStore>();
 }
+
+#[test]
+fn turn_captures_model_window_and_vision_before_provider_replacement() {
+    let dir = temp_dir("turn-provider-snapshot");
+    let store = store(&dir);
+    let mut item = entry("p", Some("sk-1234567890abcdef"));
+    item.context_window_tokens = Some(128_000);
+    item.supports_vision = Some(true);
+    store.upsert(item.clone(), true).unwrap();
+    let (first, first_vision) = store.resolve_turn(None, None).unwrap();
+    item.context_window_tokens = Some(8_000);
+    item.supports_vision = Some(false);
+    store.upsert(item, true).unwrap();
+    assert_eq!(
+        (first.context_window_tokens, first_vision),
+        (Some(128_000), Some(true))
+    );
+    let (next, next_vision) = store.resolve_turn(None, None).unwrap();
+    assert_eq!(
+        (next.context_window_tokens, next_vision),
+        (Some(8_000), Some(false))
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

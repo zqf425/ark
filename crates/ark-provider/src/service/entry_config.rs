@@ -7,6 +7,16 @@
 use ark_contract::ProviderEntry;
 use ark_llm::{EndpointFormat, ProviderConfig};
 
+/// Check a stored entry without copying secrets into a temporary client config.
+pub(super) fn usable(entry: &ProviderEntry) -> bool {
+    entry.enabled
+        && crate::domain::speech::has_chat_model(entry)
+        && entry
+            .api_key
+            .as_deref()
+            .is_some_and(|key| !key.trim().is_empty())
+}
+
 /// Build a usable [`ProviderConfig`], or `None` when the entry could not serve a
 /// request.
 ///
@@ -14,17 +24,11 @@ use ark_llm::{EndpointFormat, ProviderConfig};
 /// caller must not fall back to an empty key — that turns a configuration
 /// mistake into a confusing 401 from the provider.
 pub fn config_from_entry(entry: &ProviderEntry) -> Option<ProviderConfig> {
-    if !entry.enabled {
+    if !usable(entry) {
         return None;
     }
     let model = entry.model.trim();
-    if !crate::domain::speech::has_chat_model(entry) {
-        return None;
-    }
-    let api_key = entry.api_key.as_deref().unwrap_or("").trim();
-    if api_key.is_empty() {
-        return None;
-    }
+    let api_key = entry.api_key.as_deref()?.trim();
     let format = EndpointFormat::parse(&entry.endpoint_format).unwrap_or_default();
     let mut config = ProviderConfig::new(entry.id.clone(), model)
         .with_base_url(entry.base_url.trim())

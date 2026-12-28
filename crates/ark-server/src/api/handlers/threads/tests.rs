@@ -4,9 +4,7 @@ use super::*;
 use ark_common::{ChildId, TurnId};
 use ark_config::{ConfigStore, RuntimeConfig};
 use ark_obs::UsageRecorder;
-use ark_ports::{
-    BaseServices, ModelEndpoint, ProviderService, SessionStore, ThreadMeta, ToolRegistryPort,
-};
+use ark_ports::{BaseServices, ProviderService, SessionStore, ThreadMeta, ToolRegistryPort};
 use ark_store::{FileSessionStore, StoreConfig};
 use axum::extract::{Path, State};
 
@@ -106,18 +104,8 @@ impl ProviderService for Providers {
         unreachable!("not used by this test")
     }
 
-    fn resolve_endpoint(&self, id: Option<&str>) -> Option<ModelEndpoint> {
-        (id == Some("known")).then(|| ModelEndpoint {
-            provider_id: "known".to_string(),
-            model: "model".to_string(),
-            base_url: "https://example.invalid".to_string(),
-            api_key: "secret".to_string(),
-            endpoint_format: "openai".to_string(),
-            custom_endpoint: None,
-            max_tokens: None,
-            temperature: None,
-            reasoning_effort: None,
-        })
+    fn endpoint_available(&self, id: Option<&str>) -> bool {
+        id == Some("known")
     }
 
     fn context_window_for(
