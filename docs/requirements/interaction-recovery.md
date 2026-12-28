@@ -30,7 +30,11 @@
 
 ## 当前实现
 
-`ThreadDetail.runtime_snapshot` 返回当前 `TurnRegistry` 的 active turn，以及由 interaction 窄事件查询和 live
+回合预留期间仍阻止竞争启动与工作区变更。线程详情、恢复接口和回合查询在执行任务接管前不向客户端
+暴露可操作的回合，提前提交的更正不能得到 202，子任务通知保留在持久收件箱。
+预留取消无需客户端等待不会产生的终态事件。
+
+`ThreadDetail.runtime_snapshot` 返回当前 `TurnRegistry` 已交接的 active turn，以及由 interaction 窄事件查询和 live
 waiter id 交集得到的待处理 gate。web 在 detail 的 `last_seq` 建立 SSE 前 seed 该快照；后续状态仍由 SSE
 terminal/resolved 事件推进。事件日志仍是唯一持久化真源，已含 `turn_*`、`approval_*`、`user_input_*`
 与 `turn_steered`。

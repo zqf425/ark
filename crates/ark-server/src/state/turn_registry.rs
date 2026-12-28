@@ -70,11 +70,14 @@ impl TurnRegistryState {
 }
 
 struct TurnSlot {
+    /// Reservations block competing starts, deletion and workspace changes
+    /// before there is a supervisor responsible for accepting input.
+    dispatched: bool,
     summary: TurnSummary,
     cancel: CancelToken,
     steering: Arc<SteerQueue>,
     notice: Arc<NoticeQueue>,
-    /// False once the reactor has stopped staging. The slot stays registered
+    /// False while preparing and once the reactor stops staging. The slot stays registered
     /// until hooks finish, but steer/notice injection must stop accepting work.
     accepting_input: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -144,6 +147,27 @@ impl TurnRegistry {
         turn_id: TurnId,
         cancel: CancelToken,
     ) -> Option<TurnRegistration> {
+        self.register(thread_id, turn_id, cancel, true)
+    }
+
+    /// Reserve a ThreadId and TurnId with a CancelToken. Returns an exclusive
+    /// TurnRegistration that remains invisible until its worker takes over.
+    pub(crate) fn try_reserve(
+        &self,
+        thread_id: ThreadId,
+        turn_id: TurnId,
+        cancel: CancelToken,
+    ) -> Option<TurnRegistration> {
+        self.register(thread_id, turn_id, cancel, false)
+    }
+
+    fn register(
+        &self,
+        thread_id: ThreadId,
+        turn_id: TurnId,
+        cancel: CancelToken,
+        dispatched: bool,
+    ) -> Option<TurnRegistration> {
         let mut guard = self.lock();
         if guard.shutting_down {
             return None;
@@ -161,10 +185,11 @@ impl TurnRegistry {
         };
         let steering = Arc::new(SteerQueue::new());
         let notice = Arc::new(NoticeQueue::new());
-        let accepting_input = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let accepting_input = Arc::new(std::sync::atomic::AtomicBool::new(dispatched));
         guard.slots.insert(
             turn_id,
             TurnSlot {
+                dispatched,
                 summary: summary.clone(),
                 cancel,
                 steering: Arc::clone(&steering),
@@ -182,6 +207,43 @@ impl TurnRegistry {
             notice,
             input_open: accepting_input,
         })
+    }
+
+    /// Commit the worker handoff for a reserved ThreadId and TurnId.
+    /// Returns false if cancellation, shutdown or a different slot won.
+    pub(crate) fn activate(&self, thread_id: ThreadId, turn_id: TurnId) -> bool {
+        let mut guard = self.lock();
+        if guard.shutting_down {
+            return false;
+        }
+        let Some(slot) = guard.slots.get_mut(&turn_id) else {
+            return false;
+        };
+        if slot.summary.thread_id != thread_id
+            || slot.dispatched
+            || slot.summary.ended_at.is_some()
+            || slot.cancel.is_cancelled()
+        {
+            return false;
+        }
+        slot.dispatched = true;
+        slot.accepting_input
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        true
+    }
+
+    /// Return the active TurnSummary for ThreadId only after dispatch.
+    /// Lifecycle exclusion continues to use active_for, including reservations.
+    pub(crate) fn dispatched_for(&self, thread_id: ThreadId) -> Option<TurnSummary> {
+        self.lock()
+            .slots
+            .values()
+            .find(|slot| {
+                slot.dispatched
+                    && slot.summary.thread_id == thread_id
+                    && slot.summary.ended_at.is_none()
+            })
+            .map(|slot| slot.summary.clone())
     }
 
     /// Close the registration gate under the same lock as slot insertion.
@@ -262,6 +324,7 @@ impl TurnRegistry {
         self.lock()
             .slots
             .get(&turn_id)
+            .filter(|slot| slot.dispatched)
             .map(|slot| slot.summary.clone())
     }
 
@@ -330,7 +393,7 @@ impl TurnRegistry {
         self.lock()
             .slots
             .get(&turn_id)
-            .filter(|slot| slot.summary.ended_at.is_none())
+            .filter(|slot| slot.dispatched && slot.summary.ended_at.is_none())
             .map(|slot| Arc::clone(&slot.steering))
     }
 
@@ -346,7 +409,7 @@ impl TurnRegistry {
     ) -> std::result::Result<TurnSummary, SteerError> {
         let guard = self.lock();
         let slot = guard.slots.get(&turn_id).ok_or(SteerError::NotFound)?;
-        if slot.summary.thread_id != thread_id {
+        if !slot.dispatched || slot.summary.thread_id != thread_id {
             return Err(SteerError::NotFound);
         }
         if slot.summary.ended_at.is_some()

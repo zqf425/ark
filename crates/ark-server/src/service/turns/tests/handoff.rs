@@ -336,3 +336,101 @@ async fn handoff_goal_cancellation_preserves_an_explicit_edit() {
     assert!(state.turns.active_for(id).is_none());
     assert_eq!(state.turns_completed(), 0);
 }
+
+#[tokio::test]
+async fn handoff_preparing_turn_is_exclusive_but_cannot_lose_an_accepted_correction() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, gate) = fixture(dir.path());
+    let id = state
+        .store
+        .create_thread("New thread")
+        .await
+        .unwrap()
+        .thread_id;
+    gate.rename.enable();
+    let mut start = Box::pin(start_turn(&state, id, "draft".into(), vec![]));
+    tokio::select! {
+        _ = &mut start => panic!("turn should still be preparing"),
+        result = timeout(Duration::from_secs(3), gate.rename.entered.notified()) => result.unwrap(),
+    }
+    let turn = state.turns.active_for(id).unwrap().turn_id;
+    let detail = crate::service::threads::parent_detail(&state, id)
+        .await
+        .unwrap();
+    assert_eq!(
+        state.turns.active(),
+        1,
+        "workspace switching must remain blocked"
+    );
+    assert!(state.turns.registration_busy(id));
+    assert!(state
+        .turns
+        .try_register(id, TurnId::new(), CancelToken::new())
+        .is_none());
+    let steer = state
+        .turns
+        .enqueue_steering(id, turn, "must not disappear", vec![]);
+    let accepted = state.turns.enqueue_child_notice(
+        id,
+        ark_ports::NoticeEntry {
+            text: "child".into(),
+            notification_ids: vec!["child".into()],
+        },
+    );
+    assert!(
+        steer.is_err(),
+        "preparing slot accepted a correction without a worker"
+    );
+    assert!(!accepted, "child completion must use its durable inbox");
+    assert!(detail.runtime_snapshot.active_turn.is_none());
+    assert!(!detail.summary.running);
+    assert!(state.turns.get(turn).is_none());
+    assert!(state.turns.steering_for(turn).is_none());
+    drop(start);
+    assert_eq!(state.turns.active(), 0);
+    assert!(state.store.replay_events(id, 0).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn handoff_preparing_turn_opens_inputs_only_after_dispatch() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut state, gate) = fixture(dir.path());
+    state.runner = Arc::new(HoldingRunner {
+        started: Arc::new(tokio::sync::Notify::new()),
+    });
+    let id = state
+        .store
+        .create_thread("New thread")
+        .await
+        .unwrap()
+        .thread_id;
+    gate.rename.enable();
+    let mut start = Box::pin(start_turn(&state, id, "work".into(), vec![]));
+    tokio::select! {
+        _ = &mut start => panic!("expected title barrier"),
+        result = timeout(Duration::from_secs(3), gate.rename.entered.notified()) => result.unwrap(),
+    }
+    let turn = state.turns.active_for(id).unwrap().turn_id;
+    assert!(state.turns.get(turn).is_none());
+    gate.rename.disable();
+    gate.rename.resume();
+    assert_eq!(start.await.unwrap().turn_id, turn);
+    let detail = crate::service::threads::parent_detail(&state, id)
+        .await
+        .unwrap();
+    assert_eq!(detail.runtime_snapshot.active_turn.unwrap().turn_id, turn);
+    assert!(state.turns.get(turn).is_some());
+    assert!(state
+        .turns
+        .enqueue_steering(id, turn, "next", vec![])
+        .is_ok());
+    assert!(state.turns.enqueue_child_notice(
+        id,
+        ark_ports::NoticeEntry {
+            text: "child".into(),
+            notification_ids: vec!["child".into()],
+        }
+    ));
+    state.turns.cancel_active(id, turn).unwrap();
+    wait_until_settled(&state, turn).await;
+}

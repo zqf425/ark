@@ -69,7 +69,7 @@ impl Reservation {
         turn: TurnId,
         cancel: CancelToken,
     ) -> Option<Self> {
-        let registration = registry.try_register(thread, turn, cancel.clone())?;
+        let registration = registry.try_reserve(thread, turn, cancel.clone())?;
         Some(Self {
             registry: Arc::clone(registry),
             registration,
@@ -87,12 +87,12 @@ impl Reservation {
     /// Hand a TurnSource, Vec<AttachmentId> and goal flag to the supervisor.
     /// Returns StartedTurn for callers that observe completion after admission.
     pub(super) fn dispatch(
-        mut self,
+        &mut self,
         state: &AppState,
         source: TurnSource,
         attachment_ids: Vec<AttachmentId>,
         goal: bool,
-    ) -> StartedTurn {
+    ) -> Result<StartedTurn> {
         let slot = &self.registration;
         let job = TurnJob {
             thread_id: slot.summary.thread_id,
@@ -104,12 +104,20 @@ impl Reservation {
             input_open: Arc::clone(&slot.input_open),
             attachment_ids,
         };
+        // No await between publishing the slot and spawning its owner: a
+        // caller dropping its future cannot strand a newly accepted steer.
+        if !self.registry.activate(job.thread_id, job.turn_id) {
+            if state.is_shutting_down() {
+                return Err(registration_error(state, job.thread_id));
+            }
+            return Err(ArkError::conflict("turn cancelled before dispatch"));
+        }
         let done = spawn_registered(state.clone(), job, goal);
         self.handed_off = true;
-        StartedTurn {
+        Ok(StartedTurn {
             summary: slot.summary.clone(),
             done,
-        }
+        })
     }
 }
 
@@ -157,7 +165,7 @@ pub(crate) async fn start_continuation(
     {
         return false;
     }
-    let reserved = {
+    let mut reserved = {
         let _gate = state.workspace_gate.lock().await;
         if cancel.is_cancelled()
             || !state.continuations.is_current(thread, generation)
@@ -172,6 +180,6 @@ pub(crate) async fn start_continuation(
         state.continuations.finish(thread, generation);
         slot
     };
-    reserved.dispatch(state, source, Vec::new(), false);
+    let _ = reserved.dispatch(state, source, Vec::new(), false);
     false
 }

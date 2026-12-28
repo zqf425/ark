@@ -308,7 +308,7 @@ impl GoalLaunch {
     }
 
     async fn commit_inner(
-        self,
+        mut self,
         state: &AppState,
         guard: OwnedMutexGuard<()>,
         reply: &mut tokio::sync::oneshot::Sender<Result<()>>,
@@ -334,7 +334,13 @@ impl GoalLaunch {
             self.compensate(state).await?;
             return Err(conflict("goal cancelled before dispatch"));
         }
-        self.reserved.dispatch(state, self.source, vec![], true);
+        if let Err(error) = self
+            .reserved
+            .dispatch(state, self.source.clone(), vec![], true)
+        {
+            self.compensate(state).await?;
+            return Err(error);
+        }
         Ok(())
     }
 
