@@ -147,6 +147,7 @@ name = "ark-desktop"
 version = "0.4.6"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "cc",
  "cpal",
  "reqwest 0.12.28",
