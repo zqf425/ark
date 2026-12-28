@@ -56,7 +56,8 @@ React web ── HTTP/SSE ── ark-server ── ports ── ark-agent
 Tauri desktop ── 管理本地 arkd 进程 ── React web（同一 HTTP/SSE 边界）
 ```
 
-- `ark-server` 仅是 HTTP/SSE 边界，不包含领域分支。
+- `ark-server/api` 负责鉴权、协议、错误映射与 SSE 编码。回合准入、交接与结果等待由
+  `ark-server/service` 编排，HTTP、IM、定时任务与内部续跑共用。模型决策仍归 `ark-agent`。
 - `ark-agent` 只认识端口，不认识 axum、文件、SQLite、provider 或具体工具。
 - `arkd` 是唯一组合根，允许依赖所有实现，但只负责显式装配。
 - `web` 只消费生成契约和 typed client；不重复后端语义。
@@ -118,11 +119,14 @@ HTTP 路由 + 设置页）。
 - 每个回合和子任务都有唯一终态；panic、取消、写入失败和 shutdown 都要收敛。
 - `events.jsonl` 与 `children/runs.jsonl` 是权威记录；索引只可辅助查询。
 - SSE 快照、水位和 live 订阅在同一序列化点建立；序号严格递增，压缩引起的跳跃必须有持久化标记。
+- 父子会话正文与订阅起点由会话 writer 一次读取。用量快照有独立覆盖水位，不能推进正文事件游标。
 - 同一数据目录只有一个写进程；同父目录的 child 写、删、重建使用相同父级锁。
 
 ### 6.3 插件和能力总线
 
 - `plugin_id` 由宿主签发且不可伪造；日志、配置、凭据、KV、文件、缓存、MCP 工具和配额按其隔离。
+- 父子工具表保留各自内置项，共享由 `ark-tool` 托管的动态目录。插件宿主和 MCP 注册表各自
+  发布和撤销其来源。目录快照绑定原工具身份，重装同名工具不能继承旧请求的授权。
 - 插件不自建 HTTP client、MCP server 或界面容器；跨插件调用经 MCP 总线并接受声明、深度和循环校验。
 - 安全策略、授权、审计与资源上限永远由内核强制，服务实现只能提供能力。
 - **当前实现**：`EventKind`/session log/SSE 只承载已发生的事实；组合根装配 `NoHooks`，插件拿不到

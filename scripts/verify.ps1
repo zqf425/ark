@@ -358,7 +358,6 @@ function Invoke-WebChecks {
     Invoke-CheckedNative npm @('--prefix', 'web', 'test')
     Invoke-CheckedNative npm @('--prefix', 'web', 'run', 'typecheck')
     Invoke-CheckedNative npm @('--prefix', 'web', 'run', 'check:rules')
-    Invoke-CheckedNative node @('--test', 'web/scripts/check-feature-imports.test.mjs')
     Invoke-CheckedNative npm @('--prefix', 'web', 'run', 'build')
 }
 

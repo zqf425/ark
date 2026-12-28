@@ -27,7 +27,7 @@
 - `.github/workflows/verify.yml` 在 Windows MSVC 工具链上执行 core、契约与 web 检查，并用独立 Windows
   desktop job 通过同一脚本执行 Rust host `cargo check`、Node 宿主测试和 Vite 生产构建。
 - [影响矩阵](../../scripts/change-impact.json) 覆盖工作区 22 个 crate、2 个 app 和 Web。
-  `areas` 指向本模块设计和最小验证命令，`scenarios` 补充动态工具、会话回放及用量合并的跨模块入口。
+  `areas` 指向本模块设计和最小验证命令，`scenarios` 补充动态工具、供应商协议、运行时事件、会话回放及用量合并的跨模块入口。
   只读查询不执行列出的验证命令。修改前仍需阅读实际受影响模块的设计。
 - core 在全仓编译前运行矩阵自检、导航夹具与 `ark-common` 的依赖方向测试。
   本地和 CI 都复用 `scripts/verify.ps1 -Scope core`。
@@ -83,6 +83,8 @@ node scripts/check-change-impact.mjs --json apps/arkd/src/wiring/mod.rs web/src/
 - `verify.ps1` 的每个 scope 必须可独立运行，CI 使用同一脚本而不是重复编写命令。
 - 契约 scope 执行 TypeScript 导出并验证生成物无漂移；web 与 desktop scope 保留各自真实构建/测试，并分别强制执行 typecheck 与 Rust host `cargo check`；core 的严格 Clippy 失败会直接阻断 CI。
 - `node --test scripts/code-size.test.mjs` 验证阈值、换行、分类、生成目录、函数和 Git 部分暂存。
+- `npm --prefix web test` 通过 Vitest 运行跨功能引用规则夹具，覆盖深层导入、类型引用、
+  动态导入与循环依赖。`npm --prefix web run check:rules` 对实际生产代码执行同一规则。
 - `node --test scripts/change-impact.test.mjs` 用真实项目和临时工作区校验路径、文档、命令、
   元数据及 CI 接线。未覆盖成员、同前缀误匹配、缺失设计或空白命令均失败。
 - `cargo test -p ark-common --test dependency_direction` 校验普通依赖许可，覆盖重命名、平台、

@@ -26,7 +26,7 @@
 | `ark-skills` | [ark-skills.md](ark-skills.md) | Skill 发现与激活 |
 | `ark-workspace` | [ark-workspace.md](ark-workspace.md) | 工作区检查与 Git 状态 |
 | `ark-obs` | [ark-obs.md](ark-obs.md) | tracing 与用量聚合 |
-| `ark-server` | [ark-server.md](ark-server.md) | HTTP/SSE 边界与优雅停机 |
+| `ark-server` | [ark-server.md](ark-server.md) | HTTP/SSE 边界、回合准入与交接、优雅停机 |
 | `ark-schedule` | [ark-schedule.md](ark-schedule.md) | 定时任务调度域 |
 | `ark-im` | [ark-im.md](ark-im.md) | IM 渠道平台适配（Telegram/飞书/微信） |
 | `ark-studio` | [ark-studio.md](ark-studio.md) | UI 自动化领域模型（计划中） |
