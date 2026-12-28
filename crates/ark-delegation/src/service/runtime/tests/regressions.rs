@@ -190,6 +190,38 @@ impl EventSink for CompletionGateSink {
     }
 }
 
+#[tokio::test]
+async fn cancelled_waiters_cannot_receive_slots_while_publishing_completion() {
+    let harness = harness_async(FakeExecutor::new("done"), (true, 1, 1)).await;
+    let sink = Arc::new(CompletionGateSink::new(harness.store.clone()));
+    let runtime = DelegationRuntime::new(
+        harness.store.clone(),
+        sink.clone(),
+        harness.runtime.core.policy.clone(),
+        harness.executor.clone(),
+    );
+    let mut completions = runtime.subscribe_completions();
+    let gate = &runtime.core.slot_gate;
+    let held = gate.acquire(1, 1).await.unwrap();
+    let child = runtime
+        .delegate_background(harness.request("queued"))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while runtime.queued_count() == 0 {
+            tokio::task::yield_now().await;
+        }
+        assert!(runtime.abort(child));
+        sink.entered.notified().await;
+        drop(held);
+        assert_eq!(gate.active(), 0, "the cancelled run took the freed slot");
+        sink.release.notify_one();
+        assert_eq!(completions.recv().await.unwrap(), harness.parent);
+    })
+    .await
+    .expect("the queued cancellation must publish its completion");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_old_run_cleanup_does_not_remove_a_resumed_runs_handle() {
     let dir = tempfile::tempdir().unwrap();

@@ -38,6 +38,13 @@ struct Inner {
     waiters: VecDeque<oneshot::Sender<SlotGuard>>,
 }
 
+impl Inner {
+    fn live_queue_len(&mut self) -> usize {
+        self.waiters.retain(|waiter| !waiter.is_closed());
+        self.waiters.len()
+    }
+}
+
 /// Slot gate shared by every child spawn in the process.
 pub struct SlotGate {
     inner: Mutex<Inner>,
@@ -67,7 +74,7 @@ impl SlotGate {
 
     /// Children waiting for a slot right now.
     pub fn queued(&self) -> usize {
-        self.lock().waiters.len()
+        self.lock().live_queue_len()
     }
 
     /// Take a slot, waiting in the queue if all slots are busy.
@@ -82,12 +89,14 @@ impl SlotGate {
             if inner.active < limit {
                 inner.active += 1;
                 None
-            } else if inner.waiters.len() < max_queued {
+            } else {
+                // Only scan for cancelled waiters when the queue looks full.
+                if inner.waiters.len() >= max_queued && inner.live_queue_len() >= max_queued {
+                    return Err(acquire_error(limit, max_queued));
+                }
                 let (tx, rx) = oneshot::channel();
                 inner.waiters.push_back(tx);
                 Some(rx)
-            } else {
-                return Err(acquire_error(limit, max_queued));
             }
         };
 
@@ -223,6 +232,22 @@ mod tests {
         let again = gate.acquire(1, 4).await.unwrap();
         assert_eq!(gate.active(), 1);
         drop(again);
+    }
+
+    #[tokio::test]
+    async fn cancelled_waiters_free_queue_capacity_before_any_slot_is_released() {
+        let gate = Arc::new(SlotGate::new());
+        let _held = gate.acquire(1, 1).await.unwrap();
+        // Poll each acquire to Pending, then drop it without releasing the slot.
+        // The second waiter must fit even if nobody queried the queue length.
+        for _ in 0..2 {
+            tokio::select! {
+                biased;
+                result = gate.acquire(1, 1) => panic!("expected to queue, got {result:?}"),
+                _ = std::future::ready(()) => {}
+            }
+        }
+        assert_eq!(gate.queued(), 0);
     }
 
     #[tokio::test]

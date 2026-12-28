@@ -337,14 +337,11 @@ impl RuntimeCore {
         let limit = policy.max_concurrency.max(1);
         let max_queued = policy.max_queued;
 
-        let cancel = Arc::clone(&ctx.cancel);
-
-        // Claim a slot, but let an abort win while we wait. Dropping a pending
-        // acquire is safe: the gate skips waiters whose receiver went away.
-        let acquire = self.slot_gate.acquire(limit as usize, max_queued as usize);
-        tokio::pin!(acquire);
+        // Let select own the waiter so cancellation drops its receiver before
+        // terminal I/O. Otherwise a transfer can park a slot in the receiver
+        // while the cancelled child is retrying its completion notification.
         let guard = tokio::select! {
-            acquired = &mut acquire => match acquired {
+            acquired = self.slot_gate.acquire(limit as usize, max_queued as usize) => match acquired {
                 Ok(guard) => guard,
                 Err(err) => {
                     self.remove_handle(child, &handle);
@@ -360,7 +357,7 @@ impl RuntimeCore {
                     return Err(err);
                 }
             },
-            _ = cancel.cancelled() => {
+            _ = ctx.cancel.cancelled() => {
                 self.remove_handle(child, &handle);
                 let aborted = self
                     .finish(
