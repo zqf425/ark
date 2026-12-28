@@ -55,12 +55,17 @@ impl std::fmt::Debug for ServerEgress {
 }
 
 impl ServerEgress {
-    /// Register the server's egress grant and split its headers.
-    pub(crate) fn new(bus: Arc<HttpBus>, entry: &McpServerEntry) -> Result<Arc<Self>> {
+    /// Register a server entry on the shared HTTP bus with the host version
+    /// (`&str`), returning a shared egress adapter or an invalid grant error.
+    pub(crate) fn new(
+        bus: Arc<HttpBus>,
+        entry: &McpServerEntry,
+        product_version: &str,
+    ) -> Result<Arc<Self>> {
         let url = endpoint_url(entry)?;
         let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
         let plugin_id = egress_plugin_id(&entry.id);
-        bus.register_plugin(&plugin_id, env!("CARGO_PKG_VERSION"), &[host])?;
+        bus.register_plugin(&plugin_id, product_version, &[host])?;
 
         let mut headers = HeaderMap::new();
         let mut credential = None;

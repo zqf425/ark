@@ -50,10 +50,10 @@ fn transport_error(message: impl Into<String>) -> ArkError {
     ArkError::new(ArkErrorCode::ToolExecutionFailed, message)
 }
 
-fn base_info() -> serde_json::Value {
+fn base_info(product_version: &str) -> serde_json::Value {
     serde_json::json!({
         "channel_version": "2.4.3",
-        "bot_agent": concat!("ark/", env!("CARGO_PKG_VERSION")),
+        "bot_agent": format!("ark/{product_version}"),
     })
 }
 
@@ -112,6 +112,7 @@ fn text_from_items(item_list: &serde_json::Value) -> Option<String> {
 }
 
 pub struct WeixinTransport {
+    base_info: serde_json::Value,
     client: reqwest::Client,
     token: String,
     base_url: String,
@@ -125,14 +126,18 @@ pub struct WeixinTransport {
 }
 
 impl WeixinTransport {
+    /// Create a `WeixinTransport` with a governed HTTP client, token and owner
+    /// strings, optional base URL and cursor strings, and the host version (`&str`).
     pub fn new(
         client: reqwest::Client,
         token: String,
         base_url: Option<String>,
         owner_user_id: String,
         cursor: Option<String>,
+        product_version: &str,
     ) -> Self {
         Self {
+            base_info: base_info(product_version),
             client,
             token,
             base_url: base_url
@@ -254,7 +259,7 @@ impl crate::ImTransport for WeixinTransport {
                 .unwrap_or_default();
             let payload = serde_json::json!({
                 "get_updates_buf": cursor,
-                "base_info": base_info(),
+                "base_info": self.base_info,
             });
             match self
                 .post("ilink/bot/getupdates", payload, REQUEST_TIMEOUT)
@@ -331,7 +336,7 @@ impl crate::ImTransport for WeixinTransport {
             }
             self.post(
                 "ilink/bot/sendmessage",
-                serde_json::json!({ "msg": msg, "base_info": base_info() }),
+                serde_json::json!({ "msg": msg, "base_info": self.base_info }),
                 REST_TIMEOUT,
             )
             .await?;
@@ -344,7 +349,7 @@ impl crate::ImTransport for WeixinTransport {
         // from the QR login is the identity the channel enforces anyway.
         let payload = serde_json::json!({
             "get_updates_buf": "",
-            "base_info": base_info(),
+            "base_info": self.base_info,
         });
         self.post("ilink/bot/getupdates", payload, Duration::from_secs(5))
             .await?;
@@ -490,11 +495,8 @@ mod tests {
 
     #[test]
     fn bot_agent_tracks_the_ark_version_without_changing_the_protocol() {
-        let info = base_info();
-        assert_eq!(
-            info["bot_agent"],
-            format!("ark/{}", env!("CARGO_PKG_VERSION"))
-        );
+        let info = base_info("9.8.7-beta.1");
+        assert_eq!(info["bot_agent"], "ark/9.8.7-beta.1");
         assert_eq!(info["channel_version"], "2.4.3");
     }
 

@@ -27,6 +27,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 // fixtures
 // ---------------------------------------------------------------------------
 
+fn registry_at(dir: PathBuf) -> McpServerRegistry {
+    McpServerRegistry::new(dir, "9.8.7")
+}
+
 fn temp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("ark-mcp-servers-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -79,6 +83,7 @@ fn tool_ctx() -> ToolContext {
 /// Loopback MCP server exposing `echo` and a failing `boom` tool.
 struct MockMcp {
     url: String,
+    identities: Arc<Mutex<Vec<(String, String)>>>,
     stop: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
@@ -90,6 +95,8 @@ impl MockMcp {
         listener.set_nonblocking(true).expect("nonblocking");
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
+        let identities = Arc::new(Mutex::new(Vec::new()));
+        let recorded = identities.clone();
         let handle = std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
@@ -98,8 +105,9 @@ impl MockMcp {
                         // accept loop block for the duration of a request, so a
                         // client that opened a second connection could time out
                         // and the test failed intermittently.
+                        let recorded = recorded.clone();
                         std::thread::spawn(move || {
-                            let _ = serve(stream);
+                            let _ = serve(stream, &recorded);
                         });
                     }
                     Err(err) if err.kind() == ErrorKind::WouldBlock => {
@@ -111,6 +119,7 @@ impl MockMcp {
         });
         Self {
             url: format!("http://{addr}/mcp"),
+            identities,
             stop,
             handle: Some(handle),
         }
@@ -126,7 +135,7 @@ impl Drop for MockMcp {
     }
 }
 
-fn serve(mut stream: TcpStream) -> std::io::Result<()> {
+fn serve(mut stream: TcpStream, recorded: &Mutex<Vec<(String, String)>>) -> std::io::Result<()> {
     stream.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
     let mut raw = Vec::new();
     let mut chunk = [0u8; 2048];
@@ -155,6 +164,21 @@ fn serve(mut stream: TcpStream) -> std::io::Result<()> {
         body.extend_from_slice(&chunk[..read]);
     }
     let payload = String::from_utf8_lossy(&body).to_string();
+    if let Ok(request) = serde_json::from_str::<serde_json::Value>(&payload) {
+        if request["method"] == "initialize" {
+            let version = request["params"]["clientInfo"]["version"]
+                .as_str()
+                .unwrap_or_default();
+            let agent = head
+                .lines()
+                .find_map(|s| s.strip_prefix("user-agent:"))
+                .unwrap_or_default();
+            recorded
+                .lock()
+                .unwrap()
+                .push((version.into(), agent.trim().into()));
+        }
+    }
     let response = respond(&payload);
     write!(
         stream,
@@ -257,7 +281,7 @@ fn call(id: serde_json::Value, message: &serde_json::Value) -> String {
 
 #[test]
 fn upsert_rejects_bad_ids_commands_and_urls() {
-    let registry = McpServerRegistry::new(temp_dir("validation"));
+    let registry = registry_at(temp_dir("validation"));
 
     for bad in ["", "  ", "has space", "star*", "a/b"] {
         let err = registry.upsert(stdio_entry(bad, "cmd")).unwrap_err();
@@ -289,7 +313,7 @@ fn upsert_rejects_bad_ids_commands_and_urls() {
 #[test]
 fn upsert_persists_without_bom_and_reloads_identically() {
     let dir = temp_dir("persist");
-    let registry = McpServerRegistry::new(dir.clone());
+    let registry = registry_at(dir.clone());
     let mut entry = stdio_entry("jira", "npx");
     entry.args = vec!["-y".to_string(), "jira-mcp".to_string()];
     registry.upsert(entry.clone()).unwrap();
@@ -303,7 +327,7 @@ fn upsert_persists_without_bom_and_reloads_identically() {
     );
     assert_eq!(bytes.last(), Some(&b'\n'));
 
-    let reloaded = McpServerRegistry::new(dir);
+    let reloaded = registry_at(dir);
     let views = reloaded.list().servers;
     assert_eq!(views.len(), 1);
     assert_eq!(views[0].id, "jira");
@@ -317,7 +341,7 @@ fn upsert_persists_without_bom_and_reloads_identically() {
 #[test]
 fn list_never_echoes_secret_values() {
     let dir = temp_dir("redaction");
-    let registry = McpServerRegistry::new(dir);
+    let registry = registry_at(dir);
     let mut entry = stdio_entry("secretive", "npx");
     entry
         .env
@@ -349,7 +373,7 @@ fn list_never_echoes_secret_values() {
 #[test]
 fn upserting_the_same_id_updates_in_place() {
     let dir = temp_dir("upsert");
-    let registry = McpServerRegistry::new(dir);
+    let registry = registry_at(dir);
     registry.upsert(stdio_entry("dup", "npx")).unwrap();
     registry.upsert(stdio_entry("dup", "node")).unwrap();
 
@@ -368,7 +392,7 @@ fn upserting_the_same_id_updates_in_place() {
 
 #[test]
 fn ownership_rejects_changes_when_the_file_no_longer_matches_the_live_table() {
-    let registry = McpServerRegistry::new(temp_dir("ownership-edits"));
+    let registry = registry_at(temp_dir("ownership-edits"));
     let entry = stdio_entry("tools", "manual");
     registry.upsert(entry.clone()).unwrap();
     let foreign = json!({"version":1, "servers":[stdio_entry("tools", "different")]}).to_string();
@@ -391,7 +415,7 @@ fn ownership_cannot_be_replaced_through_the_user_edit_or_delete_path() {
     })
     .to_string();
     std::fs::write(&path, &document).unwrap();
-    let registry = McpServerRegistry::new(dir);
+    let registry = registry_at(dir);
     assert!(registry.upsert(stdio_entry("locked", "manual")).is_err());
     assert!(registry.delete("locked").is_err());
     assert_eq!(std::fs::read_to_string(path).unwrap(), document);
@@ -406,7 +430,7 @@ fn ownership_legacy_and_manual_secrets_cannot_be_claimed_or_deleted() {
     user.headers.insert("X-Test".into(), "secret-header".into());
     let raw = json!({"version":1,"servers":[user]}).to_string();
     std::fs::write(&path, &raw).unwrap();
-    let registry = McpServerRegistry::new(dir);
+    let registry = registry_at(dir);
     let wanted = stdio_entry("locked", "plugin");
     for conflict in [
         registry.upsert_for_plugin("ark.one", wanted.clone()),
@@ -427,13 +451,13 @@ fn ownership_legacy_and_manual_secrets_cannot_be_claimed_or_deleted() {
 #[test]
 fn ownership_is_durable_but_live_authority_requires_the_same_enabled_declaration() {
     let dir = temp_dir("ownership-restart");
-    let registry = McpServerRegistry::new(dir.clone());
+    let registry = registry_at(dir.clone());
     let tool = stdio_entry("tool", "command");
     registry.upsert_for_plugin("ark.one", tool.clone()).unwrap();
     registry.upsert(stdio_entry("manual", "command")).unwrap();
     assert!(registry.upsert_for_plugin("ark.two", tool.clone()).is_err());
     assert!(registry.delete_for_plugin("ark.two", "tool").is_err());
-    let reloaded = McpServerRegistry::new(dir.clone());
+    let reloaded = registry_at(dir.clone());
     assert_eq!(reloaded.enabled_entries().len(), 1);
     assert!(reloaded.entry("tool").is_none());
     reloaded
@@ -447,14 +471,14 @@ fn ownership_is_durable_but_live_authority_requires_the_same_enabled_declaration
     reloaded
         .reconcile_plugin_servers(&[("ark.one".into(), changed)])
         .unwrap();
-    let final_registry = McpServerRegistry::new(dir);
+    let final_registry = registry_at(dir);
     assert_eq!(final_registry.list().servers.len(), 1);
     assert_eq!(final_registry.list().servers[0].id, "manual");
 }
 
 #[test]
 fn ownership_is_atomic_when_two_plugins_claim_the_same_id() {
-    let registry = Arc::new(McpServerRegistry::new(temp_dir("ownership-race")));
+    let registry = Arc::new(registry_at(temp_dir("ownership-race")));
     let barrier = Arc::new(std::sync::Barrier::new(2));
     let handles = ["ark.one", "ark.two"].map(|name| {
         let registry = registry.clone();
@@ -497,7 +521,7 @@ fn ownership_never_overwrites_unreadable_or_conflicting_records() {
     .to_string();
     for raw in ["{", &duplicate, r#"{"version":42,"servers":[]}"#] {
         std::fs::write(&path, raw).unwrap();
-        let registry = McpServerRegistry::new(dir.clone());
+        let registry = registry_at(dir.clone());
         assert!(registry
             .upsert_for_plugin("ark.one", entry.clone())
             .is_err());
@@ -507,7 +531,7 @@ fn ownership_never_overwrites_unreadable_or_conflicting_records() {
 
 #[test]
 fn ownership_failed_withdrawal_quarantines_only_the_authorized_server_until_retry() {
-    let registry = McpServerRegistry::new(temp_dir("ownership-failure"));
+    let registry = registry_at(temp_dir("ownership-failure"));
     registry
         .upsert_for_plugin("ark.one", stdio_entry("one", "test"))
         .unwrap();
@@ -533,7 +557,7 @@ fn ownership_failed_withdrawal_quarantines_only_the_authorized_server_until_retr
 
 #[test]
 fn an_edit_without_secret_fields_keeps_existing_env_and_headers() {
-    let registry = McpServerRegistry::new(temp_dir("preserve-secrets"));
+    let registry = registry_at(temp_dir("preserve-secrets"));
     let mut stored = stdio_entry("safe-edit", "npx");
     stored.env.insert("TOKEN".into(), "secret-env".into());
     stored
@@ -555,7 +579,7 @@ fn an_edit_without_secret_fields_keeps_existing_env_and_headers() {
 
 #[test]
 fn delete_unknown_id_is_a_not_found_error() {
-    let registry = McpServerRegistry::new(temp_dir("delete"));
+    let registry = registry_at(temp_dir("delete"));
     registry.upsert(stdio_entry("keep", "npx")).unwrap();
 
     let err = registry.delete("missing").unwrap_err();
@@ -568,7 +592,7 @@ fn delete_unknown_id_is_a_not_found_error() {
 
 #[test]
 fn two_ids_differing_only_by_case_are_refused() {
-    let registry = McpServerRegistry::new(temp_dir("case"));
+    let registry = registry_at(temp_dir("case"));
     registry.upsert(stdio_entry("Jira", "npx")).unwrap();
     let err = registry.upsert(stdio_entry("jira", "npx")).unwrap_err();
     assert_eq!(err.detail.as_deref(), Some("mcp_server_id_conflict"));
@@ -580,9 +604,24 @@ fn two_ids_differing_only_by_case_are_refused() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
+async fn product_version_survives_probe_discovery_and_reconnect() {
+    let server = MockMcp::start();
+    let dir = temp_dir("version");
+    let registry = registry_at(dir.clone());
+    registry.upsert(http_entry("mock", &server.url)).unwrap();
+    assert!(registry.test("mock").await.ok);
+    assert!(!registry.connect_all().await.is_empty());
+    registry.live_session("mock").unwrap().degrade().await;
+    assert!(registry.test("mock").await.ok);
+    let identity = ("9.8.7".to_string(), "ark-plugin/mcp.mock@9.8.7".to_string());
+    assert_eq!(*server.identities.lock().unwrap(), vec![identity; 3]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
 async fn test_and_connect_all_reach_a_live_server() {
     let server = MockMcp::start();
-    let registry = McpServerRegistry::new(temp_dir("live"));
+    let registry = registry_at(temp_dir("live"));
     registry.upsert(http_entry("mock", &server.url)).unwrap();
 
     // Under full-workspace parallel load the first connection attempt can lose
@@ -630,7 +669,7 @@ async fn test_and_connect_all_reach_a_live_server() {
 #[tokio::test]
 async fn adapter_exposes_qualified_name_and_forwards_calls() {
     let server = MockMcp::start();
-    let registry = McpServerRegistry::new(temp_dir("adapter"));
+    let registry = registry_at(temp_dir("adapter"));
     registry.upsert(http_entry("mock", &server.url)).unwrap();
     let adapters = tokio::time::timeout(std::time::Duration::from_secs(2), async {
         loop {
@@ -680,7 +719,7 @@ async fn adapter_exposes_qualified_name_and_forwards_calls() {
 #[tokio::test]
 async fn connect_all_isolates_an_unspawnable_server() {
     let server = MockMcp::start();
-    let registry = McpServerRegistry::new(temp_dir("isolation"));
+    let registry = registry_at(temp_dir("isolation"));
     registry
         .upsert(stdio_entry("broken", "ark-mcp-no-such-binary-xyz"))
         .unwrap();
@@ -713,7 +752,7 @@ async fn connect_all_isolates_an_unspawnable_server() {
 
 #[tokio::test]
 async fn a_failing_connection_does_not_panic_and_is_reported() {
-    let registry = McpServerRegistry::new(temp_dir("failure"));
+    let registry = registry_at(temp_dir("failure"));
     registry
         .upsert(stdio_entry("broken", "ark-mcp-no-such-binary-xyz"))
         .unwrap();
@@ -731,7 +770,7 @@ async fn a_failing_connection_does_not_panic_and_is_reported() {
 #[tokio::test]
 async fn disabled_servers_are_skipped_by_connect_all() {
     let server = MockMcp::start();
-    let registry = McpServerRegistry::new(temp_dir("disabled"));
+    let registry = registry_at(temp_dir("disabled"));
     let mut entry = http_entry("mock", &server.url);
     entry.enabled = false;
     registry.upsert(entry).unwrap();
@@ -745,7 +784,7 @@ async fn disabled_servers_are_skipped_by_connect_all() {
 #[tokio::test]
 async fn late_mcp_discovery_cannot_replace_or_remove_newer_tools() {
     let server = MockMcp::start();
-    let registry = McpServerRegistry::new(temp_dir("late-discovery"));
+    let registry = registry_at(temp_dir("late-discovery"));
     let entry = http_entry("mock", &server.url);
     registry.upsert(entry.clone()).unwrap();
     let stale = Arc::new(());

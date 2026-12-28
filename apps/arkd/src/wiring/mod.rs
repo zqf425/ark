@@ -155,7 +155,7 @@ pub async fn build(args: &ServeArgs, unattended: bool) -> Result<Wiring> {
     let plugins = assemble_plugin_host(&paths, &platform).await?;
     plugins.http().register_grant(
         "ark.builtin.web",
-        env!("CARGO_PKG_VERSION"),
+        crate::product_version(),
         ark_http::HostAllowlist::allow_all(),
     )?;
     let (model, model_label) =
@@ -400,7 +400,10 @@ fn build_platform_services(
         providers,
         skills,
         workspace: Arc::new(ark_workspace::WorkspaceInspector::new()),
-        mcp: Arc::new(ark_mcp::McpServerRegistry::new(paths.mcp.clone())),
+        mcp: Arc::new(ark_mcp::McpServerRegistry::new(
+            paths.mcp.clone(),
+            crate::product_version(),
+        )),
         memory: Arc::new(ark_store::MemoryFileStore::open(&paths.data)?),
         ui_bus,
     })
@@ -635,7 +638,7 @@ fn assemble_app_state(
         Arc::clone(&ctx.usage),
         runner,
         paths.data.clone(),
-        env!("CARGO_PKG_VERSION"),
+        crate::product_version(),
     )
     .with_config_dir(paths.config.clone())
     .with_attachments(Arc::clone(&platform.attachments))

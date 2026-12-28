@@ -24,13 +24,18 @@ Tauri 2.12 及其 shell plugin 的最低 Rust 版本为 1.90，因此 `ark-deskt
   shim 无法由 `CreateProcess` 启动，直接用 `spawn` 会报 `ENOENT`。Unix 继续走 `.bin/tauri`，两种路径
   启动的都是同一个 `tauri dev` 进程树，退出回收语义不变。
 - 发布：根目录 `npm run build` 转入桌面的 `scripts/release.mjs`。脚本以根 `package.json` 版本为准，
-  在 Tauri 读取配置前同步桌面和 Web 的 npm 清单与锁文件、`tauri.conf.json` 以及 Cargo
-  `workspace.package.version`。Cargo 构建时更新工作区锁文件。通过 `cargo metadata` 确认
+  在 Tauri 读取配置前同步桌面和 Web 的 npm 清单与锁文件以及 `tauri.conf.json`。
+  Cargo 包版本独立维护，单独升级产品版本不修改 `Cargo.toml` 或 `Cargo.lock`。通过 `cargo metadata` 确认
   `target_directory` 后为 Tauri 和 sidecar 传入同一绝对 `CARGO_TARGET_DIR`。
   打包前编译 `arkd`，从 Cargo 的 `compiler-artifact.executable` 读取实际文件路径，
   按当前 Rust target triple 复制为 Tauri `externalBin`。仅 `tauri.release.conf.json`
   声明这个发布产物，开发和普通 `cargo check` 不依赖它。外壳从 sidecar 启动它。
   发布构建将 `VITE_ARK_BASE_URL` 固定为受限的 loopback 地址，不能把生产 API 请求误发给 WebView 自身。
+- 产品版本（当前实现）：桌面和 `arkd` 各自的 `build.rs` 通过共享的 `scripts/product_version.rs`
+  读取根 `package.json`，将 `ARK_PRODUCT_VERSION` 仅传给本应用。桌面入口把版本写入
+  Tauri 上下文，宿主库通过 `AppHandle` 读取该值进行 `/health` 兼容性检查和冲突提示。
+  即使开发时未同步发布配置，两个应用也能使用同一版本。Windows 文件版本随 Tauri 发布配置同步。
+  构建缓存仍按 Cargo 包版本、源码、依赖和编译选项判断。
 - Windows 增量构建（当前实现）：默认发布命令先执行 `tauri build --no-bundle`。构建钩子并行运行
   `arkd` 编译、TypeScript 增量类型检查和 Vite 生产构建，等三项都成功后再编译桌面程序。
   Vite 每次写入与 `web/dist` 同级的临时目录，保持 source map 相对路径正确。文件名与字节均相同时

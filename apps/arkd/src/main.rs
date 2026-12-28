@@ -29,6 +29,12 @@ use ark_ports::ToolRegistryPort;
 
 use crate::cli::{Command, ServeArgs};
 
+// Avoid embedding a changing release string in every service constructor.
+#[inline(never)]
+fn product_version() -> &'static str {
+    env!("ARK_PRODUCT_VERSION")
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
@@ -38,7 +44,7 @@ async fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::Version) => {
-            println!("arkd {}", env!("CARGO_PKG_VERSION"));
+            println!("arkd {}", product_version());
             ExitCode::SUCCESS
         }
         Ok(Command::Serve(args)) => serve(args).await,

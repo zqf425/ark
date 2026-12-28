@@ -58,7 +58,7 @@ struct ManagedProcess {
 /// Start arkd for this AppHandle or show the existing listener's status.
 /// Returns a Tauri result for window creation or process startup.
 pub fn launch(app: &AppHandle) -> tauri::Result<()> {
-    if let Some(listener) = probe_existing_listener() {
+    if let Some(listener) = probe_existing_listener(app) {
         return create_main_window(app, Some(listener));
     }
 
@@ -116,7 +116,8 @@ pub fn launch(app: &AppHandle) -> tauri::Result<()> {
 /// show its own error state instead of the app appearing not to start.
 async fn readiness_watch(app: AppHandle, exited: Arc<AtomicBool>) {
     let timeout = ready_timeout();
-    let listener = wait_until_ready(probe_existing_listener, exited.clone(), timeout).await;
+    let listener =
+        wait_until_ready(|| probe_existing_listener(&app), exited.clone(), timeout).await;
     if listener.is_none() {
         // This console is the only diagnosis surface for a failed dev start:
         // the shell installs no logger, so a `log` record would be dropped and
@@ -193,7 +194,7 @@ fn create_main_window(app: &AppHandle, listener: Option<Listener>) -> tauri::Res
     let navigator = app.clone();
     let popup = app.clone();
     let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default());
-    if let Some(script) = conflict_script(listener) {
+    if let Some(script) = conflict_script(listener, &app.package_info().version.to_string()) {
         builder = builder.initialization_script(script);
     }
     let window = builder
@@ -277,22 +278,25 @@ enum Listener {
     Unknown,
 }
 
-fn probe_existing_listener() -> Option<Listener> {
-    probe_listener(([127, 0, 0, 1], RUNTIME_PORT).into())
+fn probe_existing_listener(app: &AppHandle) -> Option<Listener> {
+    probe_listener(
+        ([127, 0, 0, 1], RUNTIME_PORT).into(),
+        &app.package_info().version.to_string(),
+    )
 }
 
-fn probe_listener(address: std::net::SocketAddr) -> Option<Listener> {
+fn probe_listener(address: std::net::SocketAddr, expected: &str) -> Option<Listener> {
     // Windows can time out on a free loopback port before it reports refusal.
     // Once connected, a read timeout is an unknown owner, never a free port.
     use std::io::ErrorKind::{ConnectionRefused, TimedOut};
     match TcpStream::connect_timeout(&address, Duration::from_millis(100)) {
-        Ok(stream) => Some(read_health(stream).unwrap_or(Listener::Unknown)),
+        Ok(stream) => Some(read_health(stream, expected).unwrap_or(Listener::Unknown)),
         Err(error) if matches!(error.kind(), ConnectionRefused | TimedOut) => None,
         Err(_) => Some(Listener::Unknown),
     }
 }
 
-fn read_health(mut stream: TcpStream) -> std::io::Result<Listener> {
+fn read_health(mut stream: TcpStream, expected: &str) -> std::io::Result<Listener> {
     let timeout = Duration::from_millis(500);
     stream.set_write_timeout(Some(timeout))?;
     stream.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")?;
@@ -303,14 +307,14 @@ fn read_health(mut stream: TcpStream) -> std::io::Result<Listener> {
         stream.set_read_timeout(Some(deadline.saturating_duration_since(Instant::now())))?;
         let count = stream.read(&mut response[used..])?;
         if count == 0 {
-            return Ok(classify_health(&response[..used]));
+            return Ok(classify_health(&response[..used], expected));
         }
         used += count;
     }
     Ok(Listener::Unknown)
 }
 
-fn classify_health(response: &[u8]) -> Listener {
+fn classify_health(response: &[u8], expected: &str) -> Listener {
     let Some((headers, body)) = std::str::from_utf8(response)
         .ok()
         .and_then(|text| text.split_once("\r\n\r\n"))
@@ -327,7 +331,7 @@ fn classify_health(response: &[u8]) -> Listener {
         return Listener::Unknown;
     }
     match health["version"].as_str() {
-        Some(env!("CARGO_PKG_VERSION")) => Listener::Compatible,
+        Some(version) if version == expected => Listener::Compatible,
         Some(version) if !version.is_empty() && version.len() <= 128 => {
             Listener::Mismatch(version.to_owned())
         }
@@ -335,14 +339,14 @@ fn classify_health(response: &[u8]) -> Listener {
     }
 }
 
-fn conflict_script(listener: Option<Listener>) -> Option<String> {
+fn conflict_script(listener: Option<Listener>, expected: &str) -> Option<String> {
     let actual = match listener {
         Some(Listener::Compatible) => return None,
         Some(Listener::Mismatch(version)) => Some(version),
         Some(Listener::Unknown) | None => None,
     };
     // The health body is untrusted. Serialize it as data before the page starts.
-    let versions = serde_json::json!([env!("CARGO_PKG_VERSION"), actual]);
+    let versions = serde_json::json!([expected, actual]);
     Some(format!("window.__ARK_RUNTIME_CONFLICT__ = {versions};"))
 }
 
@@ -494,6 +498,9 @@ fn desktop_paths_from(home: &Path) -> (PathBuf, PathBuf) {
 }
 
 #[cfg(test)]
+mod version_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io::BufRead;
@@ -525,62 +532,6 @@ mod tests {
                 PathBuf::from("/home/user/.arkd/workspace")
             )
         );
-    }
-
-    #[test]
-    fn unused_loopback_port_allows_sidecar_startup() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
-        assert_eq!(probe_listener(address), None);
-    }
-
-    #[test]
-    fn does_not_reuse_an_older_runtime() {
-        let old = classify_health(
-            b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"version\":\"0.2.0\",\"uptime_ms\":1}",
-        );
-        assert_eq!(old, Listener::Mismatch("0.2.0".into()));
-        assert!(conflict_script(Some(old)).unwrap().contains("0.2.0"));
-        assert!(conflict_script(Some(Listener::Compatible)).is_none());
-    }
-
-    #[test]
-    fn health_can_arrive_across_reads() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut reader = std::io::BufReader::new(&stream);
-            while reader.read_line(&mut String::new()).unwrap() > 2 {}
-            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
-            std::thread::sleep(Duration::from_millis(10));
-            let body = serde_json::json!({"status":"ok","version":env!("CARGO_PKG_VERSION"),"uptime_ms":1});
-            write!(stream, "{body}").unwrap();
-        });
-        assert_eq!(
-            read_health(TcpStream::connect(address).unwrap()).unwrap(),
-            Listener::Compatible
-        );
-        server.join().unwrap();
-    }
-
-    #[test]
-    fn runtime_health_probe_rejects_the_legacy_live_shape() {
-        assert_eq!(
-            classify_health(b"HTTP/1.1 200 OK\r\n\r\n{\"ok\":true,\"status\":\"live\"}"),
-            Listener::Unknown
-        );
-        assert_eq!(
-            classify_health(b"HTTP/1.1 200 OK\r\n\r\n{\"status\":\"ok\",\"version\":"),
-            Listener::Unknown
-        );
-        assert!(conflict_script(Some(Listener::Unknown)).is_some());
-    }
-
-    #[test]
-    fn unavailable_runtime_cannot_enable_the_workspace() {
-        assert!(conflict_script(None).is_some());
     }
 
     #[test]

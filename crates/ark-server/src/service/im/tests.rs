@@ -358,7 +358,7 @@ fn service(store: Arc<dyn ImStore>, sent: Arc<Mutex<Vec<String>>>) -> Arc<ImServ
     ImService::with_factory(
         store,
         reqwest::Client::new(),
-        Box::new(move |_client, _kind, _credentials, _cursor| {
+        Box::new(move |_client, _kind, _credentials, _cursor, _version| {
             Ok(Arc::new(FakeTransport {
                 scripted: Vec::new(),
                 sent: Arc::clone(&sent),

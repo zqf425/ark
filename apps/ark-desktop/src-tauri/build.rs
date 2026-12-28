@@ -1,4 +1,8 @@
+#[path = "../../../scripts/product_version.rs"]
+mod product_version;
+
 fn main() {
+    product_version::emit("../../../package.json");
     #[cfg(target_os = "macos")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         build_dictation();

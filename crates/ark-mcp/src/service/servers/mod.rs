@@ -52,7 +52,7 @@ use std::time::{Duration, Instant};
 pub use tool::McpToolAdapter;
 
 use crate::domain::server_entry;
-use session::{BusSlot, Connected, ServerSession};
+use session::{BusSlot, ClientContext, Connected, ServerSession};
 use store::ServerStore;
 
 /// Upper bound for `test()` and for one server during `connect_all()`.
@@ -84,9 +84,7 @@ struct State {
 /// Configured external MCP servers plus their live connections.
 pub struct McpServerRegistry {
     store: ServerStore,
-    /// Shared HTTP egress. `Err` carries why it could not be built, so a
-    /// stdio-only configuration keeps working on a host where HTTP is broken.
-    bus: BusSlot,
+    client: ClientContext,
     state: Mutex<State>,
     publisher: std::sync::OnceLock<Arc<dyn ToolPublisher>>,
 }
@@ -95,18 +93,22 @@ impl std::fmt::Debug for McpServerRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("McpServerRegistry")
             .field("path", &self.store.path())
-            .field("bus", &self.bus.is_ok())
+            .field("bus", &self.client.bus.is_ok())
             .finish_non_exhaustive()
     }
 }
 
 impl McpServerRegistry {
-    /// Load `<data_dir>/mcp-servers.json`. A missing document is an empty
-    /// configuration, never a startup error.
-    pub fn new(data_dir: PathBuf) -> Self {
+    /// Load a `McpServerRegistry` from a directory (`PathBuf`) using the host
+    /// product version (`&'static str`) for handshakes and HTTP grants.
+    /// A missing document is an empty configuration.
+    pub fn new(data_dir: PathBuf, product_version: &'static str) -> Self {
         let registry = Self {
             store: ServerStore::new(&data_dir),
-            bus: build_bus(),
+            client: ClientContext {
+                bus: build_bus(),
+                product_version,
+            },
             state: Mutex::new(State::default()),
             publisher: std::sync::OnceLock::new(),
         };
@@ -272,7 +274,7 @@ impl McpServerRegistry {
                 ),
             };
         }
-        let outcome = connect_entry(&entry, &self.bus).await;
+        let outcome = connect_entry(&entry, &self.client).await;
         let latency_ms = elapsed_ms(started);
         match outcome {
             Ok(connected) => {
@@ -334,7 +336,7 @@ impl McpServerRegistry {
             state.runtime.entry(id.to_owned()).or_default().discovery = Some(ticket.clone());
             entry
         };
-        let outcome = connect_entry(&entry, &self.bus).await.map(|connected| {
+        let outcome = connect_entry(&entry, &self.client).await.map(|connected| {
             let tools = export(&entry, &connected);
             (connected, tools)
         });
@@ -430,8 +432,8 @@ impl McpServerRegistry {
 }
 
 /// Connect with the shared timeout and keep the session for tool execution.
-async fn connect_entry(entry: &McpServerEntry, bus: &BusSlot) -> Result<Connected> {
-    let attempt = session::connect(entry, bus);
+async fn connect_entry(entry: &McpServerEntry, client: &ClientContext) -> Result<Connected> {
+    let attempt = session::connect(entry, client);
     match tokio::time::timeout(Duration::from_millis(CONNECT_TIMEOUT_MS), attempt).await {
         Ok(result) => result,
         Err(_) => Err(ArkError::new(

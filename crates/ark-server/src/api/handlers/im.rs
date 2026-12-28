@@ -113,6 +113,7 @@ pub async fn verify(
         record.channel.kind,
         credentials,
         None,
+        &state.version,
     )?;
     let identity = transport.verify().await?;
     Ok(Json(ImVerifyResponse { identity }))

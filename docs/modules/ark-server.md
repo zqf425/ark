@@ -9,6 +9,9 @@
 `with_config_dir` 注入 `<root>/config`。运行时配置和子代理配置的保存 handler 都使用该字段，确保
 保存路径与 arkd 启动加载的 `<root>/config/config.json` 一致。
 
+`AppState.version` 由组合根注入产品版本。`/health`、运行时信息和 IM 传输层都使用该值。
+渠道启动、重连和手动校验时，服务端将版本传给 `ark_im::build_transport`，无需向调用方新增参数。
+
 ## SSE 与生命周期
 
 - `GET /v1/mcp-info` 是原子能力的自描述发现文档（[mcp-server-surface 需求](../requirements/mcp-server-surface.md)）：

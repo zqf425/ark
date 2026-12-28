@@ -8,6 +8,7 @@ license.workspace = true
 rust-version = "1.90"
 
 [build-dependencies]
+serde_json = { workspace = true }
 tauri-build = { version = "2", features = [] }
 
 [dependencies]

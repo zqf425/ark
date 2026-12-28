@@ -8,6 +8,9 @@ license.workspace = true
 name = "arkd"
 path = "src/main.rs"
 
+[build-dependencies]
+serde_json = { workspace = true }
+
 [dependencies]
 ark-common = { workspace = true }
 ark-contract = { workspace = true }

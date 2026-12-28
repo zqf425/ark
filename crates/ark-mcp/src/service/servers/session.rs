@@ -31,6 +31,13 @@ const MAX_TOOL_PAGES: usize = 50;
 /// Lazy handle to the shared HTTP egress. `Err` carries a readable reason.
 pub(crate) type BusSlot = std::result::Result<Arc<HttpBus>, String>;
 
+/// Stdio handshakes still need the host identity when HTTP is unavailable.
+#[derive(Clone)]
+pub(super) struct ClientContext {
+    pub(super) bus: BusSlot,
+    pub(super) product_version: &'static str,
+}
+
 /// A connected server.
 pub(crate) struct ServerSession {
     pub(crate) server: String,
@@ -39,7 +46,7 @@ pub(crate) struct ServerSession {
     next_id: AtomicI64,
     degraded: std::sync::atomic::AtomicBool,
     entry: McpServerEntry,
-    bus: BusSlot,
+    client: ClientContext,
     #[cfg(test)]
     reconnect_with: Mutex<Option<Arc<dyn McpTransport>>>,
 }
@@ -83,8 +90,8 @@ impl std::fmt::Debug for ServerSession {
 }
 
 /// Connect, handshake and list tools. The caller applies the timeout.
-pub(crate) async fn connect(entry: &McpServerEntry, bus: &BusSlot) -> Result<Connected> {
-    let transport = build_transport(entry, bus).await?;
+pub(super) async fn connect(entry: &McpServerEntry, client: &ClientContext) -> Result<Connected> {
+    let transport = build_transport(entry, client).await?;
     let session = Arc::new(ServerSession {
         server: entry.id.clone(),
         transport: Mutex::new(transport.clone()),
@@ -92,7 +99,7 @@ pub(crate) async fn connect(entry: &McpServerEntry, bus: &BusSlot) -> Result<Con
         next_id: AtomicI64::new(1),
         degraded: std::sync::atomic::AtomicBool::new(false),
         entry: entry.clone(),
-        bus: bus.clone(),
+        client: client.clone(),
         #[cfg(test)]
         reconnect_with: Mutex::new(None),
     });
@@ -101,7 +108,10 @@ pub(crate) async fn connect(entry: &McpServerEntry, bus: &BusSlot) -> Result<Con
     Ok(Connected { session, tools })
 }
 
-async fn build_transport(entry: &McpServerEntry, bus: &BusSlot) -> Result<Arc<dyn McpTransport>> {
+async fn build_transport(
+    entry: &McpServerEntry,
+    client: &ClientContext,
+) -> Result<Arc<dyn McpTransport>> {
     match entry.transport {
         McpTransportKind::Stdio => spawn_stdio(entry).await,
         // SSE is contract-complete but not implemented: reject before any
@@ -113,11 +123,11 @@ async fn build_transport(entry: &McpServerEntry, bus: &BusSlot) -> Result<Arc<dy
         ))
         .with_detail("mcp_sse_unsupported")),
         McpTransportKind::StreamableHttp => {
-            let bus = bus.as_ref().map_err(|message| {
+            let bus = client.bus.as_ref().map_err(|message| {
                 ArkError::new(ArkErrorCode::RuntimeUnavailable, message.clone())
                     .with_detail("mcp_egress_unavailable")
             })?;
-            let egress = ServerEgress::new(bus.clone(), entry)?;
+            let egress = ServerEgress::new(bus.clone(), entry, client.product_version)?;
             let config = ServerEgress::config(entry, egress.plugin_id())?;
             Ok(Arc::new(StreamableHttpTransport::new(egress, config)?))
         }
@@ -168,12 +178,12 @@ impl ServerSession {
                 if let Some(next) = self.reconnect_with.lock().await.take() {
                     next
                 } else {
-                    build_transport(&self.entry, &self.bus).await?
+                    build_transport(&self.entry, &self.client).await?
                 }
             }
             #[cfg(not(test))]
             {
-                build_transport(&self.entry, &self.bus).await?
+                build_transport(&self.entry, &self.client).await?
             }
         };
         let mut cleanup = CloseOnCancel(Some(transport.clone()));
@@ -193,7 +203,7 @@ impl ServerSession {
         let params = json!({
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {},
-            "clientInfo": { "name": CLIENT_NAME, "version": env!("CARGO_PKG_VERSION") },
+            "clientInfo": { "name": CLIENT_NAME, "version": self.client.product_version },
         });
         let response = self
             .request_unlocked(transport, METHOD_INITIALIZE, Some(params))
@@ -314,7 +324,10 @@ impl ServerSession {
             next_id: AtomicI64::new(1),
             degraded: std::sync::atomic::AtomicBool::new(false),
             entry,
-            bus: Err("test session has no http egress".into()),
+            client: ClientContext {
+                bus: Err("test session has no http egress".into()),
+                product_version: "1.0.0",
+            },
             reconnect_with: Mutex::new(None),
         })
     }
@@ -389,8 +402,11 @@ mod tests {
             env: Default::default(),
             headers: Default::default(),
         };
-        let Err(err) = tokio_test_block_on(build_transport(&entry, &Err("no egress".into())))
-        else {
+        let client = ClientContext {
+            bus: Err("no egress".into()),
+            product_version: "1.0.0",
+        };
+        let Err(err) = tokio_test_block_on(build_transport(&entry, &client)) else {
             panic!("sse transport must be rejected before connect");
         };
         assert_eq!(err.code, ArkErrorCode::ValidationError);

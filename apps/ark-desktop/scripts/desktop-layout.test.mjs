@@ -97,7 +97,12 @@ test('Tauri configuration owns the window and delegates web development to Vite'
 test('only the small entry point depends on embedded Web assets', () => {
   const src = resolve(desktopRoot, 'src-tauri', 'src')
   const entry = readFileSync(resolve(src, 'main.rs'), 'utf8')
-  assert.match(entry, /ark_desktop::run\(tauri::generate_context!\(\)\)/)
+  assert.match(entry, /let mut context = tauri::generate_context!\(\)/)
+  assert.match(entry, /context\.package_info_mut\(\)\.version = env!\("ARK_PRODUCT_VERSION"\)/)
+  assert.match(entry, /ark_desktop::run\(context\)/)
+  const runtime = readFileSync(resolve(src, 'runtime.rs'), 'utf8')
+  assert.doesNotMatch(runtime, /env!\("(?:ARK_PRODUCT_VERSION|CARGO_PKG_VERSION)"\)/)
+  assert.match(runtime, /app\.package_info\(\)\.version/)
   assert.match(entry, /windows_subsystem = "windows"/)
   assert.doesNotMatch(entry, /mod (runtime|dictation)|tauri::Builder/)
   assert.doesNotMatch(readFileSync(resolve(src, 'host.rs'), 'utf8'), /generate_context!/)

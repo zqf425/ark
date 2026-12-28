@@ -15,7 +15,10 @@ fn service_with_transport(
     ImService::with_factory(
         store,
         reqwest::Client::new(),
-        Box::new(move |_client, _kind, _credentials, _cursor| Ok(Arc::clone(&transport))),
+        Box::new(move |_client, _kind, _credentials, _cursor, version| {
+            assert_eq!(version, "test");
+            Ok(Arc::clone(&transport))
+        }),
     )
 }
 

@@ -20,12 +20,9 @@ export function syncVersion(repository) {
   const { version } = JSON.parse(read('package.json'))
   if (!validVersion(version)) throw new Error('Invalid version in root package.json')
 
-  const cargo = read('Cargo.toml')
-  const field = /(^\[workspace\.package\]\s+version\s*=\s*)"[^"]+"/m
-  if (!field.test(cargo)) throw new Error('Missing workspace.package.version in Cargo.toml')
+  // Both binary build scripts read the product version from the root manifest.
+  // Changing workspace.package.version would invalidate every Rust library.
   const updates = new Map()
-  const next = cargo.replace(field, `$1"${version}"`)
-  if (cargo !== next) updates.set('Cargo.toml', next)
 
   const paths = ['apps/ark-desktop/src-tauri/tauri.conf.json']
   for (const dir of ['apps/ark-desktop', 'web']) {

@@ -23,7 +23,7 @@ function fixture(t, version = '1.2.3') {
   return { root, write, read: (path) => readFileSync(join(root, path), 'utf8') }
 }
 
-test('release sync takes only the root version and preserves dependency versions', async (t) => {
+test('release sync updates the product without changing Cargo package identities', async (t) => {
   const { root, read } = fixture(t)
   const { syncVersion } = await import('./release.mjs')
   assert.equal(syncVersion(root), '1.2.3')
@@ -35,7 +35,7 @@ test('release sync takes only the root version and preserves dependency versions
     assert.equal(lock.packages.dep.version, '0.1.0')
   }
   assert.equal(JSON.parse(read('apps/ark-desktop/src-tauri/tauri.conf.json')).version, '1.2.3')
-  assert.equal(read('Cargo.toml'), '[workspace.package]\r\nversion = "1.2.3"\r\n[dependencies]\r\nversion = "7"\r\n')
+  assert.equal(read('Cargo.toml'), '[workspace.package]\r\nversion = "0.1.0"\r\n[dependencies]\r\nversion = "7"\r\n')
 })
 
 test('rejects an invalid release before rewriting manifests', async (t) => {

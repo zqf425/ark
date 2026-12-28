@@ -394,15 +394,15 @@ pub fn channel_autonomy(channel: &ImChannel) -> String {
         .unwrap_or_else(|| DEFAULT_IM_AUTONOMY.to_string())
 }
 
-/// Build the transport for one channel's kind.
-///
-/// The `client` is injected by the composition root (HTTP governance); the
-/// `cursor` resumes the platform stream where the persisted record left off.
+/// Build a channel from a governed `reqwest::Client`, `ImChannelKind`,
+/// resolved `&ImCredentials`, optional resume cursor and the host's product
+/// version (`&str`). Returns a shared `ImTransport` or a validation error.
 pub fn build_transport(
     client: reqwest::Client,
     kind: ImChannelKind,
     credentials: &ImCredentials,
     cursor: Option<String>,
+    product_version: &str,
 ) -> Result<std::sync::Arc<dyn crate::ImTransport>> {
     match (kind, credentials) {
         (
@@ -445,6 +445,7 @@ pub fn build_transport(
             base_url.clone(),
             owner_user_id.clone(),
             cursor,
+            product_version,
         ))),
         // A credential kind that does not match the channel kind is a stored
         // document inconsistency, not a runtime condition.

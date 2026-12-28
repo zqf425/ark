@@ -131,7 +131,8 @@ feishu/lark)。适配器从 `bot/v3/info` 取得 bot `open_id`;群聊事件只�
 
 ### 微信(阶段 4)
 
-出站 `base_info.bot_agent` 的 `ark/` 后缀取 Cargo 工作区包版本。`channel_version` 和
+出站 `base_info.bot_agent` 的 `ark/` 后缀取 `build_transport` 收到的产品版本。收取消息、
+发送和手动校验共用同一来源。`channel_version` 和
 `iLink-App-ClientVersion` 表示微信协议版本，独立于 ark 的发布版本。
 
 iLink bot 协议(`ilink/bot/getupdates` 长轮询 35s + `ilink/bot/sendmessage`,

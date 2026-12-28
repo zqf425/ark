@@ -15,6 +15,11 @@
 入口命令：`serve`（常驻 HTTP/SSE 运行时）与 `run`（[headless 单回合](../requirements/headless-run.md)，
 含 `--review` [审查预设](../requirements/review-preset.md)）。
 
+产品版本（当前实现）由应用的 `build.rs` 通过 `scripts/product_version.rs` 读取根 `package.json`，
+编译时写入 `ARK_PRODUCT_VERSION`。`arkd --version`、内置 Web HTTP 授权、外部 MCP 注册表和
+`AppState.version` 共用该值。直接运行 Cargo 和桌面构建使用相同来源，运行时无需读取源码目录。
+Cargo 工作区版本仅标识 Rust 包，发布脚本不再改写它。
+
 `TurnSource::text()` 是父回合正文的唯一访问入口。技能匹配和用户消息构造与服务层的校验使用同一正文。
 自动续跑没有用户正文，自动恢复仍按恢复链定位原条目。
 

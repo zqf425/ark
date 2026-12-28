@@ -66,6 +66,7 @@ type TransportFactory = dyn Fn(
         ark_contract::ImChannelKind,
         &ark_contract::ImCredentials,
         Option<String>,
+        &str,
     ) -> ark_common::Result<Arc<dyn ImTransport>>
     + Send
     + Sync;
@@ -500,6 +501,7 @@ impl ImService {
             channel.kind,
             credentials,
             record.cursor.clone(),
+            &state.version,
         )?;
         let cancel = CancelToken::new();
         let runtime = Arc::new(Mutex::new(ImChannelRuntime {
