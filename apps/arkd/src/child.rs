@@ -19,20 +19,20 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ark_agent::{EventSinkWriter, ModelSeed, TurnEvents, TurnMachine, TurnOutcome};
+use ark_agent::{EventSinkWriter, TurnEvents, TurnMachine, TurnOutcome};
 use ark_common::{Result, ThreadId, TurnId, Usage};
 use ark_config::RuntimeConfig;
 use ark_contract::{item::ItemKind, RuntimeEvent};
 use ark_delegation::{ChildTurnContext, ChildTurnExecutor, ChildTurnReport, ChildTurnStatus};
 use ark_obs::UsageRecorder;
-use ark_ports::{EventSink, ModelClient, SandboxPolicy, SessionStore, ToolRegistryPort};
+use ark_ports::{EventSink, ModelClient, SandboxPolicy, SessionStore};
 use ark_tool::{RegistryToolRunner, ToolRegistry};
 
 use crate::model;
 use crate::wiring::turn_common::{
-    build_reactor, chunk_buffer_for_turn, concurrency_table, limits_for_turn,
-    push_project_instructions, resolve_workspace, seed_prefix, skill_tail, HookToolRunner,
-    HookedToolRunner, ReactorSpec, CHILD_ROLE_LINE,
+    build_reactor, chunk_buffer_for_turn, limits_for_turn, push_project_instructions,
+    resolve_workspace, seed_prefix, skill_tail, HookToolRunner, HookedToolRunner, ReactorSpec,
+    CHILD_ROLE_LINE,
 };
 use crate::workspace::WorkspaceRoots;
 
@@ -58,10 +58,6 @@ pub struct ChildTurnExecutorImpl {
     /// which is what enforces `max_depth = 1` structurally instead of relying on
     /// the depth check alone.
     tools: Arc<RegistryToolRunner>,
-    /// Kept so the catalogue is evaluated **per turn** (requirements/
-    /// plugin-hook-bus.md, P1): a static copy captured at construction would
-    /// bypass the P2 `tool_catalog.filter` hook for every child run.
-    child_tools: Arc<ToolRegistry>,
     /// Hook bus shared with the parent runner and AppState.
     hooks: Arc<dyn ark_ports::HookBroker>,
     sink: Arc<dyn EventSink>,
@@ -172,7 +168,6 @@ impl ChildTurnExecutorImpl {
             usage,
             parent_model,
             tools: runner,
-            child_tools,
             hooks,
             sink,
             store,
@@ -326,12 +321,13 @@ impl ChildTurnExecutor for ChildTurnExecutorImpl {
         ));
         // Plugin decide first, then the shell `pre_tool_use` hook, then
         // dispatch — the same pinned order the parent path uses.
+        let (runner, catalog) = self.tools.for_turn()?;
         let tools: Arc<dyn ark_agent::ToolRunner> = Arc::new(HookToolRunner::new(
             Arc::clone(&self.hooks),
             thread_id,
             turn_id,
             HookedToolRunner::new(
-                Arc::clone(&self.tools),
+                runner,
                 Arc::clone(&self.config),
                 workspace.clone(),
                 thread_id,
@@ -359,24 +355,16 @@ impl ChildTurnExecutor for ChildTurnExecutorImpl {
             sandbox,
             events,
             cancel: (*cancel).clone(),
-            seed: ModelSeed {
-                messages: seed_messages,
-                // The replayed child session already rides `messages`, so a
-                // resumed run extends the previous request instead of starting
-                // a new one; nothing here changes per turn.
-                dynamic_tail: Vec::new(),
-                // Evaluated per turn so a tool-catalog hook (P2) always sees the
-                // current registry; the parent path already does exactly this.
-                tools: self.child_tools.schemas(),
-                temperature: provider.as_ref().and_then(|provider| provider.temperature),
-                max_tokens: provider.as_ref().and_then(|provider| provider.max_tokens),
-                reasoning_effort: provider
-                    .as_ref()
-                    .and_then(|provider| provider.reasoning_effort.clone()),
-            },
+            // Child replay already includes its previous messages.
+            seed: crate::wiring::turn_common::model_seed(
+                seed_messages,
+                Vec::new(),
+                catalog.schemas,
+                provider.as_ref(),
+            ),
             machine: TurnMachine::new(limits_for_turn(&snapshot, provider.as_ref())),
             chunk_buffer: chunk_buffer_for_turn(&snapshot),
-            concurrency: concurrency_table(&self.child_tools),
+            concurrency: Arc::new(catalog.concurrency),
             steering: steer,
             notice: Arc::new(ark_ports::NoticeQueue::new()),
             // Child runs keep text-only steers: children have no attachment

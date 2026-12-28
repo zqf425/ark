@@ -25,7 +25,6 @@ use ark_ports::{
     FolderDialogService, LogDirectoryOpener, McpServerService, MemoryService, ModelEndpoint,
     ProviderService, SkillService, Tool, WorkspaceService,
 };
-use ark_tool::ToolRegistry;
 
 // ---------------------------------------------------------------------------
 // Long-term memory
@@ -234,59 +233,12 @@ impl WorkspaceService for WorkspaceAdapter {
 /// Forwards to `ark-mcp::McpServerRegistry`.
 pub struct McpServerAdapter {
     inner: Arc<ark_mcp::McpServerRegistry>,
-    tools: Arc<ToolRegistry>,
-    /// Live view of the plugin tools. `replace_group` takes the whole `mcp`
-    /// group, so every re-discovery must re-merge them or an MCP config change
-    /// would evict plugin tools until restart.
-    plugin_tools: Arc<dyn Fn() -> Vec<Arc<dyn Tool>> + Send + Sync>,
-    /// The child registry, when the runtime has one. Kept in sync with the
-    /// parent group so a delegated task still sees the merged MCP tools after
-    /// a config-driven re-discovery; `None` in unit tests.
-    child_tools: Option<Arc<ToolRegistry>>,
 }
 
 impl McpServerAdapter {
-    pub fn new(
-        inner: Arc<ark_mcp::McpServerRegistry>,
-        tools: Arc<ToolRegistry>,
-        plugin_tools: Arc<dyn Fn() -> Vec<Arc<dyn Tool>> + Send + Sync>,
-    ) -> Self {
-        Self {
-            inner,
-            tools,
-            plugin_tools,
-            child_tools: None,
-        }
-    }
-
-    /// Keep the child registry riding the same `mcp` group as the parent.
-    ///
-    /// Called once at assembly; after it, every `synchronize_tools` pushes the
-    /// merged group into both registries, so an MCP config change cannot leave
-    /// children with a stale or emptied tool set.
-    pub fn with_child_tools(mut self, child_tools: Arc<ToolRegistry>) -> Self {
-        self.child_tools = Some(child_tools);
-        self
-    }
-
-    /// Re-discover and republish the merged group into both registries.
-    ///
-    /// The two `replace_group` calls are not one transaction: between them the
-    /// parent table can be new while the child table is still old. That window
-    /// is harmless today because the child's stale set is exactly the
-    /// pre-change state, and the second call can only fail when the group-name
-    /// protection is broken (mcp tools are always dot-qualified, builtins never
-    /// are) — in which case failing loudly is the right outcome. If a future
-    /// change ever allows builtin-qualified names into the group, revisit this
-    /// ordering before trusting it.
-    async fn synchronize_tools(&self) -> Result<()> {
-        let mut connected = self.inner.connect_all().await;
-        connected.extend((self.plugin_tools)());
-        self.tools.replace_group("mcp", connected.clone())?;
-        if let Some(child_tools) = &self.child_tools {
-            child_tools.replace_group("mcp", connected)?;
-        }
-        Ok(())
+    /// Wrap an Arc<McpServerRegistry> as a platform service.
+    pub fn new(inner: Arc<ark_mcp::McpServerRegistry>) -> Self {
+        Self { inner }
     }
 }
 
@@ -297,15 +249,14 @@ impl McpServerService for McpServerAdapter {
     }
 
     async fn upsert(&self, entry: McpServerEntry) -> Result<McpServerListResponse> {
-        let response = self.inner.upsert(entry)?;
-        self.synchronize_tools().await?;
-        Ok(response)
+        let id = entry.id.trim().to_owned();
+        self.inner.upsert(entry)?;
+        self.inner.synchronize(&id).await?;
+        Ok(self.inner.list())
     }
 
     async fn delete(&self, id: &str) -> Result<McpServerListResponse> {
-        let response = self.inner.delete(id)?;
-        self.synchronize_tools().await?;
-        Ok(response)
+        self.inner.delete(id)
     }
 
     async fn test(&self, id: &str) -> McpServerTestResponse {

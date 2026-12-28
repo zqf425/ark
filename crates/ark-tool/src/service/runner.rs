@@ -11,7 +11,7 @@ use std::sync::Arc;
 use ark_common::Result;
 use ark_ports::{SandboxDecision, SandboxPolicy, ToolArgs, ToolContext, ToolOutput};
 
-use crate::service::registry::ToolRegistry;
+use crate::service::registry::{ToolBindings, ToolRegistry};
 
 /// Executes one tool call against the registry.
 ///
@@ -23,6 +23,7 @@ pub struct RegistryToolRunner {
     policy: Arc<dyn SandboxPolicy>,
     workspace: PathBuf,
     env: BTreeMap<String, String>,
+    bindings: Option<ToolBindings>,
 }
 
 impl RegistryToolRunner {
@@ -36,6 +37,7 @@ impl RegistryToolRunner {
             policy,
             workspace,
             env: BTreeMap::new(),
+            bindings: None,
         }
     }
 
@@ -43,6 +45,20 @@ impl RegistryToolRunner {
     pub fn with_env(mut self, env: BTreeMap<String, String>) -> Self {
         self.env = env;
         self
+    }
+
+    /// Bind this turn to precisely the adapters in its catalog.
+    /// Returns a runner and ToolCatalog, or an error when capture failed.
+    pub fn for_turn(&self) -> Result<(Arc<Self>, ark_ports::ToolCatalog)> {
+        let (catalog, bindings) = self.registry.capture()?;
+        let runner = Self {
+            registry: self.registry.clone(),
+            policy: self.policy.clone(),
+            workspace: self.workspace.clone(),
+            env: self.env.clone(),
+            bindings: Some(bindings),
+        };
+        Ok((Arc::new(runner), catalog))
     }
 
     pub fn registry(&self) -> &Arc<ToolRegistry> {
@@ -125,7 +141,25 @@ impl RegistryToolRunner {
             sandbox,
             env: self.env.clone(),
         };
-        self.registry.execute(tool, &ctx, args).await
+        let Some(bindings) = &self.bindings else {
+            return self.registry.execute(tool, &ctx, args).await;
+        };
+        // Capture the live adapter once. A second lookup after the identity
+        // test would let an uninstalled tool dispatch to a replacement.
+        let Some(live) = self.registry.get(tool) else {
+            return Err(ark_common::ArkError::not_found(format!(
+                "tool `{tool}` is not registered"
+            )));
+        };
+        if !bindings
+            .get(tool)
+            .is_some_and(|original| original.ptr_eq(&Arc::downgrade(&live)))
+        {
+            return Ok(ToolOutput::err(format!(
+                "tool `{tool}` changed since turn start"
+            )));
+        }
+        live.execute(&ctx, args).await
     }
 }
 

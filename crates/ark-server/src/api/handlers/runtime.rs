@@ -27,8 +27,12 @@ pub async fn info(State(state): State<AppState>) -> Result<Json<RuntimeInfo>, Ap
 /// The catalogue comes from the injected registry port, so this route cannot
 /// drift from what the model actually receives.
 pub async fn tools(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let names = state.tools.names();
-    let schemas = state.tools.schemas();
+    let ark_ports::ToolCatalog {
+        names,
+        schemas,
+        version,
+        ..
+    } = state.tools.snapshot();
     let entries: Vec<serde_json::Value> = schemas
         .iter()
         .map(|schema| {
@@ -39,7 +43,7 @@ pub async fn tools(State(state): State<AppState>) -> Json<serde_json::Value> {
         })
         .collect();
     Json(json!({
-        "version": state.tools.version(),
+        "version": version,
         "names": names,
         "tools": entries,
     }))

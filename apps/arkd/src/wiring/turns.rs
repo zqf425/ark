@@ -18,7 +18,6 @@ pub(super) struct AgentTurnRunner {
     pub(super) sink: Arc<dyn EventSink>,
     /// Resolved per turn so a workspace chosen in Settings applies immediately.
     pub(super) roots: Arc<WorkspaceRoots>,
-    pub(super) tool_registry: Arc<ToolRegistry>,
     /// Skill runtime, consulted once per turn for activated instructions.
     pub(super) skills: Arc<ark_skills::SkillRuntime>,
     /// Long-term memory document. Re-read once per turn so a memory the user
@@ -296,7 +295,8 @@ impl AgentTurnRunner {
             .parent_delivery(job, &thread.runtime, recovery.map(|r| r.attempt))
             .await?;
         let (history, message) = prepare_user_message(&job.source, &items, recovery, attachments);
-        let tools = self.tools_for_job(job, &workspace);
+        let (runner, catalog) = self.tools.for_turn()?;
+        let tools = self.tools_for_job(job, &workspace, runner);
         let (seed_messages, dynamic_tail) = self.parent_seed(
             &workspace,
             history,
@@ -336,22 +336,18 @@ impl AgentTurnRunner {
             )),
             events,
             cancel: job.cancel.clone(),
-            seed: ModelSeed {
-                messages: seed_messages,
+            seed: super::turn_common::model_seed(
+                seed_messages,
                 dynamic_tail,
-                tools: self.tool_registry.schemas(),
-                temperature: provider.as_ref().and_then(|item| item.temperature),
-                max_tokens: provider.as_ref().and_then(|item| item.max_tokens),
-                reasoning_effort: provider
-                    .as_ref()
-                    .and_then(|item| item.reasoning_effort.clone()),
-            },
+                catalog.schemas,
+                provider.as_ref(),
+            ),
             machine: TurnMachine::new(super::turn_common::limits_for_turn(
                 &snapshot,
                 provider.as_ref(),
             )),
             chunk_buffer: super::turn_common::chunk_buffer_for_turn(&snapshot),
-            concurrency: super::turn_common::concurrency_table(&self.tool_registry),
+            concurrency: Arc::new(catalog.concurrency),
             steering: Arc::clone(&job.steering),
             notice: Arc::clone(&job.notice),
             steer_attachment_resolver: Some(attachment_resolver),
@@ -397,13 +393,14 @@ impl AgentTurnRunner {
         &self,
         job: &TurnJob,
         workspace: &std::path::Path,
+        runner: Arc<RegistryToolRunner>,
     ) -> Arc<dyn AgentToolRunner> {
         Arc::new(super::turn_common::HookToolRunner::new(
             Arc::clone(&self.hooks),
             job.thread_id,
             job.turn_id,
             super::turn_common::HookedToolRunner::new(
-                Arc::clone(&self.tools),
+                runner,
                 Arc::clone(&self.config),
                 workspace.to_path_buf(),
                 job.thread_id,

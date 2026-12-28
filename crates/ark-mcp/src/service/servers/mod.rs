@@ -42,7 +42,7 @@ mod tests;
 use ark_common::{ArkError, Result};
 use ark_contract::{McpServerEntry, McpServerListResponse, McpServerTestResponse, McpServerView};
 use ark_http::{HttpBus, HttpPolicy, InMemoryDiagnosticSink};
-use ark_ports::Tool;
+use ark_ports::{Tool, ToolPublisher, ToolSource};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -60,6 +60,7 @@ pub(crate) const CONNECT_TIMEOUT_MS: u64 = 15_000;
 /// Per-server connection state. Never persisted: a restart reconnects.
 #[derive(Default)]
 struct Runtime {
+    discovery: Option<Arc<()>>,
     session: Option<Arc<ServerSession>>,
     connected: bool,
     tool_count: u64,
@@ -83,6 +84,7 @@ pub struct McpServerRegistry {
     /// stdio-only configuration keeps working on a host where HTTP is broken.
     bus: BusSlot,
     state: Mutex<State>,
+    publisher: std::sync::OnceLock<Arc<dyn ToolPublisher>>,
 }
 
 impl std::fmt::Debug for McpServerRegistry {
@@ -102,6 +104,7 @@ impl McpServerRegistry {
             store: ServerStore::new(&data_dir),
             bus: build_bus(),
             state: Mutex::new(State::default()),
+            publisher: std::sync::OnceLock::new(),
         };
         let entries = registry.store.load();
         let mut sorted = entries;
@@ -155,6 +158,7 @@ impl McpServerRegistry {
         ensure_distinct_egress(&next)?;
         self.store.save(&next)?;
         state.entries = next;
+        self.withdraw(&entry.id);
         state.runtime.remove(&entry.id);
         Ok(views(&state))
     }
@@ -178,6 +182,7 @@ impl McpServerRegistry {
             .collect();
         self.store.save(&next)?;
         state.entries = next;
+        self.withdraw(id);
         state.runtime.remove(id);
         Ok(views(&state))
     }
@@ -236,7 +241,14 @@ impl McpServerRegistry {
             }
             Err(err) => {
                 let message = describe(&err);
-                self.record_error(&entry.id, message.clone());
+                if let Ok(mut state) = self.lock() {
+                    if state.entries.contains(&entry) {
+                        let runtime = state.runtime.entry(entry.id.clone()).or_default();
+                        if runtime.session.is_none() && runtime.discovery.is_none() {
+                            runtime.last_error = Some(message.clone());
+                        }
+                    }
+                }
                 test_err(message, latency_ms)
             }
         }
@@ -251,23 +263,95 @@ impl McpServerRegistry {
         })
     }
 
-    /// Connect every enabled server and return the adapters that came up.
-    ///
-    /// Each server is attempted on its own: a failure records `last_error` and
-    /// the loop continues, so one unspawnable command cannot cost the user the
-    /// other servers' tools.
+    /// Attach one ToolPublisher during assembly. Returns a conflict on repeated registration.
+    pub fn attach_tool_publisher(&self, publisher: Arc<dyn ToolPublisher>) -> Result<()> {
+        self.publisher
+            .set(publisher)
+            .map_err(|_| ArkError::conflict("MCP publisher already attached"))
+    }
+
+    fn withdraw(&self, id: &str) {
+        if let Some(publisher) = self.publisher.get() {
+            publisher.withdraw(ToolSource::Server(id));
+        }
+    }
+
+    /// Discover one configured server by str id and return its live tool adapters.
+    /// A replaced or removed entry cannot commit a late result, even if re-added unchanged.
+    pub async fn synchronize(&self, id: &str) -> Result<Vec<Arc<dyn Tool>>> {
+        let ticket = Arc::new(());
+        let entry = {
+            let mut state = self.lock()?;
+            let Some(entry) = state
+                .entries
+                .iter()
+                .find(|v| v.id == id && v.enabled)
+                .cloned()
+            else {
+                return Ok(Vec::new());
+            };
+            state.runtime.entry(id.to_owned()).or_default().discovery = Some(ticket.clone());
+            entry
+        };
+        let outcome = connect_entry(&entry, &self.bus).await.map(|connected| {
+            let tools = export(&entry, &connected);
+            (connected, tools)
+        });
+        self.complete_discovery(id, &ticket, outcome)
+    }
+
+    fn complete_discovery(
+        &self,
+        id: &str,
+        ticket: &Arc<()>,
+        outcome: Result<(Connected, Vec<Arc<dyn Tool>>)>,
+    ) -> Result<Vec<Arc<dyn Tool>>> {
+        let mut state = self.lock()?;
+        let Some(runtime) = state.runtime.get_mut(id) else {
+            return Ok(Vec::new());
+        };
+        if !runtime
+            .discovery
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, ticket))
+        {
+            return Ok(Vec::new());
+        }
+        runtime.discovery = None;
+        let (connected, tools) = match outcome {
+            Ok(found) => found,
+            Err(err) => {
+                self.withdraw(id);
+                *runtime = Runtime {
+                    last_error: Some(describe(&err)),
+                    ..Default::default()
+                };
+                return Ok(Vec::new());
+            }
+        };
+        if let Some(publisher) = self.publisher.get() {
+            if let Err(error) = publisher.publish(ToolSource::Server(id), tools.clone()) {
+                self.withdraw(id);
+                *runtime = Runtime {
+                    last_error: Some(format!("tool publication: {}", error.message)),
+                    ..Default::default()
+                };
+                return Err(error);
+            }
+        }
+        runtime.session = Some(connected.session);
+        runtime.connected = true;
+        runtime.tool_count = tools.len() as u64;
+        runtime.last_error = None;
+        Ok(tools)
+    }
+
+    /// Discover all enabled servers. Returns healthy tool adapters, isolating failed sources.
     pub async fn connect_all(&self) -> Vec<Arc<dyn Tool>> {
-        let entries = self.enabled_entries();
-        self.reset_disabled();
-        let mut adapters: Vec<Arc<dyn Tool>> = Vec::new();
-        for entry in entries {
-            match connect_entry(&entry, &self.bus).await {
-                Ok(connected) => {
-                    let exported = export(&entry, &connected);
-                    self.commit_connected(&entry.id, &connected, exported.len() as u64);
-                    adapters.extend(exported);
-                }
-                Err(err) => self.record_error(&entry.id, describe(&err)),
+        let mut adapters = Vec::new();
+        for entry in self.enabled_entries() {
+            if let Ok(tools) = self.synchronize(&entry.id).await {
+                adapters.extend(tools);
             }
         }
         adapters
@@ -296,42 +380,6 @@ impl McpServerRegistry {
                     .collect()
             })
             .unwrap_or_default()
-    }
-
-    fn commit_connected(&self, id: &str, connected: &Connected, tool_count: u64) {
-        if let Ok(mut state) = self.state.lock() {
-            let runtime = state.runtime.entry(id.to_string()).or_default();
-            runtime.session = Some(connected.session.clone());
-            runtime.connected = true;
-            runtime.tool_count = tool_count;
-            runtime.last_error = None;
-        }
-    }
-
-    fn record_error(&self, id: &str, message: String) {
-        if let Ok(mut state) = self.state.lock() {
-            let runtime = state.runtime.entry(id.to_string()).or_default();
-            runtime.session = None;
-            runtime.connected = false;
-            runtime.tool_count = 0;
-            runtime.last_error = Some(message);
-        }
-    }
-
-    /// A disabled server keeps its entry but loses its connection.
-    fn reset_disabled(&self) {
-        let Ok(mut state) = self.state.lock() else {
-            return;
-        };
-        let disabled: Vec<String> = state
-            .entries
-            .iter()
-            .filter(|entry| !entry.enabled)
-            .map(|entry| entry.id.clone())
-            .collect();
-        for id in disabled {
-            state.runtime.remove(&id);
-        }
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, State>> {

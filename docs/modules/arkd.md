@@ -90,9 +90,8 @@ child executor 在此复用同一个 `ark-agent` `Reactor`，并桥接 cancel/st
 它不能创建第二套 agent framework，也不能让模型指定任意 workspace。`ConfigSubagentPolicy` 把
 `subagents`（Hot）实时转成 `SubagentPolicy`，同一快照既驱动 delegation runtime 的预算，也经
 `delegation_tools(runner, Some(policy))` 驱动 `delegate_task` 的 `default_background` 派发默认。
-子注册表在装配时并入父表同一 `mcp` 工具组（见上文"启动时组合根连接所有启用的外部 MCP server"）：
-`merge_child_mcp_tools`（`wiring/tools.rs`）是合并的唯一宿主，`McpServerAdapter` 的热更新同步也指向
-同一注册表；`delegate_task` 仍不进入子表，最大深度保持 1。
+父子注册表在装配时通过 `ToolRegistry::share_dynamic` 共享插件与 MCP 动态工具组。
+内置表保持独立，子表不含 `delegate_task` 和 `todo_write`，委派最大深度仍为 1。
 
 父回合向 `ParentTurns` 注册当轮的供应商、模型、权限及可选交互审批通道。child 在排队前绑定有效配置，
 执行时按最新父线程权限收紧，并重新获取选定供应商的凭据。交互子任务通过父回合审批。provider 请求与
@@ -193,38 +192,26 @@ UI catalog 由组合根创建唯一 `UiBus`：授予本构建实际具备的能�
 四个面板，再以 `BaseServices::with_ui` 注入 server。注册句柄必须 `forget()` 活到进程结束，否则 drop 即
 撤销路由。组合根不得再维护第二份页面或能力清单。
 
-本地插件同样走这唯一的 `UiBus`。`plugin_host::assemble` 在 UI 段之后、`tools.replace_group("mcp", ...)`
-之前构造一组共享实例：一个 `HttpBus`（默认 `HttpPolicy`、`CredentialVault` 与容量受限的
+本地插件同样走这唯一的 `UiBus`。`plugin_host::assemble` 在 UI 段之后、连接动态工具发布端口之前构造一组共享实例：一个 `HttpBus`（默认 `HttpPolicy`、`CredentialVault` 与容量受限的
 `InMemoryDiagnosticSink`）、一个独立的 `ark_mcp::McpBus` 和一个 `PluginHost`（根为 `<root>/data/plugins`）。
 装配只做构造与转发，不按 `plugin_id` 分支；装载策略、隔离与 fail-closed 撤权都在 `ark-plugin` 内部。
 `HostHandles.events` 恒为 `None`：平台句柄暴露原始事件 sink，交给插件就能向任意 thread 追加事件，
 本版不需要这个能力，所以它不存在而不是被隔离模型解释。
 
-插件工具与外部 MCP server 的工具并入同一个 `mcp` 工具组：`mcp_tools` 先扩展 `plugins.tools()`，
-再一次性 `replace_group`。因此命名冲突（同名 `<provider>.<tool>`）是配置错误而不是静默覆盖，
-且插件注册失败时总线目录里本就不存在它的工具，无需额外过滤。
-MCP server 的运行时 upsert/delete 触发重发现时，`McpServerAdapter` 同样先合并插件工具的实时视图
-（`plugin_host::plugin_tools`，与启动装配共用同一转换函数）再整体替换该组——`replace_group` 接收
-整组列表，漏掉插件工具会把它们从模型工具表中挤掉直到重启。
+`build_tool_runner` 向插件宿主和外部服务注册表注入同一 `ToolPublisher`。
+安装、重载、启停与卸载由宿主同步发布或撤销对应来源。外部配置变更只重发现该服务。
+父子回合从一次 `RegistryToolRunner::for_turn` 获取工具描述、并发声明和执行身份，
+后续派发时仍需核对存活注册。接口诊断读取同一注册表的一次快照。
 
 运行时自有的 `web_fetch` 工具（见 [web-fetch-tool 需求](../requirements/web-fetch-tool.md)）
 复用插件的 `HttpBus`：组合根在装配时以 `HostAllowlist::allow_all()` 注册 `ark.builtin.web`
 egress 授权（该构造器对插件清单路径不可达），并把同一能力注入父/子两个工具表的
 `ark_tool::web_tools`。内置出口的 SSRF 拒绝在工具层，本组合根不为它写任何分支逻辑。
 
-插件只在启动时装载一次（无热重载、无 per-plugin 开关），结果写入启动日志与
-`GET /v1/runtime/plugins`；后者通过 `BaseServices::with_plugins` 注入的 `ark_ports::PluginHostService`
-只读读取，组合根不缓存或重算报告。`Wiring` 持有 `PluginRuntime` 以保证句柄活到进程退出。
+启动与热更新的装载结果通过 `GET /v1/runtime/plugins` 读取。组合根只持有运行时和句柄，
+不重算报告。启动时连接所有启用的外部服务，单个服务失败记入服务状态，其他服务继续运行。
 
-启动时组合根连接所有启用的外部 MCP server，并把成功发现的 `<server_id>.<tool>` 原子发布到父工具表；单个
-连接失败只反映到 MCP server 状态，不中止 arkd。MCP server 的 upsert/delete 在请求内重新发现并替换该动态
-分组，因此下一父回合读取的是最新 schema，而不需要重启。**子工具表并入同一 `mcp` 组**（2026-11-26）：
-`build_tool_runner` 在父 `replace_group` 之后把同一组合并进子注册表，`McpServerAdapter` 持有子注册表并在
-每次 `synchronize_tools` 时同步替换——被委派的调研任务整个运行在子代理里，若子代理只有 `web_fetch`，则
-web_fetch 失败后没有任何浏览器类兜底（实测一个调研回合 3 个子代理 36 次 + 主线程 6 次猜测 URL 失败，而
-浏览器工具就在父表里）；子表与父表共用同一沙箱与出口治理，并入该组不改变子代理"能做什么"，只消除"子代理
-是唯一看不见兜底工具的 agent"这一不对称。`delegate_task` 仍只注册在父表：`replace_group` 按组名保护，合并
-不会把 delegate 类工具带进子表。组合根还注册 `load_skill`：它读取 `SkillRuntime`
+组合根还注册 `load_skill`：它读取 `SkillRuntime`
 的已扫描正文快照，避免 `ark-tool` 反向依赖 skills 实现，并在返回正文前带一行
 `Skill directory:`（skill 包 root，与注入头部一致）。
 `request_user_input` 属于内置工具集，随 `ark_tool::builtins()` 在父/子两个注册表中可用；

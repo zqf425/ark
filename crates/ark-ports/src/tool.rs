@@ -154,8 +154,47 @@ pub trait Tool: Send + Sync {
     async fn execute(&self, ctx: &ToolContext, args: ToolArgs) -> Result<ToolOutput>;
 }
 
+/// Host-assigned origin of a qualified group of tools.
+#[derive(Clone, Copy, Debug)]
+pub enum ToolSource<'a> {
+    Plugin(&'a str),
+    Server(&'a str),
+}
+
+/// Synchronous publication only. Discovery and plugin callbacks run before this boundary.
+pub trait ToolPublisher: Send + Sync {
+    /// Replace one source's tools atomically. ToolSource and adapters yield success or conflict.
+    fn publish(&self, source: ToolSource<'_>, tools: Vec<std::sync::Arc<dyn Tool>>) -> Result<()>;
+
+    /// Withdraw the current tools for a ToolSource. Idempotent, returns unit.
+    fn withdraw(&self, source: ToolSource<'_>);
+}
+
+/// One coherent read of the model-visible catalog and dispatch policy.
+#[derive(Default)]
+pub struct ToolCatalog {
+    pub version: u64,
+    pub names: Vec<String>,
+    pub schemas: Vec<serde_json::Value>,
+    pub concurrency: std::collections::BTreeMap<String, ToolConcurrency>,
+}
+
 /// Read-only view of the tool catalogue that the agent depends on.
 pub trait ToolRegistryPort: Send + Sync {
+    /// Read a ToolCatalog. Mutable registries must override this static-catalog fallback.
+    fn snapshot(&self) -> ToolCatalog {
+        let names = self.names();
+        ToolCatalog {
+            version: self.version(),
+            schemas: self.schemas(),
+            concurrency: names
+                .iter()
+                .map(|n| (n.clone(), self.concurrency(n)))
+                .collect(),
+            names,
+        }
+    }
+
     fn names(&self) -> Vec<String>;
 
     /// Schemas in canonical order, ready to embed in a `ModelRequest`.

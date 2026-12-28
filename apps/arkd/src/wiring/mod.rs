@@ -24,12 +24,11 @@ use ark_agent::{
 use ark_common::{Result, ThreadId, TurnId};
 use ark_config::{ConfigStore, RuntimeConfig};
 use ark_obs::UsageRecorder;
-#[cfg(test)]
-use ark_ports::ModelRole;
 use ark_ports::{
-    BaseServices, EventSink, ModelClient, ModelMessage, SandboxPolicy, SessionStore, Tool,
-    ToolOutput, ToolRegistryPort,
+    BaseServices, EventSink, ModelClient, ModelMessage, SandboxPolicy, SessionStore, ToolOutput,
 };
+#[cfg(test)]
+use ark_ports::{ModelRole, ToolRegistryPort};
 use ark_store::{AttachmentStore, FileSessionStore, StoreConfig, DEFAULT_MAX_ATTACHMENT_BYTES};
 use ark_tool::{ApprovalPolicy, Autonomy, BuiltinSandboxPolicy, RegistryToolRunner, ToolRegistry};
 
@@ -110,6 +109,8 @@ pub struct Wiring {
     pub state: AppState,
     pub store: Arc<FileSessionStore>,
     pub tools: Arc<ToolRegistry>,
+    #[cfg(test)]
+    pub child_tools: Arc<ToolRegistry>,
     pub config: Arc<ConfigStore>,
     pub usage: Arc<UsageRecorder>,
     pub model_label: String,
@@ -151,7 +152,7 @@ pub async fn build(args: &ServeArgs, unattended: bool) -> Result<Wiring> {
     // ---- platform services (design §7.5.4) ----
     let platform = build_platform_services(&paths, &ctx.config, &ctx.roots)?;
     // ---- local plugins (design §7.7) ----
-    let (plugins, plugin_mcp) = assemble_plugin_host(&paths, &platform.ui_bus)?;
+    let plugins = assemble_plugin_host(&paths, &platform.ui_bus)?;
     // Detection for an already-enabled plugin runs here rather than inside the
     // loader: one slow probe per plugin must not delay the first request.
     plugins.host().revalidate_provision().await;
@@ -176,7 +177,6 @@ pub async fn build(args: &ServeArgs, unattended: bool) -> Result<Wiring> {
         &plugins,
         &hooks,
         tool_runner,
-        &plugin_mcp,
         unattended,
     );
     let state = assemble_app_state(
@@ -208,6 +208,8 @@ pub async fn build(args: &ServeArgs, unattended: bool) -> Result<Wiring> {
         state,
         store: Arc::clone(&ctx.store),
         tools: agent.tools,
+        #[cfg(test)]
+        child_tools: agent.child_tools,
         config: Arc::clone(&ctx.config),
         usage: Arc::clone(&ctx.usage),
         model_label,
@@ -275,7 +277,6 @@ fn assemble_turn_pipeline(
     plugins: &crate::plugin_host::PluginRuntime,
     hooks: &Arc<dyn ark_ports::HookBroker>,
     tool_runner: Arc<RegistryToolRunner>,
-    plugin_mcp: &Arc<ark_mcp::McpBus>,
     unattended: bool,
 ) -> (
     Arc<ark_server::InteractiveGates>,
@@ -285,13 +286,7 @@ fn assemble_turn_pipeline(
     let interactive = Arc::new(ark_server::InteractiveGates::new());
     let gate_broker: Arc<dyn GateBroker> = interactive.clone();
 
-    let mcp_adapter = Arc::new(
-        McpServerAdapter::new(Arc::clone(&platform.mcp), Arc::clone(&agent.tools), {
-            let plugin_mcp = Arc::clone(plugin_mcp);
-            Arc::new(move || crate::plugin_host::plugin_tools(&plugin_mcp))
-        })
-        .with_child_tools(Arc::clone(&agent.child_tools)),
-    );
+    let mcp_adapter = Arc::new(McpServerAdapter::new(platform.mcp.clone()));
     // The provision enable flow registers its declared external MCP server
     // through the same adapter the GUI edits (requirements/plugin-provisioning.md).
     plugins
@@ -306,7 +301,6 @@ fn assemble_turn_pipeline(
         store: Arc::clone(&ctx.store_port),
         sink: Arc::clone(&ctx.sink),
         roots: Arc::clone(&ctx.roots),
-        tool_registry: Arc::clone(&agent.tools),
         skills: Arc::clone(&platform.skills),
         memory: Arc::clone(&platform.memory),
         attachments: Arc::clone(&platform.attachments),
@@ -457,15 +451,9 @@ fn register_builtin_ui_catalog() -> Result<Arc<ark_ui::UiBus>> {
 fn assemble_plugin_host(
     paths: &RuntimePaths,
     ui_bus: &Arc<ark_ui::UiBus>,
-) -> Result<(crate::plugin_host::PluginRuntime, Arc<ark_mcp::McpBus>)> {
+) -> Result<crate::plugin_host::PluginRuntime> {
     let plugin_mcp = Arc::new(ark_mcp::McpBus::default());
-    let plugins = crate::plugin_host::assemble(
-        &paths.data,
-        ui_bus,
-        Arc::clone(&plugin_mcp),
-        builtin_plugins()?,
-    )?;
-    Ok((plugins, plugin_mcp))
+    crate::plugin_host::assemble(&paths.data, ui_bus, plugin_mcp, builtin_plugins()?)
 }
 
 /// The plugin implementations this binary compiled in.
@@ -610,19 +598,10 @@ async fn build_tool_runner(
     roots: &Arc<WorkspaceRoots>,
     policy: &Arc<dyn SandboxPolicy>,
 ) -> Result<Arc<RegistryToolRunner>> {
-    // One `mcp` group: external server adapters plus local plugin tools. Both
-    // families are qualified `<provider>.<tool>`, so a collision is a real
-    // configuration conflict and `replace_group` refuses it rather than letting
-    // one family silently shadow the other.
-    let mut mcp_tools = platform.mcp.connect_all().await;
-    mcp_tools.extend(plugins.tools());
-    agent.tools.replace_group("mcp", mcp_tools.clone())?;
-    // The child registry rides the same group: a delegated research task runs
-    // entirely inside the child, so a child whose `web_fetch` fails must still
-    // see the browser-style fallback tools the parent has (see
-    // `merge_child_mcp_tools`). `clone()` shares the same adapter `Arc`s; the
-    // group list itself is per-registry state.
-    tools::merge_child_mcp_tools(&agent.child_tools, mcp_tools)?;
+    let publisher = ToolRegistry::share_dynamic(&agent.tools, &agent.child_tools)?;
+    plugins.host().attach_tool_publisher(publisher.clone())?;
+    platform.mcp.attach_tool_publisher(publisher)?;
+    platform.mcp.connect_all().await;
     Ok(Arc::new(RegistryToolRunner::new(
         Arc::clone(&agent.tools),
         Arc::clone(policy),

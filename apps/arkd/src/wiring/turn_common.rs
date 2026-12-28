@@ -10,6 +10,23 @@ use std::sync::Arc;
 use super::history::workspace_line;
 use super::*;
 
+/// Combine message vectors, tool schemas and the captured provider into a ModelSeed.
+pub(crate) fn model_seed(
+    messages: Vec<ModelMessage>,
+    dynamic_tail: Vec<ModelMessage>,
+    tools: Vec<serde_json::Value>,
+    provider: Option<&ark_llm::ProviderConfig>,
+) -> ModelSeed {
+    ModelSeed {
+        messages,
+        dynamic_tail,
+        tools,
+        temperature: provider.and_then(|p| p.temperature),
+        max_tokens: provider.and_then(|p| p.max_tokens),
+        reasoning_effort: provider.and_then(|p| p.reasoning_effort.clone()),
+    }
+}
+
 /// The static prompt-cache prefix for every turn: system prompt plus the
 /// workspace line. Parent and child must emit these exact bytes first, or the
 /// provider caches two prefixes and the shared cache is lost.
@@ -166,15 +183,6 @@ pub(crate) fn chunk_buffer_for_turn(snapshot: &RuntimeConfig) -> usize {
     } else {
         tuned
     }
-}
-
-/// Snapshot the registry's concurrency declarations for one turn.
-///
-/// Both turn paths call this so a child batches exactly like its parent. The
-/// table is data, not a policy: the sandbox decision still decides what a call
-/// may touch, this only decides what it may share a round with.
-pub(crate) fn concurrency_table(registry: &ark_tool::ToolRegistry) -> ark_agent::ConcurrencyTable {
-    std::sync::Arc::new(registry.concurrency_table())
 }
 
 /// The one tool runner both paths use: `ark-tool`'s registry runner wrapped in

@@ -40,9 +40,10 @@
 ### 组合根装配
 
 - `apps/arkd/Cargo.toml` 增加 `ark-plugin`、`ark-http` 依赖。
-- 装配点：`apps/arkd/src/wiring.rs` 平台服务段之后、工具组替换
-  （`tools.replace_group("mcp", ...)`，约 `wiring.rs:211-213`）之前构造 `HttpBus(policy, vault,
-  sink)` 与 `PluginRegistry`，在 UI bus 段（约 `wiring.rs:118-135`）之后完成插件加载。
+- 当前装配在 `apps/arkd/src/wiring/mod.rs` 完成。父子内置组封存后，共享一份动态发布端口。
+  宿主在注册成功后发布、撤权时撤回。模型工具名称、独立用途和参数按协议传递。
+  新旧同名注册不能共享旧授权。重复发布、冲突、依赖变化和启动装配由 `cargo test -p arkd dynamic_catalog`
+  与工具注册表、MCP 测试共同覆盖。
 - 插件来源：首版仅支持 `<data_dir>/plugins/<plugin_id>/` 本地目录 + manifest（沿用
   `ark-plugin` domain 清单格式），不引入网络分发与信任签名。
 - 启动顺序：扫描目录 → manifest 校验与拓扑解析（循环/重复 ID 在调用插件代码前报错）→ 逐个

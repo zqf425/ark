@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn merge_child_mcp_tools_exposes_mcp_tools_to_the_child_registry() {
+fn dynamic_catalog_exposes_mcp_tools_to_the_child_registry() {
     let workspace = tempfile::tempdir().expect("temp dir is creatable");
     let skills = Arc::new(ark_skills::SkillRuntime::fixed(
         ark_skills::SkillsConfig::default(),
@@ -21,7 +21,13 @@ fn merge_child_mcp_tools_exposes_mcp_tools_to_the_child_registry() {
         "a fresh child registry has no qualified mcp tools"
     );
 
-    tools::merge_child_mcp_tools(&child_tools, vec![Arc::new(StubMcpTool)])
+    let parent = ToolRegistry::new();
+    let publisher = ToolRegistry::share_dynamic(&parent, &child_tools).unwrap();
+    publisher
+        .publish(
+            ark_ports::ToolSource::Server("playwright"),
+            vec![Arc::new(StubMcpTool)],
+        )
         .expect("child mcp merge");
     assert!(
         child_tools
@@ -32,7 +38,11 @@ fn merge_child_mcp_tools_exposes_mcp_tools_to_the_child_registry() {
 
     // Re-merging the whole group is the reconnect path: it must replace, not
     // conflict, and it must not evict the child's builtins.
-    tools::merge_child_mcp_tools(&child_tools, vec![Arc::new(StubMcpTool)])
+    publisher
+        .publish(
+            ark_ports::ToolSource::Server("playwright"),
+            vec![Arc::new(StubMcpTool)],
+        )
         .expect("re-merge replaces the group");
     assert!(child_tools.names().contains(&"web_fetch".to_string()));
     assert!(child_tools.names().contains(&"read".to_string()));

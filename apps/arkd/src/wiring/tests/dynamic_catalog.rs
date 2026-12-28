@@ -1,4 +1,5 @@
 use super::*;
+use ark_ports::{SandboxDecision, ToolArgs, ToolContext};
 
 const PLUGIN: &str = "ark.fixture.minimal";
 const NAME: &str = "ark.fixture.minimal.greet";
@@ -33,4 +34,94 @@ async fn dynamic_catalog_keeps_boot_plugin_purpose_outside_parameters() {
         .unwrap();
     assert_eq!(schema["description"], "returns a fixed greeting");
     assert!(schema["parameters"].get("description").is_none());
+}
+
+fn context() -> ToolContext {
+    ToolContext {
+        thread_id: ThreadId::new(),
+        turn_id: TurnId::new(),
+        workspace: std::path::PathBuf::from("."),
+        sandbox: SandboxDecision::ReadOnly,
+        env: Default::default(),
+    }
+}
+
+#[tokio::test]
+async fn dynamic_catalog_tracks_plugin_lifecycle_and_rejects_reused_names() {
+    let root = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    std::fs::write(source.path().join("plugin.json"), FIXTURE).unwrap();
+    let wiring = runtime(root.path()).await;
+    let plugins = wiring.state.base.plugins.as_ref().unwrap();
+    let before = wiring.tools.version();
+    let report = plugins.install(source.path()).await.unwrap();
+    assert_eq!(report.plugins[0].tools, [NAME]);
+    assert!(wiring.state.tools.names().contains(&NAME.to_string()));
+    assert!(wiring.tools.version() > before);
+    assert!(wiring.child_tools.contains(NAME));
+    assert!(!wiring.child_tools.contains("delegate_task"));
+    let old = wiring.tools.get(NAME).unwrap();
+    assert!(
+        old.execute(&context(), ToolArgs::default())
+            .await
+            .unwrap()
+            .ok
+    );
+    plugins.deactivate(PLUGIN).await.unwrap();
+    assert!(!wiring.tools.contains(NAME));
+    assert!(!wiring.child_tools.contains(NAME));
+    plugins.activate(PLUGIN).await.unwrap();
+    assert!(wiring.tools.contains(NAME));
+    assert!(
+        !old.execute(&context(), ToolArgs::default())
+            .await
+            .unwrap()
+            .ok
+    );
+    let updated = FIXTURE.replace("returns a fixed greeting", "new usage");
+    std::fs::write(
+        wiring.plugins.root().join(PLUGIN).join("plugin.json"),
+        updated,
+    )
+    .unwrap();
+    let fingerprint = wiring.tools.catalog_fingerprint();
+    plugins.reload(PLUGIN).await.unwrap();
+    assert_ne!(wiring.tools.catalog_fingerprint(), fingerprint);
+    let schema = wiring
+        .tools
+        .schemas()
+        .into_iter()
+        .find(|v| v["name"] == NAME)
+        .unwrap();
+    assert_eq!(schema["description"], "new usage");
+    plugins.uninstall(PLUGIN).await.unwrap();
+    assert!(!wiring.tools.contains(NAME));
+}
+
+#[tokio::test]
+async fn dynamic_catalog_withdraws_and_restores_dependents() {
+    let root = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let path = source.path().join("plugin.json");
+    let wiring = runtime(root.path()).await;
+    let host = wiring.state.base.plugins.as_ref().unwrap();
+    std::fs::write(&path, FIXTURE).unwrap();
+    host.install(source.path()).await.unwrap();
+    let mut dependent: serde_json::Value =
+        serde_json::from_str(&FIXTURE.replace(PLUGIN, "ark.fixture.other")).unwrap();
+    dependent["requires"] = serde_json::json!({ "ark.fixture.minimal":"^1" });
+    std::fs::write(&path, dependent.to_string()).unwrap();
+    host.install(source.path()).await.unwrap();
+    let second = "ark.fixture.other.greet";
+    assert!(wiring.tools.contains(second));
+    host.deactivate(PLUGIN).await.unwrap();
+    assert!(!wiring.tools.contains(second));
+    assert!(!wiring.child_tools.contains(second));
+    host.activate(PLUGIN).await.unwrap();
+    assert!(wiring.tools.contains(second));
+    assert!(wiring.child_tools.contains(second));
+    std::fs::write(wiring.plugins.root().join(PLUGIN).join("plugin.json"), "{}").unwrap();
+    assert!(host.reload(PLUGIN).await.is_err());
+    assert!(!wiring.tools.contains(NAME));
+    assert!(!wiring.child_tools.contains(NAME));
 }

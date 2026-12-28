@@ -10,8 +10,9 @@
 - 外部 server 配置由组合根以 `<root>/mcp` 构造 registry，持久化文件为
   `<root>/mcp/mcp-servers.json`；该 crate 只把传入目录视为文件宿主，不自行推导全局根。
 - 工具名为 `<plugin_id>.<tool>`；重复注册失败，目录是能力自描述的单一来源。
-- 外部 server 成功连接后，其 `<server_id>.<tool>` adapter 由组合根发布到父工具 registry；配置 upsert/delete
-  会重新发现并替换该组，重复名称以明确冲突返回，连接失败不阻断其他 server 或进程启动。
+- 外部服务启动时按配置发现，保存后只重新发现该服务。删除、替换先撤回旧来源。
+  每次发现持有独立标识，异步握手完成后仅当标识仍匹配，才提交会话并发布到父子共享动态组。
+  失败在该服务上记录，不能移除无关来源。重名返回冲突，过时的成功或失败结果均不得覆盖新配置。
   `test` 只做探测：已有 live session 时复用该连接列出工具；否则建立临时会话，返回后关闭，不写入
   `runtime.session`，也不替换已注册 adapter 持有的旧 session。复用 live session 时，先等
   `gate`（上限 15s，忙则报 busy），拿到锁后在同一次持锁内完成 reopen 与 `tools/list`（再单独 15s），

@@ -12,11 +12,7 @@
 //! `tracing` — the same sink the rest of the process writes to. They carry the
 //! plugin id the host already bound, so a plugin cannot forge another's lines.
 //!
-//! ## Load once
-//!
-//! Plugins are read at startup and never reloaded (no hot reload, no per-plugin
-//! enable flag in this version). `unload` exists for tests and for a future
-//! route; the assembly itself does not call it.
+//! The host publishes boot and runtime registrations through one shared port.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -24,11 +20,13 @@ use std::sync::Arc;
 
 use ark_common::Result;
 use ark_http::{CredentialVault, HttpBus, HttpPolicy, InMemoryDiagnosticSink};
-use ark_mcp::{McpBus, PluginTool};
+use ark_mcp::McpBus;
+#[cfg(test)]
+use ark_mcp::PluginTool;
 use ark_plugin::{load_host, BuiltinPlugins, HostHandles, PluginHost};
 use ark_ports::services::LogRecord;
 use ark_ports::{
-    HttpCapability, LogService, McpCapability, MetricService, NotifyService, Tool, TraceService,
+    HttpCapability, LogService, McpCapability, MetricService, NotifyService, TraceService,
     UiCapability,
 };
 use ark_ui::UiBus;
@@ -42,6 +40,7 @@ const HTTP_DIAGNOSTIC_CAPACITY: usize = 256;
 /// The assembled host plus the bus its tools were published to.
 pub struct PluginRuntime {
     host: Arc<PluginHost>,
+    #[cfg(test)]
     mcp: Arc<McpBus>,
     root: PathBuf,
     /// The governed egress the host was built with. Returned typed so the
@@ -71,44 +70,25 @@ impl PluginRuntime {
         &self.http
     }
 
-    /// Tools to merge into the `mcp` tool group.
-    ///
-    /// Built from the bus catalog *after* loading, so a plugin that failed to
-    /// register contributes nothing here. `replace_group` takes the whole group,
-    /// so the caller passes external MCP adapters alongside these.
-    pub fn tools(&self) -> Vec<Arc<dyn Tool>> {
-        plugin_tools(&self.mcp)
+    #[cfg(test)]
+    fn tools(&self) -> Vec<Arc<dyn ark_ports::Tool>> {
+        self.mcp
+            .catalog()
+            .tools
+            .into_iter()
+            .map(|spec| {
+                Arc::new(
+                    PluginTool::new(self.mcp.clone(), &spec.plugin_id, &spec.tool, spec.schema)
+                        .unwrap(),
+                ) as Arc<dyn ark_ports::Tool>
+            })
+            .collect()
     }
 
     /// Where plugins were read from.
     pub fn root(&self) -> &Path {
         &self.root
     }
-}
-
-/// Adapt the bus catalog into model tools. One host for the conversion so the
-/// startup merge and the MCP adapter's re-discovery cannot drift apart.
-pub fn plugin_tools(mcp: &Arc<McpBus>) -> Vec<Arc<dyn Tool>> {
-    mcp.catalog()
-        .tools
-        .into_iter()
-        .filter_map(|spec| {
-            PluginTool::new(Arc::clone(mcp), &spec.plugin_id, &spec.tool, spec.schema)
-                .map(|tool| Arc::new(tool) as Arc<dyn Tool>)
-                .map_err(|err| {
-                    // A spec the bus accepted but the adapter rejects would be a
-                    // contract bug, not a plugin bug: surface it in the log
-                    // rather than dropping the tool silently.
-                    tracing::warn!(
-                        plugin = %spec.plugin_id,
-                        tool = %spec.tool,
-                        error = %err.message,
-                        "skipping plugin tool that failed to adapt"
-                    );
-                })
-                .ok()
-        })
-        .collect()
 }
 
 /// Build the HTTP egress bus and the plugin host rooted at `<data_dir>/plugins`.
@@ -165,6 +145,7 @@ pub fn assemble(
 
     Ok(PluginRuntime {
         host: Arc::new(host),
+        #[cfg(test)]
         mcp,
         root,
         http: Arc::clone(&http_bus),

@@ -576,3 +576,32 @@ async fn disabled_servers_are_skipped_by_connect_all() {
     assert!(!views[0].enabled);
     assert!(!views[0].connected);
 }
+
+#[tokio::test]
+async fn late_mcp_discovery_cannot_replace_or_remove_newer_tools() {
+    let server = MockMcp::start();
+    let registry = McpServerRegistry::new(temp_dir("late-discovery"));
+    let entry = http_entry("mock", &server.url);
+    registry.upsert(entry.clone()).unwrap();
+    let stale = Arc::new(());
+    registry
+        .lock()
+        .unwrap()
+        .runtime
+        .entry("mock".into())
+        .or_default()
+        .discovery = Some(stale.clone());
+    registry.delete("mock").unwrap();
+    registry.upsert(entry).unwrap();
+    assert_eq!(registry.synchronize("mock").await.unwrap().len(), 2);
+    let session = registry.live_session("mock").unwrap();
+    registry
+        .complete_discovery("mock", &stale, Err(ArkError::internal("late")))
+        .unwrap();
+    assert!(Arc::ptr_eq(
+        &session,
+        &registry.live_session("mock").unwrap()
+    ));
+    let row = &registry.list().servers[0];
+    assert!(row.connected && row.last_error.is_none());
+}

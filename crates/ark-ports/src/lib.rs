@@ -59,6 +59,6 @@ pub use subagent::{
     SubagentRequest, SubagentRunner,
 };
 pub use tool::{
-    SandboxDecision, SandboxPolicy, Tool, ToolArgs, ToolConcurrency, ToolContext, ToolOutput,
-    ToolOutputRange, ToolOutputReader, ToolRegistryPort,
+    SandboxDecision, SandboxPolicy, Tool, ToolArgs, ToolCatalog, ToolConcurrency, ToolContext,
+    ToolOutput, ToolOutputRange, ToolOutputReader, ToolPublisher, ToolRegistryPort, ToolSource,
 };

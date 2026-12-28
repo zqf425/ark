@@ -24,6 +24,7 @@
 //! skipped because a dependency was missing starts once that dependency arrives.
 
 mod install_copy;
+mod publication;
 
 use self::install_copy::{absolute_existing_dir, copy_into_root};
 use crate::domain::directory::{DirectoryManifest, ProvisionSection};
@@ -57,6 +58,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 /// A loaded plugin host: the registry plus everything needed to report on it.
 pub struct PluginHost {
     registry: Mutex<PluginRegistry>,
+    operations: tokio::sync::Mutex<()>,
+    publication: publication::Publication,
     diagnostics: Arc<MemoryPluginDiagnostics>,
     http_diagnostics: Arc<InMemoryDiagnosticSink>,
     /// Bounded ring for hook decisions (requirements/plugin-hook-bus.md).
@@ -126,24 +129,7 @@ pub fn load_host(
         diagnostics_sink.record(drop_diagnostic(dropped, &versions));
     }
 
-    let by_id: BTreeMap<&str, &ScannedPlugin> = scanned
-        .iter()
-        .map(|item| (item.manifest.id.as_str(), item))
-        .collect();
-    let ready: Vec<&ScannedPlugin> = plan
-        .ready
-        .iter()
-        .filter_map(|id| by_id.get(id.as_str()).copied())
-        .collect();
-
-    // Declare egress before `register` can make a call.
-    for item in &ready {
-        http.register_plugin(
-            &item.manifest.id,
-            &item.manifest.version.to_string(),
-            &item.manifest.http.allow,
-        )?;
-    }
+    let ready = prepare_egress(&http, &scanned, &plan.ready)?;
 
     let mut instances = instances;
     let mut declarations: BTreeMap<String, Option<ProvisionSection>> = BTreeMap::new();
@@ -170,6 +156,8 @@ pub fn load_host(
 
     let host = PluginHost {
         registry: Mutex::new(registry),
+        operations: tokio::sync::Mutex::new(()),
+        publication: publication::Publication::default(),
         diagnostics: diagnostics_sink,
         http_diagnostics,
         hook_audit: Arc::new(InMemoryHookAudit::new(HOOK_AUDIT_CAPACITY)),
@@ -183,6 +171,33 @@ pub fn load_host(
     };
     host.sync_provision();
     Ok(host)
+}
+
+/// Grant egress only to instances selected by the dependency plan.
+fn prepare_egress<'a>(
+    http: &HttpBus,
+    scanned: &'a [ScannedPlugin],
+    ids: &[String],
+) -> Result<Vec<&'a ScannedPlugin>> {
+    let by_id: BTreeMap<&str, &ScannedPlugin> = scanned
+        .iter()
+        .map(|item| (item.manifest.id.as_str(), item))
+        .collect();
+    let ready: Vec<&ScannedPlugin> = ids
+        .iter()
+        .filter_map(|id| by_id.get(id.as_str()).copied())
+        .collect();
+
+    // Declare egress before `register` can make a call.
+    for item in &ready {
+        http.register_plugin(
+            &item.manifest.id,
+            &item.manifest.version.to_string(),
+            &item.manifest.http.allow,
+        )?;
+    }
+
+    Ok(ready)
 }
 
 /// Instantiate every scanned plugin, dropping the ones that cannot be built.
@@ -342,7 +357,9 @@ impl PluginHost {
     /// Unload one plugin now: pages, panels, tools, visibility and egress all
     /// go away.
     pub fn unload(&self, plugin_id: &str) -> bool {
-        let removed = self.lock().unload(plugin_id);
+        let mut registry = self.lock();
+        self.publication.withdraw(plugin_id);
+        let removed = registry.unload(plugin_id);
         if removed {
             self.http.unregister_plugin(plugin_id);
             if let Some(mcp) = self.mcp.as_ref() {
@@ -364,6 +381,7 @@ impl PluginHost {
     /// parse and validate, and the directory name must equal the manifest id,
     /// because the directory name is the plugin's file root.
     pub async fn install(&self, source_path: &Path) -> Result<()> {
+        let _operation = self.operations.lock().await;
         let source = absolute_existing_dir(source_path)?;
         // Read before copying: a directory without a valid manifest must not
         // leave a half-installed folder behind.
@@ -420,6 +438,7 @@ impl PluginHost {
     /// gone at that point, so the plugin is inactive either way; what a failed
     /// delete costs is that the next boot will scan the directory again.
     pub async fn uninstall(&self, plugin_id: &str) -> Result<()> {
+        let _operation = self.operations.lock().await;
         let plugin_id = validate_plugin_dir(plugin_id)?.to_string();
         let directory = self.root.join(&plugin_id);
         if !directory.is_dir() {
@@ -450,6 +469,7 @@ impl PluginHost {
     /// Writes the [`DISABLED_MARKER`] and unloads, so the next boot skips the
     /// directory instead of trying to start it.
     pub async fn deactivate(&self, plugin_id: &str) -> Result<()> {
+        let _operation = self.operations.lock().await;
         let plugin_id = validate_plugin_dir(plugin_id)?.to_string();
         let directory = self.root.join(&plugin_id);
         if !directory.is_dir() {
@@ -473,6 +493,7 @@ impl PluginHost {
 
     /// Re-enable a suspended plugin and load it now.
     pub async fn activate(&self, plugin_id: &str) -> Result<()> {
+        let _operation = self.operations.lock().await;
         let plugin_id = validate_plugin_dir(plugin_id)?.to_string();
         let directory = self.root.join(&plugin_id);
         if !directory.is_dir() {
@@ -519,6 +540,7 @@ impl PluginHost {
     /// first, so a plugin that fails to reload ends up unloaded rather than
     /// running with stale contributions.
     pub async fn reload(&self, plugin_id: &str) -> Result<()> {
+        let _operation = self.operations.lock().await;
         let plugin_id = validate_plugin_dir(plugin_id)?.to_string();
         let directory = self.root.join(&plugin_id);
         if !directory.is_dir() {
@@ -532,6 +554,7 @@ impl PluginHost {
             ))
             .with_detail("plugin_disabled"));
         }
+        self.publication.check_reload(&plugin_id)?;
         self.unload(&plugin_id);
         self.forget_declaration(&plugin_id);
         self.register_directory(&directory)?;
@@ -590,18 +613,31 @@ impl PluginHost {
     /// plugin that does not start keeps neither an allowlist entry nor the MCP
     /// visibility it declared on the way in.
     fn register_instance(&self, item: &ScannedPlugin, plugin: Arc<dyn Plugin>) -> Result<()> {
+        let mut registry = self.lock();
+        if registry.is_loaded(&item.manifest.id) {
+            return Err(ArkError::conflict(format!(
+                "plugin {} is already loaded",
+                item.manifest.id
+            ))
+            .with_detail("plugin_already_loaded"));
+        }
         self.http.register_plugin(
             &item.manifest.id,
             &item.manifest.version.to_string(),
             &item.manifest.http.allow,
         )?;
-        if let Err(err) = self.lock().register_one(&plugin) {
+        if let Err(err) = registry
+            .register_one(&plugin)
+            .and_then(|_| self.publish_registration(&item.manifest))
+        {
+            registry.unload(&item.manifest.id);
             self.http.unregister_plugin(&item.manifest.id);
             if let Some(mcp) = self.mcp.as_ref() {
                 mcp.unregister_plugin(&item.manifest.id);
             }
             return Err(err);
         }
+        drop(registry);
         if let Ok(mut map) = self.declarations.lock() {
             map.insert(
                 item.manifest.id.clone(),
@@ -870,6 +906,7 @@ impl ark_ports::PluginHostService for PluginHost {
         plugin_id: &str,
         request: PluginEnableRequest,
     ) -> Result<PluginProvisionView> {
+        let _operation = self.operations.lock().await;
         self.require_loaded(plugin_id)?;
         self.provision.enable(plugin_id, request).await
     }

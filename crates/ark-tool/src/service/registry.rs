@@ -6,8 +6,10 @@
 
 use ark_common::{ArkError, Result};
 use ark_ports::{Tool, ToolArgs, ToolConcurrency, ToolContext, ToolOutput, ToolRegistryPort};
-use std::collections::BTreeMap;
+use ark_ports::{ToolCatalog, ToolPublisher, ToolSource};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, RwLock};
+use std::sync::{OnceLock, Weak};
 
 use crate::domain::schema::fingerprint;
 
@@ -35,12 +37,14 @@ struct State {
 /// behind an unchanged schema.
 pub struct ToolRegistry {
     state: RwLock<State>,
+    dynamic: OnceLock<Arc<DynamicGroup>>,
 }
 
 impl Default for ToolRegistry {
     fn default() -> Self {
         Self {
             state: RwLock::new(State::default()),
+            dynamic: OnceLock::new(),
         }
     }
 }
@@ -63,6 +67,7 @@ impl ToolRegistry {
     pub fn register(&self, tool: Arc<dyn Tool>) -> Result<()> {
         let name = tool.name().to_string();
         let mut state = self.write()?;
+        self.ensure_unsealed()?;
         if state.entries.contains_key(&name) {
             return Err(ArkError::conflict(format!(
                 "tool `{name}` is already registered"
@@ -90,58 +95,99 @@ impl ToolRegistry {
     /// an unchanged catalogue still swaps implementations so fresh sessions are
     /// used by subsequent calls.
     pub fn replace_group(&self, group: &str, tools: Vec<Arc<dyn Tool>>) -> Result<()> {
-        let group = group.trim();
-        if group.is_empty() {
-            return Err(ArkError::validation("tool group must not be empty"));
-        }
-        let mut incoming = BTreeMap::new();
-        for tool in tools {
-            let name = tool.name().to_string();
-            if incoming
-                .insert(name.clone(), Entry::new(tool, Some(group.to_string())))
-                .is_some()
-            {
-                return Err(ArkError::conflict(format!(
-                    "tool `{name}` is registered more than once by group `{group}`"
-                )));
-            }
-        }
-
+        let incoming = prepare_group(group, tools)?;
         let mut state = self.write()?;
-        for name in incoming.keys() {
-            if let Some(existing) = state.entries.get(name) {
-                if existing.group.as_deref() != Some(group) {
-                    return Err(ArkError::conflict(format!(
-                        "tool `{name}` is already registered"
-                    )));
-                }
-            }
+        self.ensure_unsealed()?;
+        state.replace(group.trim(), incoming)
+    }
+
+    /// Seal two builtin registries and return their single dynamic publisher.
+    /// Two ToolRegistry references yield an Arc to ToolPublisher or an assembly error.
+    pub fn share_dynamic(parent: &Self, child: &Self) -> Result<Arc<dyn ToolPublisher>> {
+        if std::ptr::eq(parent, child) {
+            return Err(ArkError::validation("tool registries must be distinct"));
         }
-        let changed = group_changed(&state.entries, group, &incoming);
-        state
-            .entries
-            .retain(|_, entry| entry.group.as_deref() != Some(group));
-        state.entries.extend(incoming);
-        if changed {
-            state.version += 1;
+        let (a, b) = if (parent as *const Self) < (child as *const Self) {
+            (parent, child)
+        } else {
+            (child, parent)
+        };
+        let first = a.write()?;
+        let second = b.write()?;
+        a.ensure_unsealed()?;
+        b.ensure_unsealed()?;
+        let group = Arc::new(DynamicGroup {
+            protected: first
+                .entries
+                .keys()
+                .chain(second.entries.keys())
+                .cloned()
+                .collect(),
+            state: RwLock::new(State::default()),
+        });
+        // Holding both write guards prevents another attachment or late registration.
+        let _ = a.dynamic.set(group.clone());
+        let _ = b.dynamic.set(group.clone());
+        Ok(group)
+    }
+
+    fn ensure_unsealed(&self) -> Result<()> {
+        if self.dynamic.get().is_some() {
+            return Err(ArkError::conflict("builtin tool registry is sealed"));
         }
         Ok(())
     }
 
-    /// Look one tool up by name.
-    pub fn get(&self, name: &str) -> Option<Arc<dyn Tool>> {
-        self.read()
-            .ok()?
-            .entries
-            .get(name)
-            .map(|entry| Arc::clone(&entry.tool))
+    fn lookup<T>(&self, name: &str, read: impl FnOnce(&Entry) -> T) -> Option<T> {
+        let local = self.read().ok()?;
+        if let Some(entry) = local.entries.get(name) {
+            return Some(read(entry));
+        }
+        let shared = self.dynamic.get()?.state.read().ok()?;
+        shared.entries.get(name).map(read)
     }
 
-    /// Whether `name` is registered.
+    /// Capture the same identities that provided the schemas shown to the model.
+    pub(super) fn capture(&self) -> Result<(ToolCatalog, ToolBindings)> {
+        let local = self.read()?;
+        let shared = self
+            .dynamic
+            .get()
+            .map(|group| {
+                group
+                    .state
+                    .read()
+                    .map_err(|_| ArkError::internal("dynamic tool registry poisoned"))
+            })
+            .transpose()?;
+        let mut entries: BTreeMap<_, _> = local.entries.iter().collect();
+        let mut version = local.version;
+        if let Some(shared) = shared.as_ref() {
+            entries.extend(shared.entries.iter());
+            version += shared.version;
+        }
+        let mut catalog = ToolCatalog {
+            version,
+            ..Default::default()
+        };
+        let mut bindings = BTreeMap::new();
+        for (name, entry) in entries {
+            catalog.names.push(name.clone());
+            catalog.schemas.push(entry.schema.clone());
+            catalog.concurrency.insert(name.clone(), entry.concurrency);
+            bindings.insert(name.clone(), Arc::downgrade(&entry.tool));
+        }
+        Ok((catalog, bindings))
+    }
+
+    /// Look one tool up by name.
+    pub fn get(&self, name: &str) -> Option<Arc<dyn Tool>> {
+        self.lookup(name, |entry| entry.tool.clone())
+    }
+
+    /// Whether a tool name is registered. Accepts a str and returns bool.
     pub fn contains(&self, name: &str) -> bool {
-        self.read()
-            .map(|state| state.entries.contains_key(name))
-            .unwrap_or(false)
+        self.lookup(name, |_| ()).is_some()
     }
 
     /// Execute one call against the registry.
@@ -162,44 +208,22 @@ impl ToolRegistry {
 
     /// Cached fingerprint of one tool schema.
     pub fn fingerprint_of(&self, name: &str) -> Option<u64> {
-        self.read()
-            .ok()?
-            .entries
-            .get(name)
-            .map(|entry| entry.fingerprint)
+        self.lookup(name, |entry| entry.fingerprint)
     }
 
-    /// Fingerprint over every schema in canonical order: one number that
-    /// identifies the whole catalogue a prompt was built from.
+    /// Return a u64 fingerprint of all model-visible descriptors in name order.
     pub fn catalog_fingerprint(&self) -> u64 {
-        let joined: Vec<String> = self
-            .read()
-            .map(|state| {
-                state
-                    .entries
-                    .values()
-                    .map(|entry| crate::domain::schema::canonical(&entry.schema))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let joined: Vec<_> = self
+            .schemas()
+            .iter()
+            .map(crate::domain::schema::canonical)
+            .collect();
         crate::domain::schema::fingerprint_text(&joined.join("\u{1f}"))
     }
 
-    /// Concurrency class of every registered tool.
-    ///
-    /// One lock acquisition per turn: the agent snapshots this into its batch
-    /// policy so a registration that lands mid-turn cannot change how an
-    /// already-planned round is batched.
-    pub fn concurrency_table(&self) -> std::collections::BTreeMap<String, ToolConcurrency> {
-        self.read()
-            .map(|state| {
-                state
-                    .entries
-                    .iter()
-                    .map(|(name, entry)| (name.clone(), entry.concurrency))
-                    .collect()
-            })
-            .unwrap_or_default()
+    /// Return a map of tool names to their per-turn concurrency declarations.
+    pub fn concurrency_table(&self) -> BTreeMap<String, ToolConcurrency> {
+        self.snapshot().concurrency
     }
 
     /// Read-only snapshot for the agent, which only needs names and schemas.
@@ -221,35 +245,53 @@ impl ToolRegistry {
 }
 
 impl ToolRegistryPort for ToolRegistry {
-    fn names(&self) -> Vec<String> {
-        self.read()
-            .map(|state| state.entries.keys().cloned().collect())
+    fn snapshot(&self) -> ToolCatalog {
+        self.capture()
+            .map(|(catalog, _)| catalog)
             .unwrap_or_default()
+    }
+
+    fn names(&self) -> Vec<String> {
+        let Ok(local) = self.read() else {
+            return vec![];
+        };
+        let mut names: Vec<_> = local.entries.keys().cloned().collect();
+        if let Some(group) = self.dynamic.get() {
+            let Ok(dynamic) = group.state.read() else {
+                return vec![];
+            };
+            names.extend(dynamic.entries.keys().cloned());
+            names.sort_unstable();
+        }
+        names
     }
 
     fn schemas(&self) -> Vec<serde_json::Value> {
-        self.read()
-            .map(|state| {
-                state
-                    .entries
-                    .values()
-                    .map(|entry| entry.schema.clone())
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.snapshot().schemas
     }
 
     fn version(&self) -> u64 {
-        self.read().map(|state| state.version).unwrap_or_default()
+        let Ok(local) = self.read() else { return 0 };
+        let Some(group) = self.dynamic.get() else {
+            return local.version;
+        };
+        group
+            .state
+            .read()
+            .map(|dynamic| local.version + dynamic.version)
+            .unwrap_or_default()
     }
 
     fn concurrency(&self, name: &str) -> ToolConcurrency {
-        self.read()
-            .ok()
-            .and_then(|state| state.entries.get(name).map(|entry| entry.concurrency))
+        self.lookup(name, |entry| entry.concurrency)
             .unwrap_or(ToolConcurrency::Exclusive)
     }
 }
+
+pub(super) type ToolBindings = BTreeMap<String, Weak<dyn Tool>>;
+
+mod dynamic;
+use dynamic::{prepare_group, DynamicGroup};
 
 impl Entry {
     fn new(tool: Arc<dyn Tool>, group: Option<String>) -> Self {
@@ -273,24 +315,6 @@ impl Entry {
             concurrency,
         }
     }
-}
-
-fn group_changed(
-    entries: &BTreeMap<String, Entry>,
-    group: &str,
-    incoming: &BTreeMap<String, Entry>,
-) -> bool {
-    let existing: BTreeMap<&str, u64> = entries
-        .iter()
-        .filter_map(|(name, entry)| {
-            (entry.group.as_deref() == Some(group)).then_some((name.as_str(), entry.fingerprint))
-        })
-        .collect();
-    let replacement: BTreeMap<&str, u64> = incoming
-        .iter()
-        .map(|(name, entry)| (name.as_str(), entry.fingerprint))
-        .collect();
-    existing != replacement
 }
 
 #[cfg(test)]
@@ -328,6 +352,107 @@ mod tests {
             name,
             schema: Box::leak(Box::new(serde_json::json!({ "type": "object" }))),
         })
+    }
+
+    #[test]
+    fn shared_group_conflicts_and_revocation_do_not_affect_other_sources() {
+        use ark_ports::ToolSource::{Plugin, Server};
+        let parent = registry();
+        let child = ToolRegistry::new();
+        let group = ToolRegistry::share_dynamic(&parent, &child).unwrap();
+        let first = named_tool("a.greet");
+        let weak = Arc::downgrade(&first);
+        group.publish(Plugin("a"), vec![first]).unwrap();
+        group
+            .publish(Server("b"), vec![named_tool("b.run")])
+            .unwrap();
+        let snapshot = parent.snapshot();
+        assert!(snapshot.names.contains(&"a.greet".into()));
+        assert!(child.contains("a.greet"));
+        assert!(!child.contains("read"));
+        let version = child.version();
+        assert!(group
+            .publish(Server("a"), vec![named_tool("a.greet")])
+            .is_err());
+        assert!(group
+            .publish(Server("x"), vec![named_tool("delegate_task")])
+            .is_err());
+        assert_eq!(version, child.version());
+        group.withdraw(Plugin("a"));
+        assert!(weak.upgrade().is_none());
+        assert!(!parent.contains("a.greet"));
+        assert!(!child.contains("a.greet"));
+        assert!(parent.contains("b.run") && child.contains("b.run"));
+        assert!(parent.contains("read"));
+        assert_eq!(version + 1, child.version());
+    }
+
+    #[tokio::test]
+    async fn a_bound_turn_cannot_dispatch_a_same_name_replacement() {
+        let registry = Arc::new(registry());
+        let child = ToolRegistry::new();
+        let publisher = ToolRegistry::share_dynamic(&registry, &child).unwrap();
+        let source = ark_ports::ToolSource::Server("mock");
+        publisher
+            .publish(source, vec![named_tool("mock.echo")])
+            .unwrap();
+        let runner = crate::RegistryToolRunner::new(
+            registry,
+            Arc::new(crate::BuiltinSandboxPolicy::new(crate::Autonomy::Strict)),
+            PathBuf::new(),
+        );
+        let (old, catalog) = runner.for_turn().unwrap();
+        let execute = |runner: Arc<crate::RegistryToolRunner>| async move {
+            runner
+                .run_decided(
+                    PathBuf::new(),
+                    ThreadId::new(),
+                    TurnId::new(),
+                    "mock.echo",
+                    serde_json::json!({}),
+                    SandboxDecision::ReadOnly,
+                )
+                .await
+                .unwrap()
+                .ok
+        };
+        assert!(execute(old.clone()).await);
+        publisher
+            .publish(source, vec![named_tool("mock.echo")])
+            .unwrap();
+        assert!(!execute(old).await);
+        let (new, next) = runner.for_turn().unwrap();
+        assert_eq!(catalog.version, next.version);
+        assert!(execute(new).await);
+    }
+
+    #[test]
+    fn readers_never_pair_names_and_schemas_from_different_generations() {
+        let registry = registry();
+        let child = ToolRegistry::new();
+        let publisher = ToolRegistry::share_dynamic(&registry, &child).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for i in 0..400 {
+                    let name = if i % 2 == 0 { "mock.a" } else { "mock.b" };
+                    publisher
+                        .publish(
+                            ark_ports::ToolSource::Server("mock"),
+                            vec![named_tool(name)],
+                        )
+                        .unwrap();
+                }
+            });
+            for _ in 0..400 {
+                let all = child.snapshot();
+                assert_eq!(all.names.len(), all.schemas.len());
+                assert_eq!(all.names.len(), all.concurrency.len());
+                for (name, schema) in all.names.iter().zip(&all.schemas) {
+                    assert_eq!(*name, schema["name"]);
+                    assert!(all.concurrency.contains_key(name));
+                }
+            }
+        });
     }
 
     fn registry() -> ToolRegistry {
