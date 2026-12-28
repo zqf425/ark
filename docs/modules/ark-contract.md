@@ -18,7 +18,9 @@ child-runs 系列曾有的 camelCase 例外已随生成类型管线移除；子�
 `ProviderListResponse.default_speech_model` 是独立的 `SpeechModelSelection`（供应商 ID 和模型 ID），
 缺席时使用系统听写。普通模型字段与供应商列表保持向后兼容。
 
-桌面听写通过 `SpeechProvider` 交换 `base_url`、`model` 和 `api_key`。未配置时整个对象为
+供应商编辑对象的可选 `speech_protocol` 使用 `SpeechProtocol`，省略即沿用已有设置，显式 `auto`
+恢复按所选模型自动解析。桌面听写通过 `SpeechProvider` 交换 `base_url`、`model`、`api_key`、
+已确定的 `protocol` 及受限的认证 `headers`。未配置时整个对象为
 `null`，已配置但无密钥时 `api_key` 为 `null`。该类型由 `ts_export` 生成，完整读取仅供桌面宿主，
 不进入 `ProviderListResponse` 或 MCP 目录。调试输出只标明是否有密钥。
 

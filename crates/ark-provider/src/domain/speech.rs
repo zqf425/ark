@@ -1,7 +1,8 @@
 //! Chat and dictation can use the same registered model.
 
 use ark_common::{ArkError, Result};
-use ark_contract::{ProviderEntry, SpeechProvider};
+use ark_contract::{ProviderEntry, SpeechProtocol, SpeechProvider};
+use std::collections::BTreeMap;
 use url::Url;
 
 use super::validate_model;
@@ -51,6 +52,65 @@ pub(crate) fn normalize_inventory(entry: &ProviderEntry) -> Result<Option<Vec<St
         validate_connection(&entry.base_url, entry.api_key.as_deref())?;
     }
     Ok(Some(normalized))
+}
+
+/// Validate an explicit protocol before saving or using a complete endpoint.
+pub(crate) fn validate_protocol(entry: &ProviderEntry) -> Result<()> {
+    let url = entry.base_url.trim().trim_end_matches('/');
+    let incompatible = match entry.speech_protocol.unwrap_or(SpeechProtocol::Auto) {
+        SpeechProtocol::Auto => false,
+        SpeechProtocol::AudioTranscriptions => url.ends_with("/chat/completions"),
+        SpeechProtocol::ChatAudioUrl | SpeechProtocol::ChatInputAudio => {
+            url.ends_with("/audio/transcriptions")
+        }
+    };
+    if incompatible {
+        return Err(ArkError::validation(
+            "speech_protocol conflicts with base_url",
+        ));
+    }
+    Ok(())
+}
+
+/// Resolve auto from the selected ID, never from a vendor name or by probing an endpoint.
+pub(crate) fn protocol(entry: &ProviderEntry, model: &str) -> SpeechProtocol {
+    let url = entry.base_url.trim().trim_end_matches('/');
+    match entry.speech_protocol.unwrap_or(SpeechProtocol::Auto) {
+        SpeechProtocol::Auto if url.ends_with("/audio/transcriptions") => {
+            SpeechProtocol::AudioTranscriptions
+        }
+        SpeechProtocol::Auto
+            if url.ends_with("/chat/completions")
+                || (entry.endpoint_format == "openai_chat" && in_chat_inventory(entry, model)) =>
+        {
+            SpeechProtocol::ChatAudioUrl
+        }
+        SpeechProtocol::Auto => SpeechProtocol::AudioTranscriptions,
+        explicit => explicit,
+    }
+}
+
+/// Only a single configured API-key header can cross the desktop speech boundary.
+pub(crate) fn speech_headers(entry: &ProviderEntry) -> Result<BTreeMap<String, String>> {
+    let mut selected = BTreeMap::new();
+    for (name, value) in &entry.headers {
+        let name = name.to_ascii_lowercase();
+        if !matches!(name.as_str(), "api-key" | "x-api-key") {
+            continue;
+        }
+        let value = value.trim();
+        if !selected.is_empty()
+            || value.is_empty()
+            || value.len() > 8192
+            || !value.bytes().all(|b| b.is_ascii_graphic())
+        {
+            return Err(ArkError::validation(
+                "invalid or ambiguous speech authentication header",
+            ));
+        }
+        selected.insert(name, value.to_owned());
+    }
+    Ok(selected)
 }
 
 pub(crate) fn normalize_settings(mut settings: SpeechProvider) -> Result<SpeechProvider> {

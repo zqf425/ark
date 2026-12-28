@@ -167,6 +167,16 @@ pub struct MemoryDiagnosticsResponse {
 // Model providers
 // ---------------------------------------------------------------------------
 
+/// Provider preference. Only the resolved wire format reaches the desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechProtocol {
+    Auto,
+    AudioTranscriptions,
+    ChatAudioUrl,
+    ChatInputAudio,
+}
+
 /// Reference to a provider's transcription model. No URL or credentials are copied.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
@@ -182,6 +192,14 @@ pub struct SpeechProvider {
     pub base_url: String,
     pub model: String,
     pub api_key: Option<String>,
+    /// Omitted by legacy runtimes and standalone settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub protocol: Option<SpeechProtocol>,
+    /// Authentication only. Do not include these values in diagnostics or provider lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub headers: Option<BTreeMap<String, String>>,
 }
 
 impl std::fmt::Debug for SpeechProvider {
@@ -250,6 +268,9 @@ pub struct ProviderEntry {
     /// Omit to preserve the stored list or pass an empty array to clear it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speech_models: Option<Vec<String>>,
+    /// Optional transcription format. Omit to preserve an existing preference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speech_protocol: Option<SpeechProtocol>,
     /// Chat model IDs explicitly marked as video-capable. Omit to retain
     /// declarations for remaining chat models or pass an empty array to clear.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -336,6 +357,7 @@ impl ProviderEntry {
             supports_vision: None,
             models: None,
             speech_models: None,
+            speech_protocol: None,
             video_models: None,
         }
     }

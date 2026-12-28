@@ -44,17 +44,17 @@ use crate::{
     RunStatus, RuntimeConfigView, RuntimeEvent, RuntimeInfo, RuntimeToolEntry, RuntimeToolsReport,
     ScheduleKind, ScheduledRunRecord, ScheduledTask, ScheduledTaskListResponse,
     SessionResumeResponse, SkillDiagnostics, SkillLoadWarning, SkillSource, SkillSummary,
-    SkillsSettings, SpeechModelSelection, SpeechProvider, SteerChildRequest, SubagentSettings,
-    SwitchWorkspaceRequest, TaskSchedule, TerminalEntriesResponse, TerminalEntry, ThreadDetail,
-    ThreadExport, ThreadItem, ThreadListQuery, ThreadRuntimeSettings, ThreadRuntimeSnapshot,
-    ThreadSkillsResponse, ThreadSummary, ThreadUsageResponse, TodoEntry, TodoStatus, TodosRequest,
-    ToolStat, TraceErrorEntry, TraceRuntimeError, TraceSlowCall, TraceSpan, TraceSpanDetail,
-    TraceSpanDetailKind, TraceSpanKind, TraceSpanUsage, TraceStatsResponse, TraceTimeline,
-    TuningSettings, TurnRequest, TurnStat, TurnSummary, TurnUsage, UiCatalog,
-    UpdateImChannelRequest, UpdateMemoryRequest, UpdateScheduleRequest, UpdateThreadRequest,
-    UsageResponse, WorkspaceChange, WorkspaceChangesResponse, WorkspaceDescriptor, WorkspaceDiff,
-    WorkspaceDiffFile, WorkspaceFilePreview, WorkspaceStatus, WorkspaceValidateResponse,
-    WorkspaceView,
+    SkillsSettings, SpeechModelSelection, SpeechProtocol, SpeechProvider, SteerChildRequest,
+    SubagentSettings, SwitchWorkspaceRequest, TaskSchedule, TerminalEntriesResponse, TerminalEntry,
+    ThreadDetail, ThreadExport, ThreadItem, ThreadListQuery, ThreadRuntimeSettings,
+    ThreadRuntimeSnapshot, ThreadSkillsResponse, ThreadSummary, ThreadUsageResponse, TodoEntry,
+    TodoStatus, TodosRequest, ToolStat, TraceErrorEntry, TraceRuntimeError, TraceSlowCall,
+    TraceSpan, TraceSpanDetail, TraceSpanDetailKind, TraceSpanKind, TraceSpanUsage,
+    TraceStatsResponse, TraceTimeline, TuningSettings, TurnRequest, TurnStat, TurnSummary,
+    TurnUsage, UiCatalog, UpdateImChannelRequest, UpdateMemoryRequest, UpdateScheduleRequest,
+    UpdateThreadRequest, UsageResponse, WorkspaceChange, WorkspaceChangesResponse,
+    WorkspaceDescriptor, WorkspaceDiff, WorkspaceDiffFile, WorkspaceFilePreview, WorkspaceStatus,
+    WorkspaceValidateResponse, WorkspaceView,
 };
 use ark_common::{
     ArkErrorCode, ArkErrorPayload, AttachmentId, Autonomy, ChildId, ItemId, ThreadId, TurnId, Usage,
@@ -186,6 +186,7 @@ wire_roots! {
     TuningSettings,
     ProviderEntry,
     SpeechModelSelection,
+    SpeechProtocol,
     SpeechProvider,
     ProviderView,
     ProviderListResponse,
@@ -410,7 +411,11 @@ mod tests {
             let row = std::fs::read_to_string(dir.join(file)).unwrap();
             assert!(row.contains("speech_models?: Array<string>"), "{row}");
         }
+        let edit = std::fs::read_to_string(dir.join("ProviderEntry.ts")).unwrap();
+        assert!(edit.contains("speech_protocol?: SpeechProtocol"), "{edit}");
         let speech = std::fs::read_to_string(dir.join("SpeechProvider.ts")).unwrap();
+        assert!(speech.contains("protocol?: SpeechProtocol"), "{speech}");
+        assert!(speech.contains("headers?:"), "{speech}");
         assert!(speech.contains("api_key: string | null"), "{speech}");
 
         let resume = std::fs::read_to_string(dir.join("ResumeChildRequest.ts")).unwrap();

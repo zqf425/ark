@@ -198,12 +198,18 @@ pub(crate) fn normalize_edit(
         if preserve_models {
             entry.models = previous.models.clone();
         }
+        if entry.speech_protocol.is_none() {
+            entry.speech_protocol = previous.speech_protocol;
+        }
         if entry.speech_models.is_none() {
             entry.speech_models = previous.speech_models.clone();
         }
     }
     let id = validate_id(&entry.id)?;
     let speech_models = normalize_inventory(&entry)?;
+    if speech_models.is_some() {
+        crate::domain::speech::validate_protocol(&entry)?;
+    }
     let video_models = normalize_video_models(&entry, previous)?;
     let speech_only =
         entry.model.trim().is_empty() && speech_models.as_ref().is_some_and(|ids| !ids.is_empty());
@@ -250,6 +256,7 @@ pub(crate) fn normalize_edit(
         supports_vision: entry.supports_vision,
         models,
         speech_models,
+        speech_protocol: entry.speech_protocol,
         video_models,
     })
 }

@@ -40,8 +40,8 @@ pub use base::{
     ProviderModelCatalogResponse, ProviderModelInventoryItem, ProviderModelSummary,
     ProviderTestRequest, ProviderTestResponse, ProviderView, SkillActivation, SkillDiagnostics,
     SkillLoadWarning, SkillManifest, SkillSource, SkillSummary, SkillTriggers, SkillTurnResolution,
-    SpeechModelSelection, SpeechProvider, ThreadSkillsResponse, UpdateMemoryRequest,
-    WorkspaceStatus, WorkspaceValidateResponse,
+    SpeechModelSelection, SpeechProtocol, SpeechProvider, ThreadSkillsResponse,
+    UpdateMemoryRequest, WorkspaceStatus, WorkspaceValidateResponse,
 };
 pub use capability::{
     CapabilitiesResponse, Capability, PageId, PageSpec, PanelEntry, PanelSlot, PanelSpec,

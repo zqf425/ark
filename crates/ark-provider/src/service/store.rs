@@ -186,7 +186,7 @@ impl ProviderStore {
     /// `make_default` promotes the entry to the default in the same write, so a
     /// first-time setup is one round trip instead of two.
     pub fn upsert(&self, entry: ProviderEntry, make_default: bool) -> Result<ProviderListResponse> {
-        let document = if entry.speech_models.is_some() {
+        let document = if entry.speech_models.is_some() || entry.speech_protocol.is_some() {
             self.speech_snapshot()?
         } else {
             self.lock()

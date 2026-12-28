@@ -6,6 +6,8 @@ use std::fs;
 
 fn speech(base_url: &str, api_key: Option<&str>) -> SpeechProvider {
     SpeechProvider {
+        protocol: Some(ark_contract::SpeechProtocol::AudioTranscriptions),
+        headers: Default::default(),
         base_url: base_url.into(),
         model: "dictation".into(),
         api_key: api_key.map(str::to_owned),
@@ -462,4 +464,120 @@ fn changing_a_default_chat_provider_to_speech_only_drops_the_chat_pin() {
         store.speech_provider().unwrap(),
         Some(speech("https://voice.example", Some("test-key")))
     );
+}
+
+#[test]
+fn speech_protocol_projects_chat_audio_and_only_the_explicit_auth_header() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    let mut entry = provider("dictation", "https://voice.example/v1");
+    entry.api_key = Some("default-key".into());
+    for (name, value) in [
+        ("Api-Key", "auth-secret"),
+        ("Content-Type", "invalid"),
+        ("Cookie", "private"),
+        ("X-Debug", "never"),
+    ] {
+        entry.headers.insert(name.into(), value.into());
+    }
+    let list = store.upsert(entry, false).unwrap();
+    store
+        .set_default_speech_model(select("p", "dictation"))
+        .unwrap();
+    let speech = store.speech_provider().unwrap().unwrap();
+    let wire = serde_json::to_value(&speech).unwrap();
+    assert_eq!(wire["protocol"], "chat_audio_url");
+    assert!(wire["api_key"].is_null());
+    assert_eq!(
+        wire["headers"],
+        serde_json::json!({"api-key":"auth-secret"})
+    );
+    assert!(!format!("{speech:?}").contains("auth-secret"));
+    assert!(!serde_json::to_string(&list)
+        .unwrap()
+        .contains("auth-secret"));
+}
+
+#[test]
+fn speech_protocol_override_survives_partial_updates_and_can_reset_to_auto() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    let entry = provider("dictation", "https://voice.example/v1");
+    let mut request = serde_json::to_value(&entry).unwrap();
+    for (setting, expected) in [
+        ("audio_transcriptions", "audio_transcriptions"),
+        ("chat_input_audio", "chat_input_audio"),
+        ("auto", "chat_audio_url"),
+    ] {
+        request["speech_protocol"] = setting.into();
+        store
+            .upsert(serde_json::from_value(request.clone()).unwrap(), false)
+            .unwrap();
+        store
+            .set_default_speech_model(select("p", "dictation"))
+            .unwrap();
+        let mut partial = entry.clone();
+        partial.speech_models = None;
+        store.upsert(partial, false).unwrap();
+        let reloaded = ProviderStore::new(dir.path().to_owned());
+        let wire = serde_json::to_value(reloaded.speech_provider().unwrap()).unwrap();
+        assert_eq!(wire["protocol"], expected);
+    }
+    request["speech_protocol"] = "unknown".into();
+    assert!(serde_json::from_value::<ProviderEntry>(request).is_err());
+}
+
+#[test]
+fn speech_protocol_is_per_selected_model_and_honors_full_endpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    for (base, model, expected) in [
+        (
+            "https://voice.example/v1",
+            "dictation",
+            "audio_transcriptions",
+        ),
+        ("https://voice.example/v1", "other", "chat_audio_url"),
+        (
+            "https://voice.example/v1/audio/transcriptions/",
+            "other",
+            "audio_transcriptions",
+        ),
+        (
+            "https://voice.example/v1/chat/completions",
+            "dictation",
+            "chat_audio_url",
+        ),
+    ] {
+        let mut entry = provider("main", base);
+        entry.models = Some(serde_json::from_str(r#"["other"]"#).unwrap());
+        entry.speech_models = Some(vec!["dictation".into(), "other".into()]);
+        store.upsert(entry, false).unwrap();
+        store.set_default_speech_model(select("p", model)).unwrap();
+        let wire = serde_json::to_value(store.speech_provider().unwrap()).unwrap();
+        assert_eq!(wire["protocol"], expected, "{base}, {model}");
+    }
+}
+
+#[test]
+fn speech_protocol_rejects_ambiguous_authentication_or_conflicting_full_endpoint() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    let mut entry = provider("dictation", "https://voice.example/v1");
+    entry.headers.insert("api-key".into(), "private-key".into());
+    entry
+        .headers
+        .insert("X-API-Key".into(), "different-key".into());
+    store.upsert(entry.clone(), false).unwrap();
+    let error = store
+        .set_default_speech_model(select("p", "dictation"))
+        .unwrap_err();
+    assert!(!error.message.contains("private-key"));
+    let mut invalid = serde_json::to_value(&entry).unwrap();
+    invalid["headers"] = serde_json::json!({"X-Api-Key":"secret"});
+    invalid["speech_protocol"] = "chat_input_audio".into();
+    invalid["base_url"] = "https://voice.example/v1/audio/transcriptions".into();
+    assert!(store
+        .upsert(serde_json::from_value(invalid).unwrap(), false)
+        .is_err());
 }

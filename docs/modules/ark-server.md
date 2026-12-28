@@ -30,7 +30,7 @@
 - 受保护的 `POST /v1/runtime/default-speech-model` 接收 `SpeechModelSelection` 或 JSON 空值，
   更新默认语音模型或恢复系统听写，返回脱敏的 `ProviderListResponse`。
   `GET /v1/runtime/speech-provider` 供桌面宿主读取当前解析的语音连接，返回空值或含密钥的
-  `SpeechProvider`，设置 `Cache-Control: no-store`。该接口不再接收独立语音服务配置。
+  `SpeechProvider`，设置 `Cache-Control: no-store`。已解析的转写协议及允许的认证头只通过该受保护接口提供给桌面，禁止在列表、默认选择响应或日志中返回凭据。
   两个接口均不注册 MCP 工具，不传输音频。
 - `GET /v1/runtime/providers/context-window`（handler `providers_context_window`）是会话上下文环的
   取数端点：查询键 `provider_id`/`model` 均可省略（省略即默认供应商 + pin/存储模型），返回

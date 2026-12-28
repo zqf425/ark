@@ -32,9 +32,16 @@ served-model 校验、context window 查找与 config 组装；纯选择 helper 
 `providers.json` 顶层可选 `default_speech_model` 只存 `provider_id` 与 `model`，
 列表和变更响应返回同名的脱敏引用。`set_default_speech_model` 仅接受已启用供应商的
 已登记语音模型。传入 `None` 只清除默认选择，保留供应商和模型。删除、禁用供应商或移除所选语音模型时，
-同一次原子写清除失效选择。桌面宿主的 `speech_provider()` 读取当前供应商的地址、模型和密钥，
+同一次原子写清除失效选择。桌面宿主的 `speech_provider()` 同次解析当前供应商的地址、模型、转写协议和凭据，
 未选择则返回 `None`。带语音模型的地址只允许 HTTPS 或明确以 `127.0.0.1`、`localhost`、
 `[::1]` 为主机的 HTTP，拒绝用户信息、查询参数和片段。服务端不发起听写请求。
+
+转写协议属于供应商编辑项。省略 `speech_protocol` 保留原值，旧配置或显式 `auto` 根据当前选中的
+语音模型解析。完整转写路径使用 `audio_transcriptions`，完整 Chat 路径或 OpenAI Chat 下同时
+登记为对话与语音的模型使用 `chat_audio_url`，其他使用原转写协议。支持明确选择
+`chat_input_audio`。与明确路径冲突的配置在使用前报错。禁止从供应商名称推断协议或失败后重传录音。
+配置中的 `api-key` 或 `x-api-key` 按不区分大小写选取，仅向桌面输出一个明确的认证头，
+冲突拒绝。未指定时由桌面使用原 Bearer 认证。其他自定义头不进入语音请求。
 
 加载 0.4.6 的 `speech_provider` 时，优先在地址和密钥相同、已启用且未登记同名对话模型的供应商中
 追加语音模型，根地址和同源的 `/v1` 视为相同。若无法共用，创建独立语音供应商，保留原对话配置。

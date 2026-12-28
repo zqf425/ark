@@ -73,6 +73,7 @@ export type {
   ProviderTestResponse,
   ProviderView,
   SpeechModelSelection,
+  SpeechProtocol,
   PlanView,
   PendingApprovalView,
   PendingUserInputView,

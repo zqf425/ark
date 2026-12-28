@@ -53,6 +53,8 @@ impl ProviderService for Providers {
             .unwrap()
             .as_ref()
             .map(|speech| ark_contract::SpeechProvider {
+                protocol: Some(ark_contract::SpeechProtocol::ChatAudioUrl),
+                headers: Some([("api-key".into(), "transcription-secret".into())].into()),
                 base_url: "https://voice.example/v1".into(),
                 model: speech.model.clone(),
                 api_key: Some("sample-key".into()),

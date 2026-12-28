@@ -6,7 +6,7 @@ use ark_common::{ArkError, Result};
 use ark_contract::{ProviderListResponse, SpeechModelSelection, SpeechProvider};
 
 use super::{list_from_document, load_document, migration, Document, DocumentLoad, ProviderStore};
-use crate::domain::speech::normalize_settings;
+use crate::domain::speech::{normalize_settings, protocol, speech_headers, validate_protocol};
 
 impl ProviderStore {
     /// Resolve the desktop speech selection, returning its current URL and key
@@ -77,9 +77,17 @@ fn resolve(document: &Document, selection: &SpeechModelSelection) -> Result<Spee
     let entry = document
         .speech_entry(selection)
         .ok_or_else(|| ArkError::validation("speech model is unavailable on this provider"))?;
+    validate_protocol(entry)?;
+    let headers = speech_headers(entry)?;
     normalize_settings(SpeechProvider {
+        protocol: Some(protocol(entry, &selection.model)),
         base_url: entry.base_url.clone(),
         model: selection.model.clone(),
-        api_key: entry.api_key.clone(),
+        api_key: if headers.is_empty() {
+            entry.api_key.clone()
+        } else {
+            None
+        },
+        headers: (!headers.is_empty()).then_some(headers),
     })
 }
