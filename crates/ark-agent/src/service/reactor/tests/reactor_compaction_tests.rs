@@ -520,6 +520,30 @@ async fn a_fold_cannot_rearm_consecutive_overflow_retries() {
 }
 
 #[test]
+fn tail_budget_falls_back_to_the_last_complete_group_if_a_declaration_does_not_fit() {
+    let mut r = reactor(Arc::new(MemoryWriter::new()));
+    let recent = ModelMessage::user("inspect the result");
+    r.history = vec![
+        ModelMessage::user("create the file"),
+        ModelMessage::assistant_with_tool_calls(
+            "",
+            vec![ToolCallRef {
+                call_id: "write-1".into(),
+                name: "write".into(),
+                arguments: serde_json::json!({"content": "x".repeat(12_000)}),
+            }],
+        ),
+        tool_message("write-1", "write", "ok"),
+        recent.clone(),
+    ];
+    let (removed, checkpoint, shortened) = r.compact_history(2);
+    assert_eq!(removed, 3);
+    assert_eq!(shortened, 0);
+    assert!(checkpoint.is_some());
+    assert_eq!(&r.history[1..], &[recent]);
+}
+
+#[test]
 fn checkpoint_yields_space_to_the_minimum_legal_tail() {
     let mut reactor = reactor(Arc::new(MemoryWriter::new()));
     reactor.machine = TurnMachine::new(crate::domain::TurnLimits {
@@ -533,7 +557,7 @@ fn checkpoint_yields_space_to_the_minimum_legal_tail() {
     reactor.history = vec![ModelMessage::user(requests.join("\n")), last.clone()];
     assert_eq!(reactor.compact_history(1).0, 1);
     assert_eq!(reactor.history.last().unwrap().content, last.content);
-    assert!(reactor.estimate_request(&reactor.request()) <= 2000 - 1024);
+    assert!(reactor.estimator().estimate_request(&reactor.request()) <= 2000 - 1024);
 }
 
 #[test]
@@ -564,7 +588,7 @@ fn compaction_counts_staged_child_results_once_when_planning_the_tail() {
 
     let (removed, _, _) = r.compact_history(12);
     assert!(removed > 0);
-    let actual = r.estimate_request(&r.request());
+    let actual = r.estimator().estimate_request(&r.request());
     assert!(actual <= 6200 - 1024, "actual request costs {actual}");
     assert_eq!(actual, r.estimate_live_prompt());
     assert_eq!(

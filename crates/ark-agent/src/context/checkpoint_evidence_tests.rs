@@ -2,6 +2,20 @@ use super::ContextCheckpoint;
 use ark_ports::{ModelMessage, ToolCallRef};
 
 #[test]
+fn many_single_line_messages_keep_recent_quotes_and_cross_line_pairings() {
+    let mut rows: Vec<_> = (0..512)
+        .map(|i| ModelMessage::assistant(format!("retain 'id-{i}' and 'shared'")))
+        .collect();
+    // The open quote shifts the pairing across the newline. Per-line and
+    // whole-message scans each find one identifier the other cannot see.
+    rows.push(ModelMessage::assistant("'open\n'local'paired'"));
+    let rendered = ContextCheckpoint::from_messages(&rows).render();
+    assert!(rendered.contains("- id-511"));
+    assert!(rendered.contains("- local"));
+    assert!(rendered.contains("- paired"));
+}
+
+#[test]
 fn tool_evidence_keeps_typed_arguments_and_bounded_results() {
     let checkpoint = ContextCheckpoint::from_messages(&[
         ModelMessage::assistant_with_tool_calls(

@@ -519,8 +519,10 @@ impl Reactor {
     }
 
     fn request(&self) -> ModelRequest {
+        let mut messages = self.history.clone();
+        messages.extend(self.request_tail());
         ModelRequest {
-            messages: self.request_messages(&self.history),
+            messages,
             tools: self.tools_schema.clone(),
             temperature: self.temperature,
             max_tokens: self.max_tokens,
@@ -528,21 +530,9 @@ impl Reactor {
         }
     }
 
-    /// Keep the staged corrections, child notices and dynamic tail outside the fold.
-    fn request_messages(&self, history: &[ModelMessage]) -> Vec<ModelMessage> {
-        let mut messages = history.to_vec();
-        messages.extend(self.staged_messages());
-        // Child results are system context: they ride the request but are never
-        // presented to the model as something the user said.
-        messages.extend(self.staged_notice_messages());
-        messages.extend(self.dynamic_tail.iter().cloned());
-        messages
-    }
-
-    /// Staged corrections travel with the request but are committed to
-    /// `history` only once the stream confirms the model consumed them.
-    /// Each entry owns only the images resolved from its own attachment ids.
-    fn staged_messages(&self) -> Vec<ModelMessage> {
+    /// Requests and estimates append the same staged inputs outside the fold.
+    /// Only user corrections carry their own resolved attachment images.
+    fn request_tail(&self) -> impl Iterator<Item = ModelMessage> + '_ {
         self.staged_steering
             .iter()
             .map(|staged| {
@@ -550,7 +540,8 @@ impl Reactor {
                 message.images = staged.images.clone();
                 message
             })
-            .collect()
+            .chain(self.staged_notice_messages())
+            .chain(self.dynamic_tail.iter().cloned())
     }
 
     fn input_of(&self, kind: InputKind) -> TurnInput {

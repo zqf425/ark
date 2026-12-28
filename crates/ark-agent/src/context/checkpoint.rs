@@ -75,6 +75,10 @@ impl ContextCheckpoint {
     /// prefixes, so without chaining every re-compaction silently dropped all
     /// earlier user requests — the original goal included.
     pub fn from_messages(messages: &[ModelMessage]) -> Self {
+        Self::extract(messages)
+    }
+
+    fn extract<'a>(messages: impl IntoIterator<Item = &'a ModelMessage>) -> Self {
         let mut out = Self::default();
         let mut call_signatures = std::collections::HashMap::<String, String>::new();
         let mut pending = PendingFailures::default();
@@ -131,7 +135,7 @@ impl ContextCheckpoint {
             // the raw payload again leaks arbitrary JSON keys/values into the
             // identifier section and can re-copy bulky data the evidence pass
             // deliberately omitted.
-            if message.role != ModelRole::Tool {
+            if message.role != ModelRole::Tool && text.contains('\n') {
                 // The per-line pass above already collected every identifier
                 // word; whole-text quoting is the only view that can still add
                 // a value, because a quote left open on one line pairs with a
@@ -168,18 +172,15 @@ impl ContextCheckpoint {
         if retained_rows.len() != count || retained_tail_fingerprint(retained_rows) != fingerprint {
             return Self::from_messages(&messages[index..]);
         }
-        let mut source = vec![messages[index].clone()];
-        let mut tail_rows = 0usize;
-        for message in suffix {
-            if message.role != ModelRole::System {
-                tail_rows += 1;
-                if tail_rows <= count {
-                    continue;
-                }
+        let mut remaining = count;
+        let fresh = suffix.iter().filter(|row| {
+            if row.role == ModelRole::System || remaining == 0 {
+                return true;
             }
-            source.push(message.clone());
-        }
-        Self::from_messages(&source)
+            remaining -= 1;
+            false
+        });
+        Self::extract(std::iter::once(&messages[index]).chain(fresh))
     }
 
     /// Build structured facts from durable text rows. Also used by the manual

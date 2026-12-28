@@ -78,12 +78,15 @@ impl Reactor {
         TokenEstimator::new().with_scale(self.token_scale)
     }
 
-    /// Estimate one request with the cached tool-schema costs, so neither a
-    /// round nor a compaction re-serialises the catalogue.
-    #[cfg(test)]
-    pub(super) fn estimate_request(&self, request: &ModelRequest) -> u64 {
-        self.estimator()
-            .estimate_request_with_schema_costs(request, &self.tools_schema_cost)
+    // Borrow the history, including tool arguments and images. The schema
+    // costs and request framing are charged exactly once, before the tail.
+    fn estimate_prompt(&self, history: &[ModelMessage]) -> u64 {
+        let estimator = self.estimator();
+        estimator.estimate_messages_with_schema_costs(history, &self.tools_schema_cost)
+            + self
+                .request_tail()
+                .map(|row| estimator.estimate_message(&row))
+                .sum::<u64>()
     }
 
     pub(super) fn refresh_prompt_estimate(&mut self) {
@@ -93,9 +96,7 @@ impl Reactor {
 
     /// Estimate the live prompt without cloning tool schemas or the request envelope.
     pub(super) fn estimate_live_prompt(&self) -> u64 {
-        let messages = self.request_messages(&self.history);
-        self.estimator()
-            .estimate_messages_with_schema_costs(&messages, &self.tools_schema_cost)
+        self.estimate_prompt(&self.history)
     }
 
     /// Fold one provider prompt-token reading into the turn-local calibration.
@@ -249,7 +250,9 @@ impl Reactor {
             // stale tool output keeps more rows verbatim than folding them into
             // the checkpoint would, and the journal still holds every byte.
             microcompacted = microcompact_tool_outputs(&mut parts.foldable);
-            retained = legal_tail_count(&parts.foldable, requested, tail_budget, &estimator);
+            if microcompacted > 0 {
+                retained = legal_tail_count(&parts.foldable, requested, tail_budget, &estimator);
+            }
         }
         let Some(retained) = retained else {
             return (0, None, 0);
@@ -269,7 +272,7 @@ impl Reactor {
         self.history = parts.protected;
         self.history.push(ModelMessage::system(rendered.clone()));
         self.history
-            .extend_from_slice(&parts.foldable[parts.foldable.len() - retained..]);
+            .extend(parts.foldable.into_iter().skip(removed));
         if let Some(plan) = plan {
             self.history.push(ModelMessage::system(plan));
         }
@@ -285,12 +288,10 @@ impl Reactor {
     ) -> Option<(String, u64)> {
         // The same builder feeds the real model request and both estimates,
         // so newly staged child notices, steering and dynamic context agree.
-        let mut fixed = self.request_messages(&parts.protected);
+        let mut fixed_tokens = self.estimate_prompt(&parts.protected);
         if let Some(plan) = plan {
-            fixed.push(ModelMessage::system(plan));
+            fixed_tokens += estimator.estimate_message(&ModelMessage::system(plan));
         }
-        let fixed_tokens =
-            estimator.estimate_messages_with_schema_costs(&fixed, &self.tools_schema_cost);
         let target = self
             .machine
             .limits()
@@ -431,35 +432,23 @@ fn legal_tail_count(
     if maximum == 0 {
         return None;
     }
-    // One pass over the foldable region builds both tables the walk below
-    // reads: the cost of every suffix and the nearest non-tool row at or before
-    // each index. Re-estimating the whole candidate tail per count it tries is
-    // quadratic in the tail, and this picks exactly the same tail.
-    let len = messages.len();
-    let mut suffix_costs = vec![0u64; len + 1];
-    for index in (0..len).rev() {
-        suffix_costs[index] =
-            suffix_costs[index + 1] + estimator.estimate_message(&messages[index]);
-    }
-    let mut nearest_non_tool = vec![usize::MAX; len];
-    let mut last = usize::MAX;
-    for (index, message) in messages.iter().enumerate() {
-        if message.role != ModelRole::Tool {
-            last = index;
-        }
-        nearest_non_tool[index] = last;
-    }
-    for count in (1..=maximum).rev() {
-        // A tail may not start on a tool result: back the cut up to the row
-        // that declares the call. `usize::MAX` means the region is tools only,
-        // which is the same dead end as a cut at index 0.
-        let start = nearest_non_tool[len - count];
-        if start == 0 || start == usize::MAX {
-            continue;
-        }
-        if suffix_costs[start] <= budget {
-            return Some(len - start);
+    // Never keep row zero. If the requested cut lands on a tool result,
+    // continue to its declaration or fall back to the last complete group.
+    let mut remaining = budget;
+    let mut retained = None;
+    for start in (1..messages.len()).rev() {
+        let row = &messages[start];
+        let Some(next) = remaining.checked_sub(estimator.estimate_message(row)) else {
+            break;
+        };
+        remaining = next;
+        if row.role != ModelRole::Tool {
+            let count = messages.len() - start;
+            retained = Some(count);
+            if count >= maximum {
+                break;
+            }
         }
     }
-    None
+    retained
 }
