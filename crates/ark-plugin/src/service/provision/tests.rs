@@ -45,7 +45,8 @@ pub(crate) struct FakeMcp {
     upserts: Mutex<Vec<McpServerEntry>>,
     pub(crate) deletes: Mutex<Vec<String>>,
     owners: Mutex<Vec<String>>,
-    refuse_delete: Mutex<bool>,
+    pub(crate) refuse_delete: Mutex<bool>,
+    disconnected: Mutex<bool>,
 }
 
 impl FakeMcp {
@@ -55,6 +56,7 @@ impl FakeMcp {
             deletes: Mutex::new(Vec::new()),
             owners: Mutex::new(Vec::new()),
             refuse_delete: Mutex::new(false),
+            disconnected: Mutex::new(false),
         }
     }
 }
@@ -80,13 +82,28 @@ impl McpServerService for FakeMcp {
         plugin_id: &str,
         entry: McpServerEntry,
     ) -> Result<McpServerListResponse> {
+        let connected = !*self.disconnected.lock().unwrap();
+        let view = ark_contract::McpServerView {
+            id: entry.id.clone(),
+            transport: entry.transport,
+            enabled: true,
+            command: entry.command.clone(),
+            args: entry.args.clone(),
+            url: None,
+            allow_tools: vec![],
+            has_env: false,
+            has_headers: false,
+            connected,
+            tool_count: 0,
+            last_error: (!connected).then(|| "connection refused".to_string()),
+        };
         self.owners.lock().unwrap().push(plugin_id.to_owned());
         self.upserts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(entry);
         Ok(McpServerListResponse {
-            servers: Vec::new(),
+            servers: vec![view],
         })
     }
 
@@ -175,6 +192,44 @@ async fn detect_ok_registers_mcp_without_install() {
     assert_eq!(upserts[0].id, "test-tool");
     assert_eq!(upserts[0].transport, McpTransportKind::Stdio);
     assert_eq!(upserts[0].command.as_deref(), Some("detect-cmd"));
+}
+
+#[tokio::test]
+async fn revoke_a_registered_server_if_discovery_did_not_connect() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = Arc::new(FakeMcp::new());
+    *service.disconnected.lock().unwrap() = true;
+    let flow = flow(dir.path(), vec![true], false, service.clone());
+    let result = flow
+        .enable("ark.plugins.test", PluginEnableRequest { install: false })
+        .await
+        .unwrap();
+    assert_eq!(result.state, "failed");
+    assert!(result.detail.contains("connection refused"));
+    assert!(flow.enabled_servers().is_empty());
+    assert_eq!(service.deletes.lock().unwrap().as_slice(), ["test-tool"]);
+}
+
+#[tokio::test]
+async fn revoke_failure_during_reconnection_keeps_the_old_grant_inert() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = Arc::new(FakeMcp::new());
+    let flow = flow(dir.path(), vec![true, true], false, service.clone());
+    let id = "ark.plugins.test";
+    flow.enable(id, PluginEnableRequest { install: false })
+        .await
+        .unwrap();
+    *service.disconnected.lock().unwrap() = true;
+    *service.refuse_delete.lock().unwrap() = true;
+    assert!(flow
+        .enable(id, PluginEnableRequest { install: false })
+        .await
+        .is_err());
+    assert!(flow.enabled_servers().is_empty());
+    assert_eq!(flow.status(id).unwrap().state, "failed");
+    *service.refuse_delete.lock().unwrap() = false;
+    flow.sync(vec![spec(dir.path())]).await.unwrap();
+    assert_eq!(flow.status(id).unwrap().state, "disabled");
 }
 
 #[tokio::test]

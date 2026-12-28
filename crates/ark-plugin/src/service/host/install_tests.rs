@@ -400,12 +400,7 @@ async fn uninstalling_a_dependency_withdraws_its_dependent() {
 async fn ownership_dependency_loss_tears_down_the_dependent_server() {
     let fixture = Fixture::new();
     let base = fixture.write_source(BASE, "base");
-    let mut declaration: serde_json::Value = serde_json::from_str(DEPENDENT).unwrap();
-    declaration["provision"] = serde_json::json!({
-        "detect":{"command":"test-tool"}, "install":{"command":"npm"},
-        "mcp_server":{"id":"test-tool","command":"test-tool"}
-    });
-    let dependent = fixture.write_source(&declaration.to_string(), "dependent");
+    let dependent = fixture.write_source(&with_server(DEPENDENT), "dependent");
     std::fs::write(
         dependent.join("provision-state.json"),
         r#"{"state":"enabled"}"#,
@@ -416,6 +411,103 @@ async fn ownership_dependency_loss_tears_down_the_dependent_server() {
     let service = Arc::new(crate::service::provision::tests::FakeMcp::new());
     fixture.host.attach_mcp_servers(service.clone());
     fixture.host.uninstall("ark.test.base").await.unwrap();
+    assert_eq!(service.deletes.lock().unwrap().as_slice(), ["test-tool"]);
+}
+
+fn with_server(manifest: &str) -> String {
+    let mut value: serde_json::Value = serde_json::from_str(manifest).unwrap();
+    value["provision"] = serde_json::json!({
+        "detect":{"command":"test-tool"}, "install":{"command":"npm"},
+        "mcp_server":{"id":"test-tool","command":"test-tool"}
+    });
+    value.to_string()
+}
+
+#[tokio::test]
+async fn revoke_dependents_even_if_the_target_server_cannot_be_deleted() {
+    for uninstall in [true, false] {
+        let fixture = Fixture::new();
+        let base = fixture.write_source(&with_server(BASE), "base");
+        std::fs::write(base.join("provision-state.json"), r#"{"state":"enabled"}"#).unwrap();
+        let dep = fixture.write_source(DEPENDENT, "dep");
+        fixture.host.install(&base).await.unwrap();
+        fixture.host.install(&dep).await.unwrap();
+        let service = Arc::new(crate::service::provision::tests::FakeMcp::new());
+        *service.refuse_delete.lock().unwrap() = true;
+        fixture.host.attach_mcp_servers(service.clone());
+        let id = "ark.test.base";
+        let result = if uninstall {
+            fixture.host.uninstall(id).await
+        } else {
+            fixture.host.deactivate(id).await
+        };
+        assert!(result.is_err());
+        assert!(
+            fixture.tool_names().is_empty(),
+            "dependency survived: {:?}",
+            fixture.tool_names()
+        );
+        assert!(fixture.host.report().loaded.is_empty());
+        assert_eq!(fixture.host.disabled_ids(), [id]);
+        *service.refuse_delete.lock().unwrap() = false;
+        fixture.host.uninstall(id).await.unwrap();
+        assert!(!fixture.root.path().join(id).exists());
+    }
+}
+
+#[tokio::test]
+async fn revoke_transitive_dependents_when_a_valid_manifest_fails_publication() {
+    use ark_ports::{Tool, ToolPublisher, ToolSource};
+    use std::collections::BTreeSet;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    #[derive(Default)]
+    struct Publisher {
+        reject: AtomicBool,
+        ids: Mutex<BTreeSet<String>>,
+    }
+    impl ToolPublisher for Publisher {
+        fn publish(&self, source: ToolSource<'_>, _: Vec<Arc<dyn Tool>>) -> Result<()> {
+            if let ToolSource::Plugin(id) = source {
+                if id == "ark.test.base" && self.reject.load(Ordering::SeqCst) {
+                    return Err(ArkError::conflict("synthetic publication conflict"));
+                }
+                self.ids.lock().unwrap().insert(id.to_string());
+            }
+            Ok(())
+        }
+        fn withdraw(&self, source: ToolSource<'_>) {
+            if let ToolSource::Plugin(id) = source {
+                self.ids.lock().unwrap().remove(id);
+            }
+        }
+    }
+    let fixture = Fixture::new();
+    let service = Arc::new(crate::service::provision::tests::FakeMcp::new());
+    fixture.host.attach_mcp_servers(service.clone());
+    let publisher = Arc::new(Publisher::default());
+    fixture
+        .host
+        .attach_tool_publisher(publisher.clone())
+        .unwrap();
+    let leaf = DEPENDENT
+        .replace("ark.test.dependent", "ark.test.leaf")
+        .replace("ark.test.base", "ark.test.dependent")
+        .replace("salute", "probe");
+    for (name, manifest) in [
+        ("base", BASE.to_string()),
+        ("dep", with_server(DEPENDENT)),
+        ("leaf", leaf),
+        ("other", MINIMAL.to_string()),
+    ] {
+        let source = fixture.write_source(&manifest, name);
+        fixture.host.install(&source).await.unwrap();
+    }
+    assert_eq!(fixture.tool_names().len(), 4);
+    publisher.reject.store(true, Ordering::SeqCst);
+    fixture.host.reload("ark.test.base").await.unwrap_err();
+    assert_eq!(fixture.host.report().loaded, ["ark.test.installed"]);
+    assert_eq!(fixture.tool_names(), ["greet"]);
+    assert_eq!(publisher.ids.lock().unwrap().len(), 1);
     assert_eq!(service.deletes.lock().unwrap().as_slice(), ["test-tool"]);
 }
 

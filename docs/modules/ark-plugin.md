@@ -46,7 +46,7 @@
 
 ## 诊断与只读报告
 
-`PluginHost::host_report` 产出 `ark_contract::PluginHostReport`（已装载插件、`failed`/`skipped`、
+`service/host/report.rs` 中的 `PluginHost::host_report` 产出 `ark_contract::PluginHostReport`（已装载插件、`failed`/`skipped`、
 启动诊断、拒绝的 `http_denials`），由 `GET /v1/runtime/plugins` 只读暴露，经 `ark_ports::
 PluginHostService` 注入 `BaseServices`。组合根不重新解释这些字段。插件诊断是有界环
 （`MemoryPluginDiagnostics`，默认 256 条），报告每次克隆的是这个环而不是整段历史。
@@ -68,6 +68,9 @@ PluginHostService` 注入 `BaseServices`。组合根不重新解释这些字段�
   `PluginHost::revalidate_provision` 逐个复检，二进制消失则降级为 `needs_install`。
 - 复检完成后 `enabled_provision_servers` 给出当前有效的插件 id 与服务声明，由注册表在首次连接
   前核对已保存的归属。插件状态文件本身不能授予对同名服务的控制权。
+- `service/provision/registrations.rs` 核对启用响应中该服务的连接状态。连接正常且无错误才能
+  置为 `enabled`，允许工具数为零。未连接或返回错误时撤销已登记的服务。撤销失败保留待重试
+  状态，对外显示 `failed`，阻止旧配置再次启用。
 - 卸载、停用、依赖失效或声明变化时，`ProvisionFlow` 通过 `delete_for_plugin` 撤销旧注册并
   重置持久化状态。运行中的声明更新 `sync(Vec<ProvisionSpec>)` 需等待异步撤销并检查返回结果。
   失败保留待撤回信息，重试或重启时重新核对。宿主不自动接管手工配置或来源不明的旧记录。
@@ -92,11 +95,13 @@ PluginHostService` 注入 `BaseServices`。组合根不重新解释这些字段�
 
 声明与实际注册项不一致、循环依赖、缺失服务、主版本不兼容在调用插件代码**之前**报错（剔除该插件）。
 
-**运行期变更重新推导，而不是就地打补丁。** install / uninstall / reload / activate / deactivate
-全部以 `PluginHost::refresh` 收尾：重扫目录、重算拓扑、撤下不再可装载的插件（依赖被卸载）、
-启动变得可装载的插件（依赖刚装上）、按实际启动的集合重建 provision 声明，并整体替换
-`LoadReport`。因此报告与 provision 不会停留在启动时的快照上。`unload` 同时撤销 egress 与
-`McpVisibility` 声明；`register_one` 与启动路径同规则（自依赖是环、依赖必须版本兼容）。
+成功的目录操作以 `PluginHost::refresh` 收尾。`service/host/reconcile.rs` 先按磁盘清单选择
+候选，再对实际注册成功的集合复用 `plan_local_load` 校验依赖、版本与循环。即使清单有效，
+注册或工具发布失败也会让直接和间接依赖方失效。宿主撤回这些插件的工具、页面、面板、
+HTTP 出站授权与 MCP 可见性，更新 `LoadReport`，最后按仍在运行的集合核对外部服务。
+
+停用和卸载先写 `.disabled`，再撤销目标和依赖方，随后才等待外部撤销及目录删除。
+重载失败时只按实际注册集合撤权，避免重试失败候选。外部撤销失败仍保留已撤销的状态。
 
 安装时，`PluginHost` 负责清单校验与生命周期协调。私有模块 `service/host/install_copy.rs`
 检查源目录和目标位置，拒绝符号链接，累计条目数和字节数。复制到暂存目录后通过重命名发布，

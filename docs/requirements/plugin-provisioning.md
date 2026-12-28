@@ -8,13 +8,15 @@
 1. 用户点击「启用插件」。
 2. 宿主运行 `detect` 命令检测本机是否已安装该工具。
 3. 已安装 → 宿主把 `mcp_server` 声明注册进外部 MCP server 注册表（`McpServerService::upsert_for_plugin`），
-   其工具以 `<server_id>.<tool>` 并入 `mcp` 工具组，插件状态变为 `enabled`。
+   其工具以 `<server_id>.<tool>` 并入 `mcp` 工具组。返回的服务列表中必须存在该 id、
+   `enabled` 和 `connected` 均为真且无 `last_error`，才进入 `enabled`。健康的空工具目录有效。
+   连接失败时撤回该插件登记的服务并进入 `failed`。
 4. 未安装且用户未同意安装 → 状态 `needs_install`，提示用户；插件保持**不起用**。
 5. 用户同意安装（`POST enable { "install": true }`）→ 宿主运行 `install` 命令；成功后重新检测并
    注册 MCP；失败 → 状态 `failed`，插件仍不起用。
 6. 状态持久化在 `<plugins_root>/<plugin_id>/provision-state.json`（临时文件 + rename 原子发布，
    写失败写进 `detail`）；启动时若持久化为 `enabled`，由组合根在装配后调用
-   `PluginHost::revalidate_provision` 复检，二进制消失则降级为 `needs_install`
+   `PluginHost::revalidate_provision` 复检，二进制消失则降级为 `needs_install`。
    只有插件身份及声明都与持久化注册匹配时才允许重连。装载路径本身不跑 detect。
 7. 卸载或停用插件时宿主 `teardown`：撤销它注册的外部 MCP server 并丢弃声明与状态，
    否则已消失的插件会继续留下可调用的工具。
@@ -99,6 +101,8 @@
 
 - `cargo test -p ark-mcp -p ark-plugin --lib ownership` 覆盖手工配置、归属不明的旧条目、同名并发、
   重启复核、依赖失效、撤销失败与恢复。夹具使用临时目录和合成凭据。
+- `cargo test -p ark-plugin --lib revoke` 覆盖清理失败后的连带撤权、有效清单发布失败、
+  已登记但未连接及重连期间的撤销失败。
 
 - `ark-plugin`：manifest 校验（路径/白名单/空 id 拒绝）、启用流（检测通过直接注册、未同意停在
   `needs_install`、同意后安装再注册、安装失败 `failed`、状态持久化与启动降级、未知插件报错）。
