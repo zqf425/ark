@@ -14,7 +14,7 @@ import { LOG_LEVELS, type LogLevel, type SpeechModelSelection } from '../../../s
 import { useSettings, useWorkspaceProbe } from '../hooks/use-settings'
 import { type ProvidersApi } from '../../providers'
 import { describeOutcome } from '../../../shared/api/outcome'
-import { Field, SelectField } from '../../../shared/ui/Field'
+import { CheckField, Field, SelectField } from '../../../shared/ui/Field'
 import { ModelProviderMenu, toDefaultModelGroups, toSpeechModelGroups } from '../../../shared/model-provider-menu'
 import { KeyValue, LoadError, Notice, SettingsSection, Skeleton } from './SectionShell'
 import { AppearancePreferences, ChatBackdropSettings } from './AppearanceSection'
@@ -261,7 +261,7 @@ export type GeneralSectionProps = {
  * 其余运行时只读信息与日志级别收在第一张卡片的尾部，不新增全局假按钮。
  */
 export function GeneralSection({ settings, providers }: GeneralSectionProps): JSX.Element {
-  const { t } = useI18n()
+  const { t, voiceReadAloud, setVoiceReadAloud } = useI18n()
   const { config, status, error, saving, refresh, save } = settings
 
   const savePatch = async (patch: Parameters<typeof save>[0], key: string, okMessage: string): Promise<void> => {
@@ -291,6 +291,16 @@ export function GeneralSection({ settings, providers }: GeneralSectionProps): JS
     <>
       <SettingsSection title={t('settings.general.models.title')} desc={t('settings.general.models.hint')}>
         <DefaultModelPicker providers={providers} />
+        {isDesktopShell() ? (
+          <div className="ark-settings__row">
+            <CheckField
+              label={t('settings.general.speech.readAloud')}
+              checked={voiceReadAloud}
+              onChange={setVoiceReadAloud}
+            />
+            <span className="ark-settings__hint">{t('settings.general.speech.readAloudHint')}</span>
+          </div>
+        ) : null}
       </SettingsSection>
 
       <SettingsSection title={t('settings.general.workspace.label')} desc={t('settings.general.workspace.hint')}>

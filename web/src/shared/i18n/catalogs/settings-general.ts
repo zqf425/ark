@@ -16,6 +16,11 @@ export const SETTINGS_GENERAL_MESSAGES = {
   'settings.general.models.title': ['默认模型', 'Default models'],
   'settings.general.models.hint': ['对话和听写可分别选择供应商与模型。', 'Choose a provider and model separately for chat and dictation.'],
   'settings.general.speech.label': ['默认语音模型', 'Default speech model'],
+  'settings.general.speech.readAloud': ['语音会话中朗读回复', 'Read replies aloud in voice chat'],
+  'settings.general.speech.readAloudHint': [
+    '使用本机中文语音。关闭时，回复完成后直接继续听。',
+    'Uses a local Chinese voice. When off, listening resumes as soon as the reply is complete.'
+  ],
   'settings.general.speech.system': ['系统听写（本机）', 'System dictation (on device)'],
   'settings.general.speech.hint': ['系统听写在本机识别。选择语音模型后，录音结束时会将音频发送至所选供应商。', 'System dictation runs on device. Choosing a speech model sends each finished recording to the selected provider.'],
   'settings.general.speech.empty': ['系统听写在本机识别。要使用其他服务，请在「供应商」中添加语音模型并启用该供应商。', 'System dictation runs on device. For other services, add a speech model under Providers and enable its provider.'],

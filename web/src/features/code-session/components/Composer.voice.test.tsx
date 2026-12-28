@@ -2,6 +2,7 @@
 import { act, StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installBrowserStubs, mountWithProviders, type ReactHarness } from '../../../shared/testing/react-harness'
+import { useI18n } from '../../../shared/i18n'
 import { useCodeSessionStore as store } from '../state/store'
 import { startTurn, steerTurn } from '../api/turns-api'
 import { associateAttachment } from '../api/attachments-api'
@@ -18,6 +19,11 @@ vi.mock('../api/skills-api', () => ({
   listSkills: vi.fn(async () => ({ skills: [] })),
   listThreadSkills: vi.fn(async () => ({ base_skills: [], extra_skills: [], warnings: [] }))
 }))
+
+function ReadAloudControl() {
+  const { voiceReadAloud, setVoiceReadAloud } = useI18n()
+  return <button id="playback" onClick={() => setVoiceReadAloud(!voiceReadAloud)} />
+}
 
 const thread = 'voice-thread'
 const turn = 'voice-turn'
@@ -143,14 +149,17 @@ describe('voice conversation in the shared composer', () => {
     expect(starts()).toHaveLength(2)
   })
 
-  it('keeps the mic off while speaking and skips playback without duplicating the question', async () => {
-    const speak = vi.fn()
+  it.each(['default', 'skip', 'disable', 'finish'])('listens again exactly once after a reply (%s)', async (mode) => {
+    const speak = vi.fn<(speech: SpeechSynthesisUtterance) => void>()
+    const getVoices = vi.fn(() => [{ localService: true, lang: 'zh-CN' }])
     const cancel = vi.fn()
     vi.stubGlobal('speechSynthesis', Object.assign(new EventTarget(), {
-      getVoices: () => [{ localService: true, lang: 'zh-CN' }], speak, cancel
+      getVoices, speak, cancel
     }))
     vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} })
-    await mount()
+    harness = await mountWithProviders(<><ReadAloudControl /><Composer threadId={thread} /></>)
+    const toggle = () => click(harness.host.querySelector<HTMLButtonElement>('#playback'))
+    if (mode !== 'default') await toggle()
     await click(button())
     await say('检查代码')
     speech = recording()
@@ -159,10 +168,18 @@ describe('voice conversation in the shared composer', () => {
       turnState: { [turn]: 'completed' }, itemOrder: ['a', 'b'],
       itemsById: { a: answer, b: { ...answer, item_id: 'b', turn_id: 'other', text: '旧消息' } }
     }) })
-    expect(speak).toHaveBeenCalledWith(expect.objectContaining({ text: '检查完成' }))
-    expect(starts()).toHaveLength(1)
-    await click([...harness.host.querySelectorAll('button')].find((btn) => btn.textContent === '跳过朗读')!)
-    expect(cancel).toHaveBeenCalledTimes(1)
+    if (mode === 'default') {
+      expect(getVoices).not.toHaveBeenCalled()
+      expect(speak).not.toHaveBeenCalled()
+      expect(harness.text()).not.toContain('本机中文朗读不可用')
+    } else {
+      expect(speak).toHaveBeenCalledWith(expect.objectContaining({ text: '检查完成' }))
+      expect(starts()).toHaveLength(1)
+      if (mode === 'skip') await click([...harness.host.querySelectorAll('button')].find((btn) => btn.textContent === '跳过朗读')!)
+      if (mode === 'disable') await toggle()
+      if (mode === 'finish') await act(async () => { speak.mock.calls[0]![0].onend?.(new Event('end') as SpeechSynthesisEvent) })
+    }
+    expect(cancel).toHaveBeenCalledTimes(mode === 'skip' || mode === 'disable' ? 1 : 0)
     expect(starts()).toHaveLength(2)
     expect(startTurn).toHaveBeenCalledTimes(1)
   })

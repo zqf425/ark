@@ -91,6 +91,7 @@ export type UiPreferences = {
   fontSize: UiFontSize
   theme: UiTheme
   accent: UiAccent
+  voiceReadAloud: boolean
   backdrop: UiBackdrop
 }
 

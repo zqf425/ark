@@ -13,6 +13,7 @@ describe('UI preferences', () => {
       fontSize: 'medium',
       theme: 'dark',
       accent: 'volt',
+      voiceReadAloud: false,
       backdrop: { kind: 'skin', skin: 'streak', image: null, url: null, dim: 0.5, blur: 0, opacity: 0.55 }
     })
     expect(normalizeUiPreferences({ locale: 'en-US', fontSize: 'large', theme: 'dark' })).toEqual({
@@ -22,6 +23,14 @@ describe('UI preferences', () => {
       theme: 'dark'
     })
     expect(normalizeUiPreferences({ locale: 'fr-FR', fontSize: 'huge' })).toEqual(DEFAULT_UI_PREFERENCES)
+  })
+
+  it('only enables voice playback for an explicit boolean true', () => {
+    const previous = { locale: 'en-US', fontSize: 'large' }
+    for (const voiceReadAloud of [undefined, null, false, 'true', 1]) {
+      expect(normalizeUiPreferences({ ...previous, voiceReadAloud }).voiceReadAloud).toBe(false)
+    }
+    expect(normalizeUiPreferences({ ...previous, voiceReadAloud: true }).voiceReadAloud).toBe(true)
   })
 
   it('keeps a stored accent and backdrop, and clamps what is out of range', () => {

@@ -41,6 +41,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   fontSize: 'medium',
   theme: 'dark',
   accent: 'volt',
+  voiceReadAloud: false,
   backdrop: { kind: 'skin', skin: 'streak', image: null, url: null, dim: 0.5, blur: 0, opacity: 0.55 }
 }
 
@@ -130,6 +131,7 @@ export function normalizeUiPreferences(value: unknown): UiPreferences {
     fontSize: candidate.fontSize,
     theme: isTheme(candidate.theme) ? candidate.theme : DEFAULT_UI_PREFERENCES.theme,
     accent: isAccent(candidate.accent) ? candidate.accent : DEFAULT_UI_PREFERENCES.accent,
+    voiceReadAloud: candidate.voiceReadAloud === true,
     backdrop: normalizeBackdrop(candidate.backdrop)
   }
 }

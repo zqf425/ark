@@ -19,6 +19,7 @@ type I18nContextValue = UiPreferences & {
   setFontSize: (fontSize: UiFontSize) => void
   setTheme: (theme: UiTheme) => void
   setAccent: (accent: UiAccent) => void
+  setVoiceReadAloud: (enabled: boolean) => void
   setBackdrop: (patch: Partial<UiBackdrop>) => void
   t: (key: MessageKey, params?: MessageParams) => string
 }
@@ -88,6 +89,7 @@ export function I18nProvider({ children }: { children: ReactNode }): JSX.Element
       setFontSize: (fontSize) => setPreferences((current) => ({ ...current, fontSize })),
       setTheme: (theme) => setPreferences((current) => ({ ...current, theme })),
       setAccent: (accent) => setPreferences((current) => ({ ...current, accent })),
+      setVoiceReadAloud: (voiceReadAloud) => setPreferences((current) => ({ ...current, voiceReadAloud })),
       setBackdrop: (patch) =>
         setPreferences((current) => ({ ...current, backdrop: { ...current.backdrop, ...patch } })),
       t: (key, params) => translate(preferences.locale, key, params)

@@ -55,6 +55,27 @@ describe('general settings · independent speech model', () => {
     vi.unstubAllGlobals()
   })
 
+  it('persists local read-aloud only on the desktop without changing either default model', async () => {
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke: vi.fn() })
+    const checkbox = () => [...harness.host.querySelectorAll('label.ark-check')]
+      .find((label) => label.textContent?.includes('朗读回复'))?.querySelector('input')
+    for (const enabled of [false, true, false]) {
+      harness = await mountWithProviders(<General />)
+      await settle()
+      expect(checkbox()?.checked).toBe(enabled)
+      expect(button(speechId)?.textContent).toContain('系统听写')
+      expect(button(chatId)?.textContent).toContain('Chat / chat-model')
+      await act(async () => { checkbox()!.click() })
+      expect(checkbox()?.checked).toBe(!enabled)
+      await harness.unmount()
+    }
+    vi.stubGlobal('__TAURI_INTERNALS__', undefined)
+    harness = await mountWithProviders(<General />)
+    await settle()
+    expect(checkbox()).toBeUndefined()
+    expect(requests).toHaveLength(0)
+  })
+
   it('posts the selected pair or JSON null and never changes the chat default', async () => {
     harness = await mountWithProviders(<General />)
     await settle()

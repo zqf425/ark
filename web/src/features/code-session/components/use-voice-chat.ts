@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useI18n } from '../../../shared/i18n'
 import { translateNow } from '../../../shared/i18n/current'
 import { useCodeSessionStore as store } from '../state/store'
 import { commandErrorKey } from '../state/runtime-slice'
@@ -32,6 +33,7 @@ function useExitControls(active: boolean, exit: () => void): void {
 /** One foreground conversation. Captures are sequential and never overlap local playback. */
 export function useVoiceChat(options: Options) {
   const { threadId, turnId, mic, occupied, ready } = options
+  const { voiceReadAloud } = useI18n()
   const [stage, setStage] = useState<Stage | null>(null)
   const [silent, setSilent] = useState(false)
   const current = useRef<AbortController | null>(null)
@@ -112,6 +114,13 @@ export function useVoiceChat(options: Options) {
   }, [exit])
 
   useEffect(() => {
+    if (voiceReadAloud) return
+    setSilent(false)
+    // As with skipping, abort only our playback before rearming the mic.
+    if (stage?.phase === 'speaking' && current.current) listen()
+  }, [voiceReadAloud, stage?.phase, listen])
+
+  useEffect(() => {
     if (stage?.phase !== 'connecting') return
     const timer = window.setTimeout(exit, 15_000)
     return () => window.clearTimeout(timer)
@@ -133,14 +142,14 @@ export function useVoiceChat(options: Options) {
     // List refresh may select the new thread before its first turn is even registered.
     // Neither an open SSE stream nor an idle detail proves the voice request finished.
     if (result !== 'completed' && !text) return
-    if (!text) return listen()
+    if (!voiceReadAloud || !text) return listen()
     setStage({ phase: 'speaking' })
     void speakReply(text, controller.signal).then((outcome) => {
       if (controller.signal.aborted) return
       setSilent(outcome === 'unavailable')
       listen()
     })
-  }, [stage, ready, mic.phase, turnId, result, exit, listen])
+  }, [stage, ready, mic.phase, turnId, result, voiceReadAloud, exit, listen])
 
   const toggle = (): void => {
     if (current.current) return exit()
