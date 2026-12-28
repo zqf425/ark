@@ -228,6 +228,22 @@ impl SessionStore for RuntimeFaultStore {
         self.inner.append_event(id, event).await
     }
 
+    async fn read_item_snapshot(
+        &self,
+        thread: ark_common::ThreadId,
+        kinds: &[ark_contract::EventKind],
+    ) -> ark_common::Result<ark_ports::ItemSnapshot> {
+        self.inner.read_item_snapshot(thread, kinds).await
+    }
+
+    async fn replay_with_watermark(
+        &self,
+        thread: ark_common::ThreadId,
+        since_seq: u64,
+    ) -> ark_common::Result<ark_ports::ProjectionReplay> {
+        self.inner.replay_with_watermark(thread, since_seq).await
+    }
+
     async fn highest_seq(&self, id: ark_common::ThreadId) -> ark_common::Result<u64> {
         self.inner.highest_seq(id).await
     }

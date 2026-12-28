@@ -275,7 +275,7 @@ async fn detail_lists_one_child_id_per_delegated_child() {
 
 /// Build a state whose store counts narrow interaction replays and can fail the
 /// watermark read, so the detail route's round-trips are observable.
-fn counting_state(
+pub(super) fn counting_state(
     data_dir: &std::path::Path,
 ) -> (
     AppState,

@@ -52,7 +52,8 @@ pub use services::{
     NotifyService, TraceService,
 };
 pub use store::{
-    latest_child_runs, ChildRunRecord, ProjectionReplay, SessionStore, SubscribeTicket, ThreadMeta,
+    latest_child_runs, ChildRunRecord, ItemSnapshot, ProjectionReplay, SessionStore,
+    SubscribeTicket, ThreadMeta,
 };
 pub use subagent::{
     stop_reason, SubagentOutcome, SubagentPolicy, SubagentPolicySource, SubagentRegistry,

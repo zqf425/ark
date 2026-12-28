@@ -13,6 +13,7 @@
 use crate::store::writer_state::{Snapshot, WriterState};
 use ark_common::{ArkError, Result, ThreadId};
 use ark_contract::{EventKind, RewindResponse, RuntimeEvent, ThreadItem};
+use ark_ports::{ItemSnapshot, ProjectionReplay};
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
@@ -52,7 +53,7 @@ pub enum WriterCmd {
     },
     Replay {
         since_seq: u64,
-        reply: oneshot::Sender<Result<Vec<RuntimeEvent>>>,
+        reply: oneshot::Sender<Result<ProjectionReplay>>,
     },
     ChildCompletionEvents {
         reply: oneshot::Sender<Result<Vec<RuntimeEvent>>>,
@@ -68,13 +69,14 @@ pub enum WriterCmd {
     },
     EventsOfKinds {
         kinds: Vec<EventKind>,
-        reply: oneshot::Sender<Result<(Vec<RuntimeEvent>, u64)>>,
+        reply: oneshot::Sender<Result<ProjectionReplay>>,
     },
     Events {
         reply: oneshot::Sender<Result<Vec<RuntimeEvent>>>,
     },
     ReadItems {
-        reply: oneshot::Sender<Result<Vec<ThreadItem>>>,
+        kinds: Vec<EventKind>,
+        reply: oneshot::Sender<Result<ItemSnapshot>>,
     },
     Compact {
         keep_last: usize,
@@ -175,6 +177,11 @@ impl WriterHandle {
     }
 
     pub async fn replay(&self, since_seq: u64) -> Result<Vec<RuntimeEvent>> {
+        Ok(self.replay_with_watermark(since_seq).await?.events)
+    }
+
+    /// Replay after a u64 cursor. Returns ProjectionReplay including the writer watermark.
+    pub(crate) async fn replay_with_watermark(&self, since_seq: u64) -> Result<ProjectionReplay> {
         let (reply, rx) = oneshot::channel();
         self.send(WriterCmd::Replay { since_seq, reply })?;
         rx.await.map_err(|_| self.closed())?
@@ -215,7 +222,8 @@ impl WriterHandle {
     pub async fn events_of_kinds(&self, kinds: Vec<EventKind>) -> Result<(Vec<RuntimeEvent>, u64)> {
         let (reply, rx) = oneshot::channel();
         self.send(WriterCmd::EventsOfKinds { kinds, reply })?;
-        rx.await.map_err(|_| self.closed())?
+        let replay = rx.await.map_err(|_| self.closed())??;
+        Ok((replay.events, replay.watermark))
     }
 
     pub async fn events(&self) -> Result<Vec<RuntimeEvent>> {
@@ -224,10 +232,15 @@ impl WriterHandle {
         rx.await.map_err(|_| self.closed())?
     }
 
-    /// Read the disk-backed item projection at the writer serialization point.
+    /// Read only this writer's rendered Vec<ThreadItem> without companion events.
     pub async fn read_items(&self) -> Result<Vec<ThreadItem>> {
+        Ok(self.read_item_snapshot(Vec::new()).await?.items)
+    }
+
+    /// Read items with the requested Vec<EventKind>. Returns one ItemSnapshot.
+    pub(crate) async fn read_item_snapshot(&self, kinds: Vec<EventKind>) -> Result<ItemSnapshot> {
         let (reply, rx) = oneshot::channel();
-        self.send(WriterCmd::ReadItems { reply })?;
+        self.send(WriterCmd::ReadItems { kinds, reply })?;
         rx.await.map_err(|_| self.closed())?
     }
 
@@ -334,7 +347,10 @@ async fn run(
                 let _ = reply.send(result);
             }
             WriterCmd::Replay { since_seq, reply } => {
-                let result = read_after_recovery(&mut state, |state| state.replay(since_seq));
+                let result = read_after_recovery(&mut state, |state| ProjectionReplay {
+                    events: state.replay(since_seq),
+                    watermark: state.watermark(),
+                });
                 let _ = reply.send(result);
             }
             WriterCmd::ChildCompletionEvents { reply } => {
@@ -354,19 +370,15 @@ async fn run(
                 let _ = reply.send(result);
             }
             WriterCmd::EventsOfKinds { kinds, reply } => {
-                // Watermark and rows come from one command, so a caller can
-                // report the exact `last_seq` its projection was folded from.
-                let result = read_after_recovery(&mut state, |state| {
-                    (state.events_of_kinds(&kinds), state.watermark())
-                });
+                let result = read_after_recovery(&mut state, |state| projection(state, &kinds));
                 let _ = reply.send(result);
             }
             WriterCmd::Events { reply } => {
                 let result = read_after_recovery(&mut state, |state| state.events().to_vec());
                 let _ = reply.send(result);
             }
-            WriterCmd::ReadItems { reply } => {
-                let result = read_items_after_recovery(&mut state);
+            WriterCmd::ReadItems { kinds, reply } => {
+                let result = read_items_after_recovery(&mut state, &kinds);
                 let _ = reply.send(result);
             }
             WriterCmd::Compact { keep_last, reply } => {
@@ -408,9 +420,25 @@ fn read_after_recovery<T>(
     Ok(read(state))
 }
 
-fn read_items_after_recovery(state: &mut WriterState) -> Result<Vec<ThreadItem>> {
+fn projection(state: &WriterState, kinds: &[EventKind]) -> ProjectionReplay {
+    ProjectionReplay {
+        // Ordinary item reads (including turn seeds) never scan the event log.
+        events: if kinds.is_empty() {
+            Vec::new()
+        } else {
+            state.events_of_kinds(kinds)
+        },
+        watermark: state.watermark(),
+    }
+}
+
+fn read_items_after_recovery(state: &mut WriterState, kinds: &[EventKind]) -> Result<ItemSnapshot> {
     state.finish_pending_transactions()?;
-    state.read_items()
+    let items = state.read_items()?;
+    Ok(ItemSnapshot {
+        items,
+        replay: projection(state, kinds),
+    })
 }
 
 #[cfg(test)]
@@ -547,6 +575,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn item_snapshot_carries_the_writer_cursor_across_compaction_and_reconnect() {
+        use crate::store::tests::{text_delta, turn_started};
+        let dir = TempDir::new("actor-snapshot-compaction");
+        let thread = ThreadId::new();
+        let writer = handle(&dir, thread);
+        let kinds = vec![EventKind::Heartbeat];
+        let empty = writer.read_item_snapshot(kinds.clone()).await.unwrap();
+        assert!(empty.items.is_empty());
+        assert!(empty.replay.events.is_empty());
+        assert_eq!(empty.replay.watermark, 0);
+
+        let turn = ark_common::TurnId::new();
+        let item = ark_common::ItemId::new();
+        writer.append(turn_started(thread, turn, 0)).await.unwrap();
+        writer
+            .append(text_delta(thread, turn, item, 0, "folded"))
+            .await
+            .unwrap();
+        writer.append(event_at(thread, 0)).await.unwrap();
+        writer.append(event_at(thread, 0)).await.unwrap();
+        assert_eq!(writer.compact(2).await.unwrap(), Some(2));
+
+        let seed = writer.read_item_snapshot(kinds).await.unwrap();
+        assert_eq!(seed.items[0].text.as_deref(), Some("folded"));
+        assert_eq!(seed.replay.watermark, 4);
+        assert_eq!(event_seqs(&seed.replay.events), vec![3, 4]);
+        let retained = writer.replay_with_watermark(0).await.unwrap();
+        assert_eq!(retained.watermark, seed.replay.watermark);
+        assert_eq!(event_seqs(&retained.events), vec![3, 4]);
+        writer.append(event_at(thread, 0)).await.unwrap();
+        let page = writer
+            .replay_with_watermark(seed.replay.watermark)
+            .await
+            .unwrap();
+        assert_eq!(event_seqs(&page.events), vec![5]);
+        assert_eq!(page.watermark, 5);
+        writer.append(event_at(thread, 0)).await.unwrap();
+        let reconnected = writer.snapshot_and_subscribe(page.watermark).await.unwrap();
+        assert_eq!(event_seqs(&reconnected.backlog), vec![6]);
+        assert_eq!(reconnected.watermark, 6);
+    }
+
+    #[tokio::test]
     async fn replay_reads_through_the_actor() {
         let dir = TempDir::new("actor-replay");
         let thread = ThreadId::new();
@@ -572,6 +643,11 @@ mod tests {
             ark_common::ArkErrorCode::StoreFailure
         );
         assert!(writer.replay(0).await.is_err());
+        assert!(writer
+            .read_item_snapshot(vec![EventKind::Heartbeat])
+            .await
+            .is_err());
+        assert!(writer.replay_with_watermark(0).await.is_err());
         assert!(writer.snapshot_and_subscribe(0).await.is_err());
     }
 
@@ -591,6 +667,16 @@ mod tests {
         );
 
         assert!(writer.rewind(3, None).await.is_err());
+        let seed = writer
+            .read_item_snapshot(vec![EventKind::ThreadRewound])
+            .await
+            .unwrap();
+        assert!(seed.items.is_empty());
+        assert_eq!(seed.replay.watermark, 5);
+        assert_eq!(event_seqs(&seed.replay.events), vec![5]);
+        let replay = writer.replay_with_watermark(2).await.unwrap();
+        assert_eq!(replay.watermark, seed.replay.watermark);
+        assert_eq!(event_seqs(&replay.events), vec![5]);
         let snapshot = writer.snapshot_and_subscribe(0).await.unwrap();
         assert_eq!(snapshot.watermark, 5);
         assert_eq!(event_seqs(&snapshot.backlog), vec![1, 2, 5]);

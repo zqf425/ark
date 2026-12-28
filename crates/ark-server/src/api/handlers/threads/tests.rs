@@ -165,6 +165,7 @@ fn test_dir(tag: &str) -> tempfile::TempDir {
 mod children_active_tests;
 mod list_and_projection_tests;
 mod runtime_override_tests;
+mod snapshot_tests;
 mod speech_provider_tests;
 mod workspace_tests;
 

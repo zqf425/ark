@@ -352,6 +352,16 @@ impl SessionStore for FileSessionStore {
         writer.replay(since_seq).await
     }
 
+    async fn replay_with_watermark(
+        &self,
+        thread: ThreadId,
+        since_seq: u64,
+    ) -> Result<ark_ports::ProjectionReplay> {
+        let paths = self.resolve_paths(thread);
+        let writer = self.registry.writer_for(thread, &paths)?;
+        writer.replay_with_watermark(since_seq).await
+    }
+
     async fn replay_child_completion_events(&self, thread: ThreadId) -> Result<Vec<RuntimeEvent>> {
         let paths = self.resolve_paths(thread);
         let writer = self.registry.writer_for(thread, &paths)?;
@@ -393,6 +403,16 @@ impl SessionStore for FileSessionStore {
         let paths = self.resolve_paths(thread);
         let writer = self.registry.writer_for(thread, &paths)?;
         writer.watermark().await
+    }
+
+    async fn read_item_snapshot(
+        &self,
+        thread: ThreadId,
+        kinds: &[ark_contract::EventKind],
+    ) -> Result<ark_ports::ItemSnapshot> {
+        let paths = self.resolve_paths(thread);
+        let writer = self.registry.writer_for(thread, &paths)?;
+        writer.read_item_snapshot(kinds.to_vec()).await
     }
 
     async fn read_items(&self, thread: ThreadId) -> Result<Vec<ThreadItem>> {

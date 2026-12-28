@@ -413,6 +413,22 @@ impl SessionStore for FlakyPublishStore {
     ) -> ark_common::Result<ark_ports::ProjectionReplay> {
         SessionStore::replay_events_of_kinds(&*self.inner, thread, kinds).await
     }
+    async fn read_item_snapshot(
+        &self,
+        thread: ark_common::ThreadId,
+        kinds: &[ark_contract::EventKind],
+    ) -> ark_common::Result<ark_ports::ItemSnapshot> {
+        self.inner.read_item_snapshot(thread, kinds).await
+    }
+
+    async fn replay_with_watermark(
+        &self,
+        thread: ark_common::ThreadId,
+        since_seq: u64,
+    ) -> ark_common::Result<ark_ports::ProjectionReplay> {
+        self.inner.replay_with_watermark(thread, since_seq).await
+    }
+
     async fn highest_seq(&self, thread: ThreadId) -> ark_common::Result<u64> {
         SessionStore::highest_seq(&*self.inner, thread).await
     }

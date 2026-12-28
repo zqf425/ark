@@ -48,16 +48,21 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
   `EventSink::subscribe` 返回的 `Subscription` 三字段语义完全相同；存储实现把它委托给同一临界区，
   它是发布侧（`EventSink`）自带的订阅缝，当前 SSE 边界统一走 `SessionStore::subscribe`。两条边界的
   语义必须保持一致，任何水位/backlog 语义变更必须同时评估两者。
+- `SessionStore::read_item_snapshot(thread, kinds)` 返回 `ItemSnapshot`，其中 `items`、按种类选择的
+  `replay.events` 和 `replay.watermark` 必须来自同一条 writer 命令。空日志水位为 0，读取失败返回错误。
+  `read_items` 留给不建立订阅游标的消费者。需要增量和水位的调用方使用
+  `replay_with_watermark(thread, since_seq)` 返回的 `ProjectionReplay`，区间为 `(since_seq, watermark]`。
+  禁止分开读数据与 `highest_seq` 再拼接，端口不提供此类默认实现。
 - `SessionStore::replay_child_completion_events` 只返回 `child_completed` 与
-  `child_completion_acknowledged`，供收件箱和线程详情投影使用；不得为此克隆完整转录事件历史。
+  `child_completion_acknowledged`，供收件箱投影使用；不得为此克隆完整转录事件历史。
 - `SessionStore::replay_auto_delivery_events` 为自动续跑返回按 seq 排序的完成、确认与回合启动事件。
 - `ChildRunRecord.notify_parent` 是端口持久化字段，不是 wire 类型：后台派发与 HTTP resume 为 `true`，
   同步前台派发为 `false`，旧记录缺失时默认 `true`。它决定终态能否进入父 completion inbox，不能只放在
   进程内 `PreparedChild` 上，否则 hydrate 会把已同步返回的结果再次补投给父会话。
-- `SessionStore::replay_interaction_events` 只返回 turn 起止与 approval/user-input 生命周期，供 detail 恢复
-  使用；是否仍可操作必须再由进程内 `InteractiveGates` waiter 快照判断。
-- `SessionStore::replay_attachment_events` 只返回 `attachment_associated`，是线程详情投影、回合起点授权与
-  删除守卫共用的唯一窄查询；关联不进第二张表，重启后回放同一事件流即可恢复同一授权集合。
+- `SessionStore::replay_interaction_events` 只返回 turn 起止与 approval/user-input 生命周期，供回合恢复和
+  终态检查使用。详情由条目快照提供交互事件，是否可操作还须核对进程内 `InteractiveGates` 的存活登记。
+- `SessionStore::replay_attachment_events` 只返回 `attachment_associated`，供回合起点授权与删除守卫
+  独立核验。详情在条目快照内选取同类事件，关联不进第二张表。
 - `SessionStore::rewind_thread` 是物理截断边界：实现必须在同一 writer 序列化点删去目标及之后的权威事件、
   重建投影并发出可使 SSE 客户端失效旧状态的持久化通知；实现还必须拒绝有未终结持久化回合的线程，且
   `rewind_record` 的幂等标记不得随普通事件压缩丢失。

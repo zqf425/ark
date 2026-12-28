@@ -168,16 +168,20 @@
   等待、删除提交后 PATCH 观察到 NotFound”的合法串行顺序。
   运行中/删除失败的线程逐行进入响应 `skipped`（结构化 `ArkErrorCode`，运行中为 `conflict`），
   不令整个请求失败。响应 `BulkDeleteThreadsResponse`（`deleted`/`skipped`）。
-- `GET /v1/threads/{id}` 的 `child_completions` 是最新 50 个不同通知 ID 的有界视图；它从 store 的窄
-  completion 查询投影，不能全量回放普通会话事件。
+- `GET /v1/threads/{id}` 与恢复会话共用 `service/threads/detail.rs` 的父会话读取逻辑。子会话详情经
+  归属校验后使用子会话自己的 writer。条目、附件关联和必要的事件子集由 `read_item_snapshot` 一次返回，
+  `summary.last_seq` 只取该快照的水位 N。父会话的 `child_completions` 按通知 ID 保留最新 50 个。
+  `child_ids` 另读 `children/runs.jsonl`，每个 child 只保留最新记录，允许与 N 有时间差。
+  子会话增量按 `replay_with_watermark` 同一次返回的事件与水位填充 `events`、`highest_seq`。
+  快照或增量读取失败时均返回结构化错误，不能跳过数据或回落到 0。
 - `InteractiveGates` 只做 HTTP 决议与 reactor gate future 的一次性 rendezvous；`prepare_*` 同步插入
   registry 后才返回 future，resolved 事件仍由 reactor 在实际消费回复后写入。future 自带 Drop 守卫，
   按（id, generation）移除自己的注册：取消/丢弃清理自身，且同 id 重新注册后旧守卫不会误删新注册。
-- `GET /v1/threads/{id}` 把 active `TurnRegistry` entry、interaction 窄事件投影和 live gate id 三者取交集
-  写入 `ThreadDetail.runtime_snapshot`；`ThreadDetail.runtime` 只携带已持久化的每线程覆盖值。历史 gate 或
-  已移除 waiter 不得出现在可操作快照中。`summary.last_seq` 取 writer actor 的水位，读取失败必须报错而不是
-  回落 `None`（`None` 会被 SSE 客户端当作 `since_seq=0` 再折一次历史）；无活动回合时
-  `runtime_snapshot` 恒为默认投影，因此空闲详情不发起 interaction 回放。
+- `running`、`children_active` 和 `runtime_snapshot.active_turn` 来自进程注册表，允许与 N 有时间差。
+  父会话空闲时跳过交互事件，取快照期间发现变为活动状态时，至多重读一次带交互事件的完整快照。
+  截至 N 已有同回合终态时不再恢复活动回合。按回合 ID 折叠未决请求，分别按审批 ID 和输入请求 ID
+  去重，再与当前存活登记求交。缺少登记时让出执行权后复查一次，复查不重放日志或移动水位。
+  `ThreadDetail.runtime` 只携带已持久化的每线程覆盖值。
 - `service/workbench.rs` 只承载线程历史投影：其中 File 返回已持久化的成功 `read` 工具输出，对应
   `GET /v1/threads/{id}/files`，不直接访问磁盘。四个面板读路由（`/plan`、`/changes`、`/terminal`、
   `/files`）不再整份回放：它们按各自折叠的事件种类做有界回放（`PLAN_EVENT_KINDS` /
@@ -437,9 +441,9 @@ ASCII 安全文件名的 `Content-Disposition: attachment`；非 UUID、缺元�
 `attachment_associated` 事件表达，不新增关联表。`DELETE /v1/attachments/{id}` 在该 id 被任一线程关联时
 返回 `attachment_in_use`/409 且不删字节；未关联时删除字节并返回 200。本期不提供解绑路由。
 
-`service/attachment_auth.rs` 是三个读方共用的唯一折叠点：`thread_attachment_ids`（线程详情与回合起点
-授权）、`associated_attachment_ids`（删除守卫与 `orphan_count`）和 `authorize_turn_attachments`（回合
-引用校验）。最后者只在附件已关联到**本线程**时放行；未关联（包括存在但属于其它线程）统一返回
+`service/attachment_auth.rs` 的 `attachment_ids` 统一折叠附件关联。详情使用同次快照中的关联事件，
+回合起点授权、删除守卫及 `orphan_count` 经 `thread_attachment_ids` 重新读取持久关联。
+`authorize_turn_attachments` 只在附件已关联到**本线程**时放行。未关联（包括存在但属于其它线程）统一返回
 `attachment_not_associated`/404，不用错误码泄露 id 是否存在，也不因重复传参写入重复事件。
 
 工作区路由只经 `WorkspaceService` 读取 active view、执行 switch 和取得 diff。切换时将 parent

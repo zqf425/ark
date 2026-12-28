@@ -171,6 +171,13 @@ pub struct ProjectionReplay {
     pub watermark: u64,
 }
 
+/// Render items and selected companion events from one writer command.
+/// The replay watermark covers both projections, including an empty one.
+pub struct ItemSnapshot {
+    pub items: Vec<ThreadItem>,
+    pub replay: ProjectionReplay,
+}
+
 /// Result of the atomic "snapshot then subscribe" operation.
 pub struct SubscribeTicket {
     pub backlog: Vec<RuntimeEvent>,
@@ -204,9 +211,17 @@ pub trait SessionStore: Send + Sync {
     /// Replay every durable event with `seq > since_seq`, in order.
     async fn replay_events(&self, thread: ThreadId, since_seq: u64) -> Result<Vec<RuntimeEvent>>;
 
+    /// Read a ThreadId after a u64 cursor. Returns ProjectionReplay with all
+    /// retained events in (since_seq, watermark] from one serialization point.
+    async fn replay_with_watermark(
+        &self,
+        thread: ThreadId,
+        since_seq: u64,
+    ) -> Result<ProjectionReplay>;
+
     /// Replay only durable child-completion lifecycle events for a parent.
     ///
-    /// Completion-inbox projection and thread detail use this narrow query so
+    /// Completion-inbox readers use this narrow query so
     /// an ordinary turn does not clone an unbounded transcript just to inspect
     /// `child_completed` and its acknowledgement records.
     async fn replay_child_completion_events(&self, thread: ThreadId) -> Result<Vec<RuntimeEvent>>;
@@ -227,15 +242,14 @@ pub trait SessionStore: Send + Sync {
 
     /// Replay only the turn and interactive-gate lifecycle records for a thread.
     ///
-    /// Thread detail uses this bounded vocabulary to rebuild controls after a
+    /// Lifecycle consumers use this bounded vocabulary to inspect controls after a
     /// refresh without cloning ordinary transcript events into a second view.
     async fn replay_interaction_events(&self, thread: ThreadId) -> Result<Vec<RuntimeEvent>>;
 
     /// Replay only attachment association records for a thread.
     ///
-    /// Association lives exclusively in the durable event log, so the three
-    /// readers (thread detail, turn-start authorization, delete guard) all go
-    /// through this narrow projection instead of scanning a transcript.
+    /// Turn authorization and deletion re-read these facts from the durable
+    /// log independently of any display snapshot held by a client.
     async fn replay_attachment_events(&self, thread: ThreadId) -> Result<Vec<RuntimeEvent>>;
 
     /// Replay only the durable events whose kind a bounded projection folds.
@@ -253,7 +267,15 @@ pub trait SessionStore: Send + Sync {
     /// Highest durable `seq` for the thread (0 when the log is empty).
     async fn highest_seq(&self, thread: ThreadId) -> Result<u64>;
 
-    /// Every durable event, used to rebuild render items on load.
+    /// Read a ThreadId and companion &[EventKind] in one writer operation.
+    /// Returns ItemSnapshot with the exact resume cursor for both projections.
+    async fn read_item_snapshot(
+        &self,
+        thread: ThreadId,
+        kinds: &[EventKind],
+    ) -> Result<ItemSnapshot>;
+
+    /// Render items only, for callers that do not establish a resume cursor.
     async fn read_items(&self, thread: ThreadId) -> Result<Vec<ThreadItem>>;
 
     /// Atomically watermark, read the backlog and register a live channel.

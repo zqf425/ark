@@ -12,8 +12,7 @@ use chrono::Utc;
 use ark_common::path::normalize;
 use ark_common::ThreadId;
 use ark_contract::{
-    BulkDeleteThreadsResponse, ChildCompletionNotice, CreateThreadRequest, PendingApprovalView,
-    PendingUserInputView, RuntimeEvent, ThreadDetail, ThreadListQuery, ThreadRuntimeSnapshot,
+    BulkDeleteThreadsResponse, CreateThreadRequest, RuntimeEvent, ThreadDetail, ThreadListQuery,
     ThreadSummary, UpdateThreadRequest, THREAD_PAGE_MAX_LIMIT,
 };
 use std::collections::HashSet;
@@ -24,7 +23,6 @@ use crate::state::AppState;
 
 /// Placeholder title when the client sends none.
 pub const DEFAULT_TITLE: &str = "New thread";
-const MAX_CHILD_COMPLETION_NOTICES: usize = 50;
 
 /// `DELETE /v1/threads` query parameters (bulk per-project delete).
 #[derive(Debug, Default, serde::Deserialize)]
@@ -178,65 +176,7 @@ pub(crate) async fn load_detail(
     state: &AppState,
     thread_id: ThreadId,
 ) -> Result<ThreadDetail, ApiError> {
-    let meta = state.store.get_thread(thread_id).await?;
-    let items = state.store.read_items(thread_id).await?;
-    let child_completions = recent_child_completions(
-        state
-            .store
-            .replay_child_completion_events(thread_id)
-            .await?,
-    );
-    // `children/runs.jsonl` is append-only, so one child owns a row per status
-    // change (`queued`, `running`, the terminal row, plus one row per resume).
-    // Mapping the raw log straight to ids listed the same child once per
-    // transition. Fold first: this is the same latest-row-per-child rule the
-    // derived `children/index.json` and `GET /v1/child-runs` already apply.
-    let child_ids = state
-        .store
-        .list_child_runs(thread_id)
-        .await
-        .map(|records| {
-            ark_ports::latest_child_runs(records)
-                .into_iter()
-                .map(|record| record.child_id)
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut summary = summary_of(&meta);
-    // The watermark is the SSE client's `since_seq`: answering `None` on a
-    // store failure would make it subscribe from 0 and fold the seeded history
-    // a second time, so the error is reported instead of swallowed.
-    summary.last_seq = Some(state.store.highest_seq(thread_id).await?);
-    // One registry read answers both the busy marker and the snapshot below.
-    let active_turn = state.turns.active_for(thread_id);
-    summary.running = active_turn.is_some();
-    // A thread whose own turn settled while a background child is still running
-    // is not finished; the rail shows it busy from this separate signal.
-    summary.children_active = crate::service::threads::thread_has_active_children(state, thread_id);
-    // `project_runtime_snapshot` drops the events when no turn is active, so an
-    // idle thread must not pay a full interaction replay for a projection that
-    // is thrown away.
-    let interaction_events = if active_turn.is_some() {
-        state.store.replay_interaction_events(thread_id).await?
-    } else {
-        Vec::new()
-    };
-    Ok(ThreadDetail {
-        summary,
-        items,
-        child_ids,
-        child_completions,
-        // Projected from this thread's own log, so a resume and a plain read
-        // cannot disagree about which attachments the thread may reference.
-        attachment_ids: crate::service::thread_attachment_ids(state, thread_id).await?,
-        runtime: meta.runtime,
-        runtime_snapshot: project_runtime_snapshot(
-            active_turn,
-            interaction_events,
-            state.gates.pending_approval_ids(),
-            state.gates.pending_user_input_ids(),
-        ),
-    })
+    Ok(crate::service::threads::parent_detail(state, thread_id).await?)
 }
 
 /// `PATCH /v1/threads/{id}`.
@@ -429,116 +369,6 @@ pub fn parse_thread(raw: &str) -> Result<ThreadId, ApiError> {
             format!("`{raw}` is not a valid thread id: {err}"),
         )
     })
-}
-
-/// Keeps the newest distinct child completion cards within the bounded detail response.
-fn recent_child_completions(events: Vec<RuntimeEvent>) -> Vec<ChildCompletionNotice> {
-    let mut notification_ids = HashSet::new();
-    let mut notices: Vec<_> = events
-        .into_iter()
-        .filter_map(|event| event.child_completion_notice())
-        .rev()
-        .filter(|notice| notification_ids.insert(notice.notification_id.clone()))
-        .take(MAX_CHILD_COMPLETION_NOTICES)
-        .collect();
-    notices.reverse();
-    notices
-}
-
-/// Builds the refresh snapshot from durable lifecycle events, then intersects
-/// it with the live process-owned waiters. Durable history supplies display
-/// fields; the waiter snapshot is the authorization boundary.
-fn project_runtime_snapshot(
-    active_turn: Option<ark_contract::TurnSummary>,
-    events: Vec<RuntimeEvent>,
-    live_approval_ids: impl IntoIterator<Item = impl AsRef<str>>,
-    live_input_ids: impl IntoIterator<Item = impl AsRef<str>>,
-) -> ThreadRuntimeSnapshot {
-    let Some(active_turn) = active_turn else {
-        return ThreadRuntimeSnapshot::default();
-    };
-    let live_approvals: HashSet<String> = live_approval_ids
-        .into_iter()
-        .map(|id| id.as_ref().to_string())
-        .collect();
-    let live_inputs: HashSet<String> = live_input_ids
-        .into_iter()
-        .map(|id| id.as_ref().to_string())
-        .collect();
-    let mut approvals = std::collections::HashMap::new();
-    let mut inputs = std::collections::HashMap::new();
-    for event in events {
-        match event {
-            RuntimeEvent::ApprovalRequested {
-                approval_id,
-                turn_id,
-                tool,
-                summary,
-                timestamp,
-                ..
-            } if turn_id == active_turn.turn_id => {
-                approvals.insert(
-                    approval_id,
-                    PendingApprovalView {
-                        approval_id: String::new(),
-                        turn_id,
-                        tool,
-                        summary,
-                        requested_at: timestamp,
-                    },
-                );
-            }
-            RuntimeEvent::ApprovalResolved { approval_id, .. } => {
-                approvals.remove(&approval_id);
-            }
-            RuntimeEvent::UserInputRequested {
-                request_id,
-                turn_id,
-                prompt,
-                timestamp,
-                ..
-            } if turn_id == active_turn.turn_id => {
-                inputs.insert(
-                    request_id,
-                    PendingUserInputView {
-                        request_id: String::new(),
-                        turn_id,
-                        prompt,
-                        requested_at: timestamp,
-                    },
-                );
-            }
-            RuntimeEvent::UserInputResolved { request_id, .. } => {
-                inputs.remove(&request_id);
-            }
-            _ => {}
-        }
-    }
-    let mut pending_approvals: Vec<_> = approvals
-        .into_iter()
-        .filter_map(|(approval_id, mut view)| {
-            live_approvals.contains(&approval_id).then(|| {
-                view.approval_id = approval_id;
-                view
-            })
-        })
-        .collect();
-    pending_approvals.sort_by_key(|view| view.requested_at);
-    let mut pending_user_inputs: Vec<_> = inputs
-        .into_iter()
-        .filter_map(|(request_id, mut view)| {
-            live_inputs.contains(&request_id).then(|| {
-                view.request_id = request_id;
-                view
-            })
-        })
-        .collect();
-    pending_user_inputs.sort_by_key(|view| view.requested_at);
-    ThreadRuntimeSnapshot {
-        active_turn: Some(active_turn),
-        pending_approvals,
-        pending_user_inputs,
-    }
 }
 
 #[cfg(test)]
