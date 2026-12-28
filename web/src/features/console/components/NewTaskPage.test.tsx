@@ -15,13 +15,16 @@ import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } fr
 import { useCodeSessionStore } from '../../code-session/state/store'
 import { NEW_TASK_DRAFT_KEY } from '../../code-session/components/Composer'
 import { useViewStore } from '../../workbench/state/view-slice'
+import { ApiError } from '../../../shared/api/client'
 import { NewTaskPage } from './NewTaskPage'
-import { controlGoal } from '../../workbench/api/workbench-api'
+import { controlGoal, getPlan } from '../../workbench/api/workbench-api'
 
-vi.mock('../../workbench/api/workbench-api', () => ({ controlGoal: vi.fn() }))
+vi.mock('../../workbench/api/workbench-api', () => ({ controlGoal: vi.fn(), getPlan: vi.fn() }))
 
 vi.mock('../../code-session/api/threads-api', () => ({
   createThread: vi.fn(),
+  deleteThread: vi.fn(),
+  getThread: vi.fn(),
   updateThread: vi.fn()
 }))
 
@@ -60,6 +63,8 @@ vi.mock('../../code-session/api/skills-api', () => ({
 
 import {
   createThread,
+  deleteThread,
+  getThread,
   updateThread
 } from '../../code-session/api/threads-api'
 import { startTurn } from '../../code-session/api/turns-api'
@@ -108,9 +113,15 @@ describe('NewTaskPage composer delivery', () => {
 
   beforeEach(() => {
     installBrowserStubs()
-    useCodeSessionStore.setState({ drafts: {}, sendingByThread: {}, streamStatus: 'closed', activeTurnId: null })
+    useCodeSessionStore.setState({
+      drafts: {}, sendingByThread: {}, streamStatus: 'closed', activeTurnId: null, pendingFirstTurn: null, threads: []
+    })
     useViewStore.setState({ view: 'new' })
     vi.mocked(createThread).mockReset()
+    vi.mocked(deleteThread).mockReset()
+    vi.mocked(getThread).mockReset()
+    vi.mocked(controlGoal).mockReset()
+    vi.mocked(getPlan).mockReset()
     vi.mocked(updateThread).mockReset()
     vi.mocked(startTurn).mockReset()
     vi.mocked(associateAttachment).mockReset()
@@ -185,7 +196,9 @@ describe('NewTaskPage composer delivery', () => {
     await settle()
 
     expect(createThread).toHaveBeenCalledTimes(1)
-    expect(startTurn).toHaveBeenCalledWith(THREAD, { text: '把工具超时重试收敛到 ark-agent', attachment_ids: [] })
+    expect(startTurn).toHaveBeenCalledWith(THREAD, {
+      text: '把工具超时重试收敛到 ark-agent', attachment_ids: [], request_id: expect.stringMatching(/^[\da-f-]{36}$/)
+    })
     expect(useCodeSessionStore.getState().activeThreadId).toBe(THREAD)
     // The delivered draft is pruned; nothing is left for a phantom resend.
     expect(useCodeSessionStore.getState().drafts[NEW_TASK_DRAFT_KEY]).toBeUndefined()
@@ -243,6 +256,111 @@ describe('NewTaskPage composer delivery', () => {
     expect(useViewStore.getState().view).toBe('new')
   })
 
+  const created = {
+    thread_id: THREAD, title: 'task', created_at: '2026-12-28T00:00:00Z', updated_at: '2026-12-28T00:00:00Z',
+    archived: false, running: false, children_active: false
+  }
+  const detail = {
+    summary: created, runtime: {}, items: [], child_ids: [], child_completions: [], attachment_ids: [],
+    runtime_snapshot: { pending_approvals: [], pending_user_inputs: [] }
+  }
+
+  async function submit(text: string) {
+    vi.mocked(createThread).mockResolvedValue(created)
+    harness = await mountWithProviders(<NewTaskPage />)
+    const node = input(harness.host)
+    await type(node, text)
+    await pressEnter(node)
+    await settle()
+    return node
+  }
+
+  it.each([
+    ['lost', new TypeError('lost')],
+    ['busy', new ApiError({ status: 409, code: 'conflict', message: 'busy' })],
+    ['failed', new ApiError({ status: 503, code: 'runtime_unavailable', message: 'failed' })]
+  ])('retains a dispatched thread and its draft on %s', async (_, error) => {
+    vi.mocked(getThread).mockResolvedValue({ ...detail, runtime_snapshot: {
+      ...detail.runtime_snapshot, active_turn: {
+        turn_id: 'active', thread_id: THREAD, state: 'running', started_at: created.created_at
+      }
+    } })
+    vi.mocked(startTurn).mockRejectedValue(error)
+    const node = await submit('preserve me')
+    expect(deleteThread).not.toHaveBeenCalled()
+    expect(getThread).toHaveBeenCalled()
+    expect(node.value).toBe('preserve me')
+    expect(useCodeSessionStore.getState().threads[0]?.thread_id).toBe(THREAD)
+    expect(useViewStore.getState().view).toBe('new')
+    await pressEnter(node)
+    expect(createThread).toHaveBeenCalledTimes(1)
+    expect(startTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('treats an already finished first turn as history even without a running turn', async () => {
+    vi.mocked(getThread).mockResolvedValue({ ...detail, items: [{
+      item_id: 'i', turn_id: 't', kind: 'user_message', status: 'completed', created_at: created.created_at, text: 'x'
+    }] })
+    vi.mocked(startTurn).mockRejectedValue(new TypeError('lost'))
+    const node = await submit('x')
+    await pressEnter(node)
+    expect(deleteThread).not.toHaveBeenCalled()
+    expect(startTurn).toHaveBeenCalledTimes(1)
+    expect(useCodeSessionStore.getState().pendingFirstTurn?.status).toBe('recorded')
+  })
+
+  it('does not retry when the server disappears during the check or already has history after restart', async () => {
+    vi.mocked(getThread).mockResolvedValueOnce(detail).mockRejectedValueOnce(new TypeError('restarting'))
+      .mockResolvedValue({ ...detail, items: [{
+        item_id: 'i', turn_id: 't', kind: 'user_message', status: 'completed', created_at: created.created_at, text: 'x'
+      }] })
+    vi.mocked(startTurn).mockRejectedValue(new TypeError('lost'))
+    const node = await submit('x')
+    act(() => harness!.host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
+    await pressEnter(node)
+    expect(useCodeSessionStore.getState().pendingFirstTurn?.status).toBe('unknown')
+    await pressEnter(node)
+    expect(useCodeSessionStore.getState().pendingFirstTurn?.status).toBe('recorded')
+    expect(createThread).toHaveBeenCalledTimes(1)
+    expect(startTurn).toHaveBeenCalledTimes(1)
+    expect(deleteThread).not.toHaveBeenCalled()
+  })
+
+  it('requires confirmation, unchanged input and an empty original thread before reusing a receipt', async () => {
+    vi.mocked(getThread).mockResolvedValue(detail)
+    vi.mocked(startTurn).mockRejectedValueOnce(new TypeError('lost'))
+    const node = await submit('same')
+    await pressEnter(node)
+    expect(startTurn).toHaveBeenCalledTimes(1)
+    await type(node, 'changed')
+    const check = () => harness!.host.querySelector<HTMLInputElement>('input[type=checkbox]')!
+    act(() => check().click())
+    await pressEnter(node)
+    expect(startTurn).toHaveBeenCalledTimes(1)
+    await type(node, 'same')
+    act(() => check().click())
+    await pressEnter(node)
+    expect(createThread).toHaveBeenCalledTimes(1)
+    expect(startTurn).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(startTurn).mock.calls[0]?.[1].request_id).toBeTruthy()
+    expect(vi.mocked(startTurn).mock.calls[1]).toEqual(vi.mocked(startTurn).mock.calls[0])
+    expect(node.value).toBe('')
+  })
+
+  it('keeps the thread when a goal response is lost and checks its plan without sending a turn', async () => {
+    vi.mocked(getThread).mockResolvedValue(detail)
+    vi.mocked(controlGoal).mockRejectedValue(new TypeError('lost'))
+    vi.mocked(getPlan).mockResolvedValue({ todos: [], goal: 'run', goal_run: { turns: 1, max_turns: 8, status: 'completed' } })
+    const node = await submit('/goal run')
+    await pressEnter(node)
+    expect(getPlan).toHaveBeenCalled()
+    expect(deleteThread).not.toHaveBeenCalled()
+    expect(startTurn).not.toHaveBeenCalled()
+    expect(controlGoal).toHaveBeenCalledTimes(1)
+    expect(node.value).toBe('/goal run')
+    expect(useCodeSessionStore.getState().pendingFirstTurn?.status).toBe('recorded')
+  })
+
   it('a picked attachment is associated after the thread exists and rides the turn', async () => {
     vi.mocked(createThread).mockResolvedValue({
       thread_id: THREAD,
@@ -289,13 +407,21 @@ describe('NewTaskPage composer delivery', () => {
 
     const node = input(harness.host)
     await type(node, '看看这张截图')
+    vi.mocked(associateAttachment).mockRejectedValueOnce(new TypeError('setup failed'))
+    await pressEnter(node)
+    await settle()
+    expect(startTurn).not.toHaveBeenCalled()
+    expect(deleteThread).not.toHaveBeenCalled()
+    expect(node.value).toBe('看看这张截图')
+    expect(useCodeSessionStore.getState().threads[0]?.thread_id).toBe(THREAD)
     await pressEnter(node)
     await settle()
 
     expect(associateAttachment).toHaveBeenCalledWith(THREAD, '00000000-0000-0000-0000-0000000000p1')
     expect(startTurn).toHaveBeenCalledWith(THREAD, {
       text: '看看这张截图',
-      attachment_ids: ['00000000-0000-0000-0000-0000000000p1']
+      attachment_ids: ['00000000-0000-0000-0000-0000000000p1'],
+      request_id: expect.any(String)
     })
   })
 })

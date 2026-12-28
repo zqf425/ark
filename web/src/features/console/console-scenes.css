@@ -257,6 +257,14 @@
   color: var(--ark-text);
 }
 
+.console-new__pending {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  color: var(--ark-text);
+  font-size: var(--ark-fs-ui);
+}
+
 .console-new__recent {
   display: flex;
   align-items: center;
