@@ -80,6 +80,7 @@ impl Reactor {
 
     /// Estimate one request with the cached tool-schema costs, so neither a
     /// round nor a compaction re-serialises the catalogue.
+    #[cfg(test)]
     pub(super) fn estimate_request(&self, request: &ModelRequest) -> u64 {
         self.estimator()
             .estimate_request_with_schema_costs(request, &self.tools_schema_cost)
@@ -163,24 +164,20 @@ impl Reactor {
     /// the next turn (`arkd::wiring::history::conversation_history`).
     pub(super) async fn compact(&mut self, keep_recent: usize) -> Result<TurnInput> {
         self.writer.append(self.events.compaction_started()).await?;
-        // One request snapshot serves both estimates: rebuilding it deep-clones
-        // the whole history, and only the messages change across the fold.
-        let mut request = self.request();
-        let prompt_tokens_before = self.estimate_request(&request);
+        let prompt_tokens_before = self.estimate_live_prompt();
         let (removed, checkpoint, microcompacted_tool_outputs) = self.compact_history(keep_recent);
-        // Only the provider can confirm the new prefix fits. A local fold
-        // cannot refund the turn's single forced overflow retry.
-        // Measure the *shortened* history so the budget can decide whether one
-        // more compaction is needed. Only a fold that left the prefix above the
-        // threshold spends the retry budget: that is the case that can loop
-        // (nothing foldable is left, or the kept tail alone overflows), while a
-        // fold that brought the prefix back under the limit is the threshold
-        // working as designed and may repeat as the turn grows.
-        let estimator = self.estimator();
-        request.messages = self.request_messages(&self.history);
-        let estimate = self.estimate_request(&request);
-        self.machine.set_prompt_estimate(estimate);
-        if estimate >= self.machine.limits().context_limit_tokens {
+        // A real resize can remove zero rows. Only a new checkpoint changes
+        // the rejected prefix and invalidates the provider's lower bound.
+        // Keep the local readings separate for the diagnostic event.
+        let (estimate, gate_estimate) = if checkpoint.is_some() {
+            let after = self.estimate_live_prompt();
+            (after, after)
+        } else {
+            let bound = self.machine.progress().prompt_estimate;
+            (prompt_tokens_before, prompt_tokens_before.max(bound))
+        };
+        self.machine.set_prompt_estimate(gate_estimate);
+        if gate_estimate >= self.machine.limits().context_limit_tokens {
             self.machine.note_compaction(removed);
         }
         let checkpoint_chars = checkpoint
@@ -200,7 +197,7 @@ impl Reactor {
                 prompt_tokens_before,
                 prompt_tokens_after: estimate,
                 actual_prompt_tokens: self.last_actual_prompt_tokens,
-                token_scale: estimator.scale(),
+                token_scale: self.estimator().scale(),
                 microcompacted_tool_outputs,
             }))
             .await?;

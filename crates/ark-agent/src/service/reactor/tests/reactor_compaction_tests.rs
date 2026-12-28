@@ -427,6 +427,35 @@ fn a_rejection_the_clamp_cannot_reach_still_reaches_the_gate() {
 }
 
 #[tokio::test]
+async fn an_unfoldable_rejected_prompt_keeps_the_provider_lower_bound() {
+    let writer = Arc::new(MemoryWriter::new());
+    let mut r = reactor(writer.clone());
+    r.history = vec![ModelMessage::user("short but rejected")];
+    r.last_prompt_estimate = r.estimate_live_prompt();
+    let rejection = r.failure_input("maximum context length exceeded".into());
+    assert!(matches!(
+        step(TurnState::AwaitingModel, &rejection),
+        Action::Compact { .. }
+    ));
+    let local = r.estimate_live_prompt();
+    assert!(local < r.machine.limits().context_limit_tokens);
+
+    let result = r.compact(1).await.unwrap();
+    assert_eq!(
+        step(TurnState::Compacting, &result),
+        Action::Finish {
+            outcome: TurnOutcome::failed(BudgetVerdict::ContextExhausted.message().unwrap())
+        }
+    );
+    assert_eq!(r.machine.progress().compactions, 1);
+    assert!(writer.recorded().iter().any(|event| matches!(event,
+        RuntimeEvent::CompactionCompleted {
+            checkpoint_chars: 0, prompt_tokens_before, prompt_tokens_after, ..
+        } if *prompt_tokens_before == local && *prompt_tokens_after == local
+    )));
+}
+
+#[tokio::test]
 async fn a_fold_cannot_rearm_consecutive_overflow_retries() {
     let mut reactor = reactor(Arc::new(MemoryWriter::new()));
     reactor.machine = TurnMachine::new(crate::domain::TurnLimits {
