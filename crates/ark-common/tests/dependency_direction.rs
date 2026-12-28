@@ -1,167 +1,80 @@
-//! Dependency-direction gate (design §5 dependency table).
-//!
-//! The table in `docs/rust-rewrite-design.md` used to be prose with no
-//! enforcement, which is why drift like `ark-server → ark-agent` could survive
-//! for months. This test parses each workspace crate's `[dependencies]` section
-//! (`dev-dependencies` are exempt — test-only fakes are allowed to reach real
-//! implementations) and asserts every `ark-*` dependency is in the table.
-//!
-//! To change a dependency direction: update the design table first, then this
-//! map, then the code. A red CI here means the table and the code disagree.
+//! Validate production edges against the policy shared with change navigation.
+//! Cargo resolves inherited, renamed and platform-specific declarations. The
+//! test must inspect all platforms, even when it runs on a single CI host.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::process::Command;
 
-fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .expect("ark-common lives at crates/<name>")
-        .to_path_buf()
+#[derive(Deserialize)]
+struct Metadata {
+    packages: Vec<Package>,
 }
 
-/// The allowed `ark-*` dependencies per crate, mirroring the design table.
-///
-/// `arkd` is the composition root and may depend on every implementation; the
-/// desktop shell may depend on nothing ark.
-fn allowed_dependencies() -> BTreeMap<&'static str, &'static [&'static str]> {
-    BTreeMap::from([
-        ("ark-common", &[] as &[&str]),
-        ("ark-contract", &["ark-common"]),
-        ("ark-ports", &["ark-common", "ark-contract"]),
-        ("ark-config", &["ark-common", "ark-contract"]),
-        ("ark-store", &["ark-common", "ark-contract", "ark-ports"]),
-        ("ark-schedule", &["ark-common", "ark-contract", "ark-ports"]),
-        ("ark-im", &["ark-common", "ark-contract", "ark-ports"]),
-        ("ark-agent", &["ark-common", "ark-contract", "ark-ports"]),
-        ("ark-llm", &["ark-common", "ark-contract", "ark-ports"]),
-        ("ark-tool", &["ark-common", "ark-contract", "ark-ports"]),
-        ("ark-http", &["ark-common", "ark-contract", "ark-ports"]),
-        ("ark-ui", &["ark-common", "ark-contract", "ark-ports"]),
-        (
-            "ark-mcp",
-            &["ark-common", "ark-contract", "ark-ports", "ark-http"],
-        ),
-        (
-            "ark-plugin",
-            &[
-                "ark-common",
-                "ark-contract",
-                "ark-ports",
-                "ark-http",
-                "ark-ui",
-                "ark-mcp",
-            ],
-        ),
-        ("ark-skills", &["ark-common", "ark-contract", "ark-ports"]),
-        (
-            "ark-provider",
-            &["ark-common", "ark-contract", "ark-ports", "ark-llm"],
-        ),
-        ("ark-workspace", &["ark-common", "ark-contract"]),
-        ("ark-obs", &["ark-common", "ark-contract"]),
-        (
-            "ark-delegation",
-            &["ark-common", "ark-contract", "ark-ports"],
-        ),
-        ("ark-studio", &["ark-common", "ark-contract", "ark-ports"]),
-        (
-            "ark-server",
-            &[
-                "ark-common",
-                "ark-contract",
-                "ark-ports",
-                "ark-agent",
-                "ark-store",
-                "ark-config",
-                "ark-obs",
-                "ark-schedule",
-                "ark-im",
-            ],
-        ),
-        (
-            "ark-memory-plugin",
-            &["ark-common", "ark-ports", "ark-mcp", "ark-plugin"],
-        ),
-        ("arkd", &["*"]),
-        ("ark-desktop", &[]),
-    ])
+#[derive(Deserialize)]
+struct Package {
+    name: String,
+    dependencies: Vec<Dependency>,
 }
 
-/// Workspace member manifest paths, parsed from the root `Cargo.toml`.
-fn workspace_members(root: &Path) -> Vec<PathBuf> {
-    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).expect("root Cargo.toml");
-    let members = manifest
-        .lines()
-        .skip_while(|line| !line.starts_with("members = ["))
-        .take_while(|line| !line.trim_start().starts_with(']'))
-        .filter_map(|line| {
-            let trimmed = line.trim().trim_end_matches(',');
-            trimmed
-                .strip_prefix('"')
-                .map(|rest| rest.trim_end_matches('"'))
-        })
-        .filter(|member| !member.is_empty())
-        .map(|member| root.join(member))
-        .collect::<Vec<_>>();
+#[derive(Deserialize)]
+struct Dependency {
+    // Cargo reports the original package name even when the import is renamed.
+    name: String,
+    kind: Option<String>,
+}
+
+fn allowed_dependencies() -> BTreeMap<&'static str, Vec<&'static str>> {
+    serde_json::from_str(include_str!("../../../scripts/dependency-policy.json"))
+        .expect("invalid dependency policy")
+}
+
+fn production_edges(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
+    let output = Command::new(env!("CARGO"))
+        .current_dir(root)
+        .args(["metadata", "--no-deps", "--format-version", "1"])
+        .output()
+        .expect("run cargo metadata");
     assert!(
-        members.len() >= 20,
-        "workspace member parsing failed; the root layout must have changed"
+        output.status.success(),
+        "cargo metadata failed: {}",
+        String::from_utf8_lossy(&output.stderr)
     );
-    members
-}
-
-/// Package name and production `ark-*` dependencies of one manifest.
-///
-/// Only the `[dependencies]` section is read: the scan stops at the next
-/// section header, so `dev-dependencies` and target-specific tables cannot
-/// widen the production surface.
-fn production_ark_dependencies(manifest_dir: &Path) -> (String, Vec<String>) {
-    let manifest =
-        std::fs::read_to_string(manifest_dir.join("Cargo.toml")).expect("crate Cargo.toml");
-    let name = manifest
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("name = \""))
-        .and_then(|rest| rest.split('"').next())
-        .expect("every crate declares a package name")
-        .to_string();
-    let mut dependencies = Vec::new();
-    let mut in_dependencies = false;
-    for line in manifest.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            in_dependencies = trimmed == "[dependencies]";
-            continue;
-        }
-        if in_dependencies && trimmed.starts_with("ark-") {
-            let dep = trimmed
-                .split('=')
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-            dependencies.push(dep);
-        }
-    }
-    (name, dependencies)
+    let metadata: Metadata = serde_json::from_slice(&output.stdout).expect("Cargo metadata v1");
+    let members: BTreeSet<_> = metadata.packages.iter().map(|p| p.name.as_str()).collect();
+    assert!(!members.is_empty(), "Cargo returned no workspace packages");
+    metadata
+        .packages
+        .iter()
+        .map(|package| {
+            let edges = package
+                .dependencies
+                .iter()
+                .filter(|dep| dep.kind.is_none() && members.contains(dep.name.as_str()))
+                .map(|dep| dep.name.clone())
+                .collect();
+            (package.name.clone(), edges)
+        })
+        .collect()
 }
 
 #[test]
 fn every_crate_matches_the_design_dependency_table() {
-    let root = workspace_root();
+    let actual = production_edges(Path::new(env!("CARGO_MANIFEST_DIR")));
     let allowed = allowed_dependencies();
+    assert_eq!(
+        actual.keys().map(String::as_str).collect::<Vec<_>>(),
+        allowed.keys().copied().collect::<Vec<_>>(),
+        "workspace and dependency-policy.json disagree"
+    );
     let mut violations = Vec::new();
-    for member in workspace_members(&root) {
-        let (name, dependencies) = production_ark_dependencies(&member);
-        let Some(permitted) = allowed.get(name.as_str()) else {
-            violations.push(format!("{name}: not in the design dependency table"));
-            continue;
-        };
-        for dependency in &dependencies {
-            let ok = permitted.contains(&dependency.as_str()) || permitted.contains(&"*");
-            if !ok {
+    for (name, dependencies) in actual {
+        let permitted = &allowed[name.as_str()];
+        for dependency in dependencies {
+            if !permitted.contains(&dependency.as_str()) && !permitted.contains(&"*") {
                 violations.push(format!(
-                    "{name} → {dependency} is not in the design table (permitted: {permitted:?})"
+                    "{name} -> {dependency} is not permitted (allowed: {permitted:?})"
                 ));
             }
         }
@@ -171,4 +84,56 @@ fn every_crate_matches_the_design_dependency_table() {
         "dependency directions drifted from the design table:\n{}",
         violations.join("\n")
     );
+}
+
+#[test]
+fn platform_declarations_use_the_real_package_and_only_production_edges() {
+    let root =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ark-edge-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    for name in ["ark-one", "ark-two", "ark-three", "ark-four", "arkd"] {
+        let dir = root.join(name);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "").unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"ark-*\", \"arkd\"]\nresolver = \"2\"\n",
+    )
+    .unwrap();
+    let member = root.join("ark-one");
+    let manifest = member.join("Cargo.toml");
+    let package = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(
+        manifest,
+        package
+            + r#"
+[target.'cfg(unix)'.dependencies]
+alias = { package = "ark-two", path = "../ark-two" }
+[dependencies]
+runtime = { package = "arkd", path = "../arkd" }
+[dev-dependencies]
+ark-three = { path = "../ark-three" }
+[build-dependencies]
+ark-four = { path = "../ark-four" }
+"#,
+    )
+    .unwrap();
+    let edges = production_edges(&root);
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(edges.len(), 5);
+    assert_eq!(
+        edges["ark-one"],
+        BTreeSet::from(["ark-two".to_string(), "arkd".to_string()])
+    );
+}
+
+#[test]
+fn server_cannot_link_the_store_outside_tests() {
+    assert!(!allowed_dependencies()["ark-server"].contains(&"ark-store"));
 }

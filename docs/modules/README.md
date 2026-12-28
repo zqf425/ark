@@ -22,6 +22,7 @@
 | `ark-mcp` | [ark-mcp.md](ark-mcp.md) | MCP 客户端、统一出口和插件总线 |
 | `ark-ui` | [ark-ui.md](ark-ui.md) | 页面/面板注册总线 |
 | `ark-plugin` | [ark-plugin.md](ark-plugin.md) | 插件清单、隔离与注册 |
+| `ark-memory-plugin` | [ark-memory-plugin.md](ark-memory-plugin.md) | 可安装的记忆插件与作用域内存储 |
 | `ark-skills` | [ark-skills.md](ark-skills.md) | Skill 发现与激活 |
 | `ark-workspace` | [ark-workspace.md](ark-workspace.md) | 工作区检查与 Git 状态 |
 | `ark-obs` | [ark-obs.md](ark-obs.md) | tracing 与用量聚合 |

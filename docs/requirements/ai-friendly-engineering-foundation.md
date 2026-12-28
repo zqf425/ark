@@ -26,11 +26,35 @@
   错误，不得静默通过。
 - `.github/workflows/verify.yml` 在 Windows MSVC 工具链上执行 core、契约与 web 检查，并用独立 Windows
   desktop job 通过同一脚本执行 Rust host `cargo check`、Node 宿主测试和 Vite 生产构建。
-- `scripts/change-impact.json` 是机器可读的影响矩阵。每条规则声明路径、应阅读的模块设计和最小验证命令；它是辅助导航，不替代修改前阅读实际受影响模块的义务。当前覆盖全部 workspace member（21 个 crate 与 2 个 app 组合）。
-- `scripts/check-change-impact.mjs` 是该矩阵的覆盖自检：解析根 `Cargo.toml` 的 `members`，断言每个 member 至少命中一个 area、每条 area 的设计文档真实存在且声明了验证命令；新增 crate 漏登记会直接失败。运行 `node scripts/check-change-impact.mjs`。
+- [影响矩阵](../../scripts/change-impact.json) 覆盖工作区 22 个 crate、2 个 app 和 Web。
+  `areas` 指向本模块设计和最小验证命令，`scenarios` 补充动态工具、会话回放及用量合并的跨模块入口。
+  只读查询不执行列出的验证命令。修改前仍需阅读实际受影响模块的设计。
+- core 在全仓编译前运行矩阵自检、导航夹具与 `ark-common` 的依赖方向测试。
+  本地和 CI 都复用 `scripts/verify.ps1 -Scope core`。
 - `scripts/check-architecture.ps1` 和 `web/scripts/check-hard-rules.mjs` 复用同一个规模检查器。
   Rust 侧仍拦截 glob re-export，Web 侧仍强制执行 API 边界、UI、样式和契约规则。
 - 工具批次在调用执行器前为每个调用持久化 `ToolCallStarted`，再在获得执行结果后持久化 `ToolCallFinished`。这保证正在执行的副作用在事件日志中可见。
+
+## 工程导航（当前实现）
+
+```powershell
+node scripts/check-change-impact.mjs
+node scripts/check-change-impact.mjs crates/ark-memory-plugin/src/lib.rs
+node scripts/check-change-impact.mjs --json apps/arkd/src/wiring/mod.rs web/src/generated/ThreadId.ts
+```
+
+无路径时检查覆盖范围。传入一个或多个仓库相对路径时，逐项列出负责模块、设计、直接依赖该模块的
+生产调用方、相关场景文件和最小验证。路径末尾带 `/` 的规则按目录边界匹配，文件规则精确匹配，
+更具体的路径优先。根清单、脚本和 CI 走工程检查，生成目录回到 Rust 契约。未知路径会列出并返回非零。
+
+`--json` 输出 `members`、`changes`、`workspace`、`errors`。成员和实际依赖来自
+`cargo metadata --no-deps --format-version 1`，按原包名归类全部平台的工作区依赖。
+`normal`、`dev`、`build` 分列，`allowed` 来自[生产许可表](../../scripts/dependency-policy.json)，
+由 Rust 依赖方向测试核验。每项变更的 `workspace` 布尔值提示已知需要升级的路径。
+涉及契约、存储、并发或组合根时，即便无法从路径推断，也按项目规则升级到工作区测试。
+
+新增成员时登记对应模块设计、[模块索引](../modules/README.md)、生产许可和矩阵规则。
+新增跨模块场景时在矩阵中引用已有设计、实际入口和可单独运行的验证命令。
 
 ## 分级规模检查（当前实现）
 
@@ -59,7 +83,10 @@
 - `verify.ps1` 的每个 scope 必须可独立运行，CI 使用同一脚本而不是重复编写命令。
 - 契约 scope 执行 TypeScript 导出并验证生成物无漂移；web 与 desktop scope 保留各自真实构建/测试，并分别强制执行 typecheck 与 Rust host `cargo check`；core 的严格 Clippy 失败会直接阻断 CI。
 - `node --test scripts/code-size.test.mjs` 验证阈值、换行、分类、生成目录、函数和 Git 部分暂存。
-- 影响矩阵自检对未覆盖的 workspace member、缺失的设计文档或空验证命令失败。
+- `node --test scripts/change-impact.test.mjs` 用真实项目和临时工作区校验路径、文档、命令、
+  元数据及 CI 接线。未覆盖成员、同前缀误匹配、缺失设计或空白命令均失败。
+- `cargo test -p ark-common --test dependency_direction` 校验普通依赖许可，覆盖重命名、平台、
+  开发与构建依赖的分类。
 
 ## 后续待决
 

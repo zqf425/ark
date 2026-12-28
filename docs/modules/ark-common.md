@@ -78,6 +78,9 @@ re-export）与 `arkd`（子代理封顶）都从这里消费；任何一层不�
 
 ## 验证
 
+- `cargo test -p ark-common --test dependency_direction` 用 `cargo metadata --no-deps --format-version 1`
+  检查整个工作区的普通依赖。测试读取[生产许可表](../../scripts/dependency-policy.json)，
+  依赖方向见[整体架构](../rust-rewrite-design.md#5-当前依赖方向)。运行库不加载工程配置。
 - ID 与 `Usage` 的 serde 往返测试。
 - 路径归一化测试向量在原生与 WASM（实现后）构建中逐字一致。
 - 原子写入测试必须检查无 BOM、失败隔离和替换行为。

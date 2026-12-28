@@ -84,12 +84,12 @@ ark-plugin     → ark-common, ark-contract, ark-ports, ark-http, ark-ui, ark-mc
 ark-skills     → ark-common, ark-contract, ark-ports
 ark-workspace  → ark-common, ark-contract
 ark-obs        → ark-common, ark-contract
-ark-server     → ark-common, ark-contract, ark-ports, ark-agent, ark-store, ark-config, ark-obs, ark-schedule, ark-im
+ark-server     → ark-common, ark-contract, ark-ports, ark-agent, ark-config, ark-obs, ark-schedule, ark-im
 ark-memory-plugin → ark-common, ark-ports, ark-plugin, ark-mcp
 ark-schedule   → ark-common, ark-contract, ark-ports
 ark-im         → ark-common, ark-contract, ark-ports
 ark-studio     → ark-common, ark-contract, ark-ports
-arkd           → 所有实现（组合根）
+arkd           → 除 ark-studio、ark-desktop 外的所有实现（组合根）
 ark-desktop    → 无 ark crate 依赖；以受控进程启动 arkd
 ```
 
@@ -98,8 +98,11 @@ HTTP 路由 + 设置页）。
 
 特别约束：`ark-agent` 不得依赖具体实现；`ark-contract` 不得承载端口 trait 或内部业务对象；
 `ark-studio` 不得依赖模型或具体后端；跨 crate 不得穿透 `pub(crate)` 内部模块。
-上表由 `crates/ark-common/tests/dependency_direction.rs` 在 CI 强制（解析各 crate 的
-`[dependencies]` 段，`dev-dependencies` 不受表约束）；改动依赖方向必须先改这张表再改代码。
+生产依赖许可在 [dependency-policy.json](../scripts/dependency-policy.json) 中维护。
+只有组合根 `arkd` 获准依赖所有实现，当前实际依赖按上表列出。`ark-server` 对 `ark-store`
+的依赖仅用于测试。CI 中 `crates/ark-common/tests/dependency_direction.rs` 从 Cargo 元数据按包名
+核验普通依赖，包括按平台声明与重命名的依赖。开发与构建依赖在工程导航中单列。
+修改依赖方向时先更新设计与许可，再改代码。
 
 ## 6. 跨模块不变量
 

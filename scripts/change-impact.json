@@ -1,6 +1,54 @@
 {
-  "version": 2,
+  "version": 3,
+  "workspace": {
+    "when": "Changes to wire contracts, storage, concurrency or runtime composition. Verify the desktop separately if affected.",
+    "command": "cargo test --workspace --exclude ark-desktop"
+  },
+  "scenarios": [
+    {
+      "id": "dynamic-tools",
+      "paths": ["crates/ark-memory-plugin/", "crates/ark-plugin/", "crates/ark-mcp/", "crates/ark-tool/src/service/registry.rs", "crates/ark-ports/src/tool.rs", "apps/arkd/src/plugin_host.rs", "apps/arkd/src/wiring/"],
+      "design": ["docs/requirements/plugin-installation.md", "docs/requirements/plugin-host-wiring.md", "docs/modules/ark-plugin.md", "docs/modules/ark-mcp.md", "docs/modules/ark-tool.md", "docs/modules/arkd.md"],
+      "trace": [
+        "crates/ark-memory-plugin/src/lib.rs",
+        "crates/ark-plugin/src/service/host.rs",
+        "apps/arkd/src/plugin_host.rs",
+        "crates/ark-mcp/src/service/host_tool.rs",
+        "crates/ark-tool/src/service/registry.rs",
+        "apps/arkd/src/wiring/turns.rs",
+        "apps/arkd/src/child.rs"
+      ],
+      "verify": ["cargo test -p arkd dynamic_catalog"]
+    },
+    {
+      "id": "session-replay",
+      "paths": ["crates/ark-ports/src/store.rs", "crates/ark-server/src/api/handlers/threads.rs", "crates/ark-server/src/api/handlers/events.rs", "crates/ark-server/src/api/handlers/child_runs.rs"],
+      "design": ["docs/modules/ark-ports.md", "docs/modules/ark-store.md", "docs/modules/ark-server.md", "docs/modules/web.md"],
+      "trace": ["crates/ark-ports/src/store.rs", "crates/ark-server/src/api/handlers/threads.rs", "crates/ark-server/src/api/handlers/child_runs.rs", "web/src/features/code-session/hooks/use-thread-stream.ts"],
+      "verify": ["cargo test -p ark-store -p ark-server"],
+      "workspace": true
+    },
+    {
+      "id": "usage",
+      "paths": ["crates/ark-server/src/api/handlers/diagnostics.rs", "web/src/features/code-session/state/usage.ts", "web/src/features/code-session/state/items-slice.ts", "web/src/features/code-session/state/items-reducer.ts"],
+      "design": ["docs/modules/ark-server.md", "docs/modules/web.md"],
+      "trace": ["crates/ark-server/src/api/handlers/diagnostics.rs", "web/src/features/code-session/state/usage.ts", "web/src/features/code-session/state/items-slice.ts", "web/src/features/code-session/state/items-reducer.ts"],
+      "verify": ["npm --prefix web test -- usage items-reducer"]
+    }
+  ],
   "areas": [
+    {
+      "id": "engineering",
+      "paths": ["Cargo.toml", "Cargo.lock", "package.json", "AGENTS.md", "scripts/", ".github/workflows/"],
+      "design": ["docs/rust-rewrite-design.md", "docs/requirements/ai-friendly-engineering-foundation.md"],
+      "verify": ["node scripts/check-change-impact.mjs", "node --test scripts/change-impact.test.mjs", "cargo test -p ark-common --test dependency_direction"]
+    },
+    {
+      "id": "docs",
+      "paths": ["docs/"],
+      "design": ["docs/rust-rewrite-design.md", "docs/modules/README.md"],
+      "verify": ["git diff --check"]
+    },
     {
       "id": "agent-runtime",
       "paths": ["crates/ark-agent/"],
@@ -9,24 +57,43 @@
     },
     {
       "id": "wire-contract",
-      "paths": ["crates/ark-contract/"],
+      "paths": ["crates/ark-contract/", "web/src/generated/"],
+      "owner": "ark-contract",
+      "note": "Edit the Rust DTO, then regenerate web/src/generated/. Do not edit generated files.",
+      "workspace": true,
       "design": ["docs/modules/ark-contract.md", "docs/modules/web.md"],
       "verify": ["cargo test -p ark-contract --lib ts_export", "git diff --exit-code web/src/generated"]
     },
     {
-      "id": "runtime-boundary",
-      "paths": ["crates/ark-ports/", "apps/arkd/", "crates/ark-server/"],
+      "id": "ports",
+      "paths": ["crates/ark-ports/"],
+      "design": ["docs/modules/ark-ports.md"],
+      "verify": ["cargo test -p ark-ports"],
+      "workspace": true
+    },
+    {
+      "id": "composition",
+      "paths": ["apps/arkd/"],
       "design": ["docs/modules/ark-ports.md", "docs/modules/ark-server.md", "docs/modules/arkd.md"],
-      "verify": ["cargo test --workspace --exclude ark-desktop"]
+      "verify": ["cargo test -p arkd"],
+      "workspace": true
+    },
+    {
+      "id": "runtime-boundary",
+      "paths": ["crates/ark-server/"],
+      "design": ["docs/modules/ark-ports.md", "docs/modules/ark-server.md", "docs/modules/arkd.md"],
+      "verify": ["cargo test -p ark-server"]
     },
     {
       "id": "renderer",
+      "owner": "web",
       "paths": ["web/"],
       "design": ["docs/modules/web.md"],
       "verify": ["npm --prefix web test", "npm --prefix web run check:rules", "npm --prefix web run build"]
     },
     {
       "id": "desktop-shell",
+      "owner": "ark-desktop",
       "paths": ["apps/ark-desktop/"],
       "design": ["docs/modules/ark-desktop.md"],
       "verify": ["node --test apps/ark-desktop/scripts/desktop-layout.test.mjs", "npm --prefix apps/ark-desktop run build:web"]
@@ -45,6 +112,7 @@
     },
     {
       "id": "store",
+      "workspace": true,
       "paths": ["crates/ark-store/"],
       "design": ["docs/modules/ark-store.md"],
       "verify": ["cargo test -p ark-store"]
@@ -96,6 +164,12 @@
       "paths": ["crates/ark-plugin/"],
       "design": ["docs/modules/ark-plugin.md"],
       "verify": ["cargo test -p ark-plugin"]
+    },
+    {
+      "id": "memory-plugin",
+      "paths": ["crates/ark-memory-plugin/"],
+      "design": ["docs/modules/ark-memory-plugin.md"],
+      "verify": ["cargo test -p ark-memory-plugin"]
     },
     {
       "id": "skills",
