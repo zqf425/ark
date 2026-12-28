@@ -8,6 +8,7 @@
  * documented merge rule. A confirmed WeChat login creates the channel
  * server-side (disabled); the dialog only surfaces it.
  */
+import { selectThread } from '../../code-session'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, EmptyState, useToast } from '../../../shared/ui'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
@@ -19,14 +20,13 @@ import type {
   ImChannelView
 } from '../../../shared/contracts'
 import { listImBindings } from '../api/im-api'
-import { useCodeSessionStore } from '../../code-session/state/store'
-import { useViewStore } from '../../workbench/state/view-slice'
+import { useViewStore } from '../../shell'
 import type { SettingsApi } from '../hooks/use-settings'
-import type { ProvidersApi } from '../hooks/use-providers'
+import { type ProvidersApi } from '../../providers'
 import { toModelProviderGroups } from '../../../shared/model-provider-menu'
 import { useIm } from '../hooks/use-im'
-import { describeOutcome, type Outcome } from '../api/outcome'
-import { CheckField } from './Field'
+import { describeOutcome, type Outcome } from '../../../shared/api/outcome'
+import { CheckField } from '../../../shared/ui/Field'
 import { LoadError, SettingsSection, Skeleton } from './SectionShell'
 import { ChannelForm } from './ImChannelForm'
 import { WeixinLoginDialog } from './WeixinLoginDialog'
@@ -144,7 +144,6 @@ export function ImSection({
   const api = useIm()
   const { config, saving, save } = settings
   const defaults = formDefaults(settings, providers)
-  const selectThread = useCodeSessionStore((state) => state.setActiveThread)
   const setView = useViewStore((state) => state.setView)
 
   const [draft, setDraft] = useState<ImChannelDraft | null>(null)

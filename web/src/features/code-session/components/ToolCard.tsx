@@ -1,8 +1,8 @@
+import { useLayoutStore } from '../../shell'
 import { memo, useState } from 'react'
 import type { ThreadItem, ToolPayload } from '../../../shared/contracts'
 import { formatToolArguments } from '../../../shared/format'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
-import { useCodeSessionStore } from '../state/store'
 import { toolTargetPath } from '../tool-file'
 
 function statusKey(item: ThreadItem, tool: ToolPayload): MessageKey {
@@ -81,7 +81,7 @@ function argsDigest(formatted: string): string {
  */
 function FileChip({ path, name, dir }: { path: string; name: string; dir: string }): JSX.Element {
   const { t } = useI18n()
-  const selectFile = useCodeSessionStore((s) => s.selectFile)
+  const selectFile = useLayoutStore((s) => s.selectFile)
   return (
     <button
       type="button"

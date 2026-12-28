@@ -6,6 +6,8 @@
  * provider the loop is actually using; `default` is only the configured one.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { create } from 'zustand'
+import { refreshCapabilities } from '../../runtime'
 import type {
   LoadStatus,
   ProviderEntry,
@@ -20,7 +22,7 @@ import type {
 } from '../../../shared/contracts'
 import { deleteProvider, getProvider, listProviderModels, listProviders, setDefaultProvider, setDefaultSpeechModel, testProvider, upsertProvider } from '../api/providers-api'
 import { useMounted } from '../../../shared/api/use-mounted'
-import { attempt, describeApiError, type Outcome } from '../api/outcome'
+import { attempt, describeApiError, type Outcome } from '../../../shared/api/outcome'
 
 export type ProvidersApi = {
   providers: ProviderView[]
@@ -50,55 +52,63 @@ export type ProvidersApi = {
   models: (request: ProviderModelCatalogRequest) => Promise<Outcome<ProviderModelCatalogResponse>>
 }
 
+type Directory = Pick<ProvidersApi,
+  'providers' | 'defaultProviderId' | 'defaultModel' | 'defaultSpeechModel' | 'activeProviderId' | 'status' | 'error'>
+
+// Only the redacted list is shared. Editable entries and remote catalog
+// queries stay local to the settings form that requested them.
+const useDirectory = create<Directory>()(() => ({
+  providers: [], defaultProviderId: null, defaultModel: null, defaultSpeechModel: null,
+  activeProviderId: null, status: 'idle', error: null
+}))
+let pending: Promise<void> | undefined
+
+function publish(response: ProviderListResponse): void {
+  pending = undefined
+  useDirectory.setState({
+    providers: response.providers ?? [],
+    defaultProviderId: response.default_provider_id ?? null,
+    defaultModel: response.default_model ?? null,
+    defaultSpeechModel: response.default_speech_model ?? null,
+    activeProviderId: response.active_provider_id ?? null,
+    status: 'ready',
+    error: null
+  })
+}
+
+function refresh(): Promise<void> {
+  if (pending) return pending
+  if (useDirectory.getState().status !== 'ready') useDirectory.setState({ status: 'loading' })
+  const request = listProviders().then((response) => {
+    if (pending === request) publish(response)
+  }).catch((error: unknown) => {
+    if (pending !== request) return
+    pending = undefined
+    useDirectory.setState({ status: 'error', error: describeApiError(error).message })
+  })
+  pending = request
+  return request
+}
+
+/** Subscribe to the host directory while keeping editing and test operations local. */
 export function useProviders(): ProvidersApi {
-  const [providers, setProviders] = useState<ProviderView[]>([])
-  const [defaultProviderId, setDefaultProviderId] = useState<string | null>(null)
-  const [defaultModel, setDefaultModel] = useState<string | null>(null)
-  const [defaultSpeechModel, setSpeechSelection] = useState<SpeechModelSelection | null>(null)
-  const [activeProviderId, setActiveProviderId] = useState<string | null>(null)
-  const [status, setStatus] = useState<LoadStatus>('idle')
-  const [error, setError] = useState<string | null>(null)
+  const directory = useDirectory()
   const [busy, setBusy] = useState<string | null>(null)
   const [catalogBusy, setCatalogBusy] = useState(false)
   const mounted = useMounted()
-
-  const apply = useCallback((response: ProviderListResponse) => {
-    setProviders(response.providers ?? [])
-    setDefaultProviderId(response.default_provider_id ?? null)
-    setDefaultModel(response.default_model ?? null)
-    setSpeechSelection(response.default_speech_model ?? null)
-    setActiveProviderId(response.active_provider_id ?? null)
-  }, [])
-
-  const refresh = useCallback(async () => {
-    setStatus((prev) => (prev === 'ready' ? prev : 'loading'))
-    try {
-      const response = await listProviders()
-      if (!mounted.current) return
-      apply(response)
-      setError(null)
-      setStatus('ready')
-    } catch (thrown) {
-      if (!mounted.current) return
-      setError(describeApiError(thrown).message)
-      setStatus('error')
-    }
-  }, [apply])
 
   const mutate = useCallback(
     async (key: string, run: () => Promise<ProviderListResponse>): Promise<Outcome<ProviderListResponse>> => {
       setBusy(key)
       const outcome = await attempt(run)
-      if (mounted.current) {
-        setBusy(null)
-        if (outcome.ok) {
-          apply(outcome.value)
-          setStatus('ready')
-        }
+      if (outcome.ok) {
+        publish(outcome.value)
+        void refreshCapabilities()
       }
+      if (mounted.current) setBusy(null)
       return outcome
     },
-    [apply]
+    []
   )
 
   /** An edit read must not mark the table busy: it is a local form seed. */
@@ -139,10 +149,10 @@ export function useProviders(): ProvidersApi {
 
   useEffect(() => {
     void refresh()
-  }, [refresh])
+  }, [])
 
   return {
-    providers, defaultProviderId, defaultModel, defaultSpeechModel, activeProviderId, status, error, busy, catalogBusy,
+    ...directory, busy, catalogBusy,
     refresh, get, upsert, remove, setDefault, setDefaultSpeechModel: setSpeechDefault, test, models
   }
 }

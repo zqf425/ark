@@ -1,7 +1,8 @@
+import { useActiveThreadId, useSessionThreads } from '../../code-session'
+import { useLayoutStore } from '../../shell'
 import { useEffect, type KeyboardEvent, type ReactNode } from 'react'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
 import { Icon } from '../../../shared/ui'
-import { useCodeSessionStore } from '../../code-session/state/store'
 import { resizerKeyDelta, usePanelResizer, type ResizerAnchor } from './use-panel-resizer'
 import '../workbench.css'
 
@@ -80,14 +81,14 @@ let wideInspectorAutoOpenFired = false
  */
 export function WorkbenchLayout({ left, center, right }: WorkbenchLayoutProps): JSX.Element {
   const { t } = useI18n()
-  const leftWidth = useCodeSessionStore((s) => s.leftWidth)
-  const rightWidth = useCodeSessionStore((s) => s.rightWidth)
-  const rightCollapsed = useCodeSessionStore((s) => s.rightCollapsed)
-  const leftCollapsed = useCodeSessionStore((s) => s.leftCollapsed)
-  const setLeftWidth = useCodeSessionStore((s) => s.setLeftWidth)
-  const setRightWidth = useCodeSessionStore((s) => s.setRightWidth)
-  const toggleLeft = useCodeSessionStore((s) => s.toggleLeft)
-  const toggleRight = useCodeSessionStore((s) => s.toggleRight)
+  const leftWidth = useLayoutStore((s) => s.leftWidth)
+  const rightWidth = useLayoutStore((s) => s.rightWidth)
+  const rightCollapsed = useLayoutStore((s) => s.rightCollapsed)
+  const leftCollapsed = useLayoutStore((s) => s.leftCollapsed)
+  const setLeftWidth = useLayoutStore((s) => s.setLeftWidth)
+  const setRightWidth = useLayoutStore((s) => s.setRightWidth)
+  const toggleLeft = useLayoutStore((s) => s.toggleLeft)
+  const toggleRight = useLayoutStore((s) => s.toggleRight)
 
   // Auto-collapse only on the way *into* the narrow range, and never expand
   // again: a user who re-opens the list in a narrow window keeps that choice,
@@ -100,7 +101,7 @@ export function WorkbenchLayout({ left, center, right }: WorkbenchLayoutProps): 
     const apply = (narrow: boolean): void => {
       if (!narrow || narrowAutoCollapseFired) return
       narrowAutoCollapseFired = true
-      const state = useCodeSessionStore.getState()
+      const state = useLayoutStore.getState()
       if (!state.leftCollapsed) state.toggleLeft()
     }
     apply(query.matches)
@@ -117,7 +118,7 @@ export function WorkbenchLayout({ left, center, right }: WorkbenchLayoutProps): 
     if (wideInspectorAutoOpenFired || typeof window.matchMedia !== 'function') return
     if (!window.matchMedia(WIDE_WORKBENCH).matches) return
     wideInspectorAutoOpenFired = true
-    const state = useCodeSessionStore.getState()
+    const state = useLayoutStore.getState()
     if (state.rightCollapsed) state.toggleRight()
   }, [])
 
@@ -205,8 +206,8 @@ export function WorkbenchLayout({ left, center, right }: WorkbenchLayoutProps): 
 /** Current-session context in the inspector header; reads store only. */
 function InspectorSessionSummary(): JSX.Element | null {
   const { t } = useI18n()
-  const threadId = useCodeSessionStore((s) => s.activeThreadId)
-  const threads = useCodeSessionStore((s) => s.threads)
+  const threadId = useActiveThreadId()
+  const threads = useSessionThreads()
   if (!threadId) return null
   const thread = threads.find((row) => row.thread_id === threadId)
   if (!thread) return <span className="console-inspector__summary">{t('workbench.noThreadTitle')}</span>

@@ -21,8 +21,8 @@ import type {
   ProviderModelCatalogResponse,
   ProviderView
 } from '../../../shared/contracts'
-import type { ProvidersApi } from '../hooks/use-providers'
-import { describeOutcome } from '../api/outcome'
+import { type ProvidersApi } from '../../providers'
+import { describeOutcome } from '../../../shared/api/outcome'
 import { ProviderForm } from './ProviderForm'
 import { ProviderAvatar, ProviderDetail, type TestState } from './ProviderDetail'
 import { draftFromView, emptyDraft, type ProviderDraft } from './ProviderDraft'

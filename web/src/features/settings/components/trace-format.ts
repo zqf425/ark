@@ -9,7 +9,7 @@
  */
 import type { UiLocale } from '../../../shared/contracts/web-only'
 import { translateNow } from '../../../shared/i18n/current'
-import { formatDurationWords, type DurationUnitWords } from '../../code-session/components/session-stats'
+import { formatDurationWords, type DurationUnitWords } from '../../code-session'
 
 /** Localized spelled-out span (`2分3秒`) for a millisecond measure. */
 export function formatDurationWordsMs(ms: number, _locale: UiLocale): string {

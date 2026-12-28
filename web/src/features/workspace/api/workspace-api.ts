@@ -4,7 +4,7 @@
  * The probe is read-only; `validate` is the runtime's own path check so the UI
  * never re-implements filesystem rules in the browser.
  */
-import type { SwitchWorkspaceRequest, WorkspaceDiff, WorkspaceStatus, WorkspaceValidateResponse, WorkspaceView } from '../../../shared/contracts'
+import type { FolderPickResponse, SwitchWorkspaceRequest, WorkspaceDiff, WorkspaceStatus, WorkspaceValidateResponse, WorkspaceView } from '../../../shared/contracts'
 import { get, post } from '../../../shared/api/client'
 
 /** `GET /v1/workspace/status?path=`. */
@@ -33,4 +33,13 @@ export function switchWorkspace(request: SwitchWorkspaceRequest): Promise<Worksp
 /** `GET /v1/workspace/diff` — bounded Git projection for the active canonical root. */
 export function getWorkspaceDiff(signal?: AbortSignal): Promise<WorkspaceDiff> {
   return get<WorkspaceDiff>('/v1/workspace/diff', signal ? { signal } : {})
+}
+
+/**
+ * `POST /v1/workspace/pick` — opens the host's native folder dialog and
+ * resolves once the user closes it. `path` is undefined when the user
+ * cancelled or the host build has no dialog (headless/remote).
+ */
+export function pickWorkspaceFolder(): Promise<FolderPickResponse> {
+  return post<FolderPickResponse>('/v1/workspace/pick', {})
 }

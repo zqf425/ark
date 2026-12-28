@@ -8,7 +8,7 @@ import { act } from 'react'
 import { describe, expect, it } from 'vitest'
 import type { ThreadItem } from '../../../shared/contracts'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
-import { useCodeSessionStore } from '../state/store'
+import { useLayoutStore } from '../../shell'
 import { ToolCard } from './ToolCard'
 
 installBrowserStubs()
@@ -59,11 +59,11 @@ describe('ToolCard file chip', () => {
   })
 
   it('selectFile routes the chip to the inspector File panel and expands it', async () => {
-    useCodeSessionStore.setState({ selectedFilePath: null, activePanel: 'changes', rightCollapsed: true })
+    useLayoutStore.setState({ selectedFilePath: null, activePanel: 'changes', rightCollapsed: true })
     const h = await mount(toolItem({}))
     const chip = h.host.querySelector<HTMLButtonElement>('.ark-tool__filechip')!
     await click(chip)
-    const state = useCodeSessionStore.getState()
+    const state = useLayoutStore.getState()
     expect(state.selectedFilePath).toBe('docs/a.md')
     expect(state.activePanel).toBe('file')
     // A chip click is an explicit "open this file" intent: the inspector must

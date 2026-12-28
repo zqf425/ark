@@ -7,20 +7,23 @@
  * active. Nothing here fabricates additions/deletions — counts are parsed from
  * the bounded patch the runtime returned.
  */
+import { useActiveThreadId, startReview } from '../../code-session'
 import { useEffect, useMemo, useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
 import { useI18n } from '../../../shared/i18n'
 import { Icon } from '../../../shared/ui'
-import type { WorkspaceDiff, WorkspaceDiffFile } from '../../../shared/contracts'
-import { startReview } from '../../code-session/api/turns-api'
-import { useCodeSessionStore } from '../../code-session/state/store'
-import { getWorkspaceDiff } from '../../settings/api/workspace-api'
-import { useViewStore } from '../../workbench/state/view-slice'
-import { diffLineCounts, parseUnifiedDiff, type DiffLine } from '../../workbench/panels/diff-lines'
+import type { WorkspaceDiffFile } from '../../../shared/contracts'
+import {
+  refreshWorkspace,
+  useWorkspaceSnapshot,
+  diffLineCounts,
+  parseUnifiedDiff,
+  type DiffLine
+} from '../../workspace'
+import { useViewStore } from '../../shell'
 import { buildSplitRows, tokenize } from '../review-diff'
 
-type LoadStatus = 'loading' | 'ready' | 'error'
 
 function Tokens({ text }: { text: string }): JSX.Element {
   return (
@@ -72,34 +75,18 @@ function UnifiedRow({ line }: { line: DiffLine }): JSX.Element {
 export function ReviewPage(): JSX.Element {
   const { t } = useI18n()
   const setView = useViewStore((s) => s.setView)
-  const activeThreadId = useCodeSessionStore((s) => s.activeThreadId)
+  const activeThreadId = useActiveThreadId()
 
-  const [diff, setDiff] = useState<WorkspaceDiff | null>(null)
-  const [status, setStatus] = useState<LoadStatus>('loading')
-  const [error, setError] = useState<string | null>(null)
-  const [tick, setTick] = useState(0)
+  const { diff, loading, error: readError } = useWorkspaceSnapshot()
+  const [reviewError, setError] = useState<string | null>(null)
+  const error = reviewError ?? readError
+  const status = loading ? 'loading' : error ? 'error' : 'ready'
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [mode, setMode] = useState<'split' | 'unified'>('split')
   const [reviewing, setReviewing] = useState(false)
 
-  useEffect(() => {
-    const controller = new AbortController()
-    setStatus('loading')
-    void getWorkspaceDiff(controller.signal)
-      .then((next) => {
-        if (controller.signal.aborted) return
-        setDiff(next)
-        setError(null)
-        setStatus('ready')
-      })
-      .catch((reason) => {
-        if (controller.signal.aborted) return
-        setError(describeError(reason, translateNow))
-        setStatus('error')
-      })
-    return () => controller.abort()
-  }, [tick])
+  useEffect(() => { void refreshWorkspace() }, [])
 
   const groups = useMemo<{ key: 'staged' | 'unstaged' | 'untracked'; files: WorkspaceDiffFile[] }[]>(() => {
     if (!diff) return []
@@ -239,7 +226,7 @@ export function ReviewPage(): JSX.Element {
           <button
             type="button"
             className="console-iconbtn"
-            onClick={() => setTick((value) => value + 1)}
+            onClick={() => { setError(null); void refreshWorkspace(true) }}
             title={t('console.top.refresh')}
             aria-label={t('console.top.refresh')}
           >

@@ -8,10 +8,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   LoadStatus, ApplyResult, ConfigPatch, RuntimeConfigView, WorkspaceStatus, WorkspaceValidateResponse } from '../../../shared/contracts'
-import { getRuntimeConfig, patchRuntimeConfig } from '../api/settings-api'
-import { getWorkspaceStatus, validateWorkspace } from '../api/workspace-api'
+import { getRuntimeConfig, patchRuntimeConfig } from '../../runtime'
+import { getWorkspaceStatus, validateWorkspace } from '../../workspace'
 import { useMounted } from '../../../shared/api/use-mounted'
-import { attempt, describeApiError, type Outcome } from '../api/outcome'
+import { attempt, describeApiError, type Outcome } from '../../../shared/api/outcome'
 import { isLatestWorkspaceProbe } from './workspace-probe-guard'
 
 export type SettingsApi = {

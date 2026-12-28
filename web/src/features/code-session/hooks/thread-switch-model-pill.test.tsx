@@ -76,7 +76,7 @@ vi.mock('../api/threads-api', () => ({
   compactThread: vi.fn()
 }))
 vi.mock('../api/events-api', () => ({ subscribeThreadEvents: vi.fn(() => new Promise<void>(() => undefined)) }))
-vi.mock('../../settings/hooks/use-providers', () => ({
+vi.mock('../../providers/hooks/use-providers', () => ({
   useProviders: () => ({
     providers: [DEFAULT_PROVIDER, PINNED_PROVIDER],
     defaultProviderId: DEFAULT_PROVIDER.id,

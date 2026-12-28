@@ -1,58 +1,75 @@
-import type { ReactNode } from 'react'
+import { useActiveChildCount } from '../../code-session'
+import { useLayoutStore, type PanelId } from '../../shell'
+import { useEffect, type ComponentType } from 'react'
+import type { CapabilitiesResponse } from '../../../shared/contracts'
+import { useCapabilities } from '../../runtime'
 import { Icon } from '../../../shared/ui'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
-import { useCodeSessionStore } from '../../code-session/state/store'
-import type { PanelId } from '../../code-session/state/workbench-slice'
 import { ChangesPanel } from './ChangesPanel'
 import { FilePanel } from './FilePanel'
 import { PlanPanel } from './PlanPanel'
 import { SubagentsPanel } from './SubagentsPanel'
 import { TerminalPanel } from './TerminalPanel'
 
-const PANEL_TABS: { id: PanelId; labelKey: MessageKey; icon: string }[] = [
-  { id: 'changes', labelKey: 'workbench.panel.changes', icon: 'code' },
-  { id: 'plan', labelKey: 'workbench.panel.plan', icon: 'layers' },
-  { id: 'subagents', labelKey: 'workbench.panel.subagents', icon: 'cpu' },
-  { id: 'file', labelKey: 'workbench.panel.file', icon: 'file' },
-  { id: 'terminal', labelKey: 'workbench.panel.terminal', icon: 'terminal' }
-]
+type Tab = { id: PanelId; labelKey: MessageKey; icon: string; Body: ComponentType<{ active: boolean }> }
 
-function PanelBody({ panel, active }: { panel: PanelId; active: boolean }): ReactNode {
-  switch (panel) {
-    case 'changes':
-      return <ChangesPanel active={active} />
-    case 'plan':
-      return <PlanPanel active={active} />
-    case 'subagents':
-      return <SubagentsPanel />
-    case 'file':
-      return <FilePanel active={active} />
-    case 'terminal':
-      return <TerminalPanel active={active} />
-    default:
-      return null
+// Only compiled components and local language keys can cross this boundary.
+const BUILTINS: Tab[] = [
+  { id: 'changes', labelKey: 'workbench.panel.changes', icon: 'code', Body: ChangesPanel },
+  { id: 'plan', labelKey: 'workbench.panel.plan', icon: 'layers', Body: PlanPanel },
+  { id: 'subagents', labelKey: 'workbench.panel.subagents', icon: 'cpu', Body: SubagentsPanel },
+  { id: 'file', labelKey: 'workbench.panel.file', icon: 'file', Body: FilePanel },
+  { id: 'terminal', labelKey: 'workbench.panel.terminal', icon: 'terminal', Body: TerminalPanel }
+]
+const byId = new Map(BUILTINS.map((tab) => ['ark.builtin.code.' + tab.id, tab]))
+
+function visibleTabs(data: CapabilitiesResponse | null, legacy: boolean) {
+  const tabs: Tab[] = []
+  const unknown: string[] = []
+  const seen = new Set<PanelId>()
+  let bottomLayout = false
+  for (const { slot, panel } of data?.catalog.panels ?? []) {
+    const tab = byId.get(panel.id)
+    if (!tab) {
+      unknown.push(panel.id)
+      continue
+    }
+    if (seen.has(tab.id) || slot !== panel.slot || !panel.required_caps.every((cap) => data?.capabilities.includes(cap))) {
+      continue
+    }
+    if (slot === 'bottom' && (tab.id === 'plan' || tab.id === 'terminal')) bottomLayout = true
+    else if (slot !== 'right') continue
+    seen.add(tab.id)
+    tabs.push(tab)
   }
+  // Older hosts put Plan/Terminal at the bottom and had no subagent entry.
+  if (legacy) return { tabs: BUILTINS, unknown }
+  if (bottomLayout && !seen.has('subagents')) {
+    return { tabs: BUILTINS.filter((tab) => seen.has(tab.id) || tab.id === 'subagents'), unknown }
+  }
+  return { tabs, unknown }
 }
 
-/**
- * The right-hand slot: the five registered panels behind one flat tab row
- * (changes / plan / subagents / file / terminal), exactly as the design lays
- * them out. Switching panels is layout state (`workbench` slice), not thread
- * state, so a panel never triggers a runtime request.
- */
+/** The host owns tab order and availability. The shell owns selection and visibility. */
 export function PanelSlot(): JSX.Element {
   const { t } = useI18n()
-  const activePanel = useCodeSessionStore((s) => s.activePanel)
-  const setActivePanel = useCodeSessionStore((s) => s.setActivePanel)
+  const { data, error, legacy } = useCapabilities()
+  const { tabs, unknown } = visibleTabs(data, legacy)
+  const selection = useLayoutStore((s) => s.activePanel)
+  const activePanel = tabs.some((tab) => tab.id === selection) ? selection : tabs[0]?.id
+  const setActivePanel = useLayoutStore((s) => s.setActivePanel)
+  useEffect(() => {
+    if (activePanel && activePanel !== selection) setActivePanel(activePanel)
+  }, [activePanel, selection, setActivePanel])
   // Live count for the subagents tab badge. Zero is hidden, so the tab strip
   // stays quiet when nothing is delegated.
-  const activeChildRuns = useCodeSessionStore((s) => s.childRunActiveCount)
-  const rightCollapsed = useCodeSessionStore((s) => s.rightCollapsed)
+  const activeChildRuns = useActiveChildCount()
+  const rightCollapsed = useLayoutStore((s) => s.rightCollapsed)
 
   return (
     <section className="ark-panelslot" aria-label={t('workbench.slot.title')}>
       <div className="ark-panelslot__tabs" role="tablist" aria-label={t('workbench.slot.title')}>
-        {PANEL_TABS.map((tab) => (
+        {tabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -70,6 +87,11 @@ export function PanelSlot(): JSX.Element {
         ))}
       </div>
       <div className="ark-panelslot__body">
+        {unknown.length ? (
+          <p className="ark-panel__hint">{t('workbench.panel.unknown', { ids: unknown.join(', ') })}</p>
+        ) : null}
+        {!legacy && error ? <p className="ark-panel__error">{t('workbench.panel.failed', { error })}</p> : null}
+        {data && !tabs.length ? <p className="ark-panel__hint">{t('workbench.panel.none')}</p> : null}
         {/*
           Every panel stays mounted and is only hidden while another tab is
           active: switching tabs used to unmount the others, which threw away
@@ -77,9 +99,9 @@ export function PanelSlot(): JSX.Element {
           keeps them out of the accessibility tree and out of hit testing,
           exactly like the collapsed inspector itself.
         */}
-        {PANEL_TABS.map((tab) => (
+        {tabs.map((tab) => (
           <div key={tab.id} hidden={tab.id !== activePanel}>
-            <PanelBody panel={tab.id} active={!rightCollapsed && tab.id === activePanel} />
+            <tab.Body active={!rightCollapsed && tab.id === activePanel} />
           </div>
         ))}
       </div>

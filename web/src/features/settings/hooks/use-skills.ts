@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LoadStatus, SkillDiagnostics } from '../../../shared/contracts'
 import { useMounted } from '../../../shared/api/use-mounted'
 import { listSkills } from '../api/skills-api'
-import { describeApiError } from '../api/outcome'
+import { describeApiError } from '../../../shared/api/outcome'
 
 export type SkillsApi = {
   roots: string[]

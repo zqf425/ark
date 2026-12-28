@@ -3,10 +3,10 @@ import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import { useCodeSessionStore } from '../../code-session/state/store'
-import { controlGoal, getPlan } from '../api/workbench-api'
+import { controlGoal, getPlan } from '../../plans/api/plans-api'
 import { PlanPanel } from './PlanPanel'
 
-vi.mock('../api/workbench-api', () => ({
+vi.mock('../../plans/api/plans-api', () => ({
   getPlan: vi.fn(),
   controlGoal: vi.fn(),
   getChanges: vi.fn(),

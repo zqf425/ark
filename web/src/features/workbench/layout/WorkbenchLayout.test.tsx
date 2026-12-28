@@ -7,7 +7,7 @@
 import { act } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installBrowserStubs, mountWithProviders, type ReactHarness } from '../../../shared/testing/react-harness'
-import { useCodeSessionStore } from '../../code-session/state/store'
+import { useLayoutStore } from '../../shell'
 import { WorkbenchLayout } from './WorkbenchLayout'
 
 describe('WorkbenchLayout 布局交互', () => {
@@ -15,7 +15,7 @@ describe('WorkbenchLayout 布局交互', () => {
 
   beforeEach(() => {
     installBrowserStubs()
-    useCodeSessionStore.setState({ leftWidth: 272, rightWidth: 392, leftCollapsed: false, rightCollapsed: false })
+    useLayoutStore.setState({ leftWidth: 272, rightWidth: 392, leftCollapsed: false, rightCollapsed: false })
   })
 
   afterEach(async () => {
@@ -51,9 +51,9 @@ describe('WorkbenchLayout 布局交互', () => {
     expect(resizer).not.toBeNull()
     await act(async () => firePointer(resizer!, 'pointerdown', 800))
     await act(async () => firePointer(window, 'pointermove', 700))
-    expect(useCodeSessionStore.getState().rightWidth).toBe(492)
+    expect(useLayoutStore.getState().rightWidth).toBe(492)
     await act(async () => firePointer(window, 'pointermove', 900))
-    expect(useCodeSessionStore.getState().rightWidth).toBe(292)
+    expect(useLayoutStore.getState().rightWidth).toBe(292)
     // 收尾拖拽：不 detach 会把 move 监听器泄漏进后续用例。
     await act(async () => firePointer(window, 'pointerup', 900))
   })
@@ -66,7 +66,7 @@ describe('WorkbenchLayout 布局交互', () => {
     await act(async () => {
       resizer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
     })
-    expect(useCodeSessionStore.getState().rightWidth).toBe(408)
+    expect(useLayoutStore.getState().rightWidth).toBe(408)
   })
 
   it('左列收起后只剩边轨按钮，点击边轨恢复', async () => {
@@ -75,9 +75,9 @@ describe('WorkbenchLayout 布局交互', () => {
     )
     // 收起入口在会话头部（ThreadStream），这里直接驱动同一布局动作。
     await act(async () => {
-      useCodeSessionStore.getState().toggleLeft()
+      useLayoutStore.getState().toggleLeft()
     })
-    expect(useCodeSessionStore.getState().leftCollapsed).toBe(true)
+    expect(useLayoutStore.getState().leftCollapsed).toBe(true)
     // 收起后左列消失，只剩 26px 边轨按钮。
     expect(harness.host.querySelector('.console-col--left')).toBeNull()
     const tab = harness.host.querySelector<HTMLButtonElement>('.console-sidebar-tab')
@@ -85,12 +85,12 @@ describe('WorkbenchLayout 布局交互', () => {
     await act(async () => {
       tab!.click()
     })
-    expect(useCodeSessionStore.getState().leftCollapsed).toBe(false)
+    expect(useLayoutStore.getState().leftCollapsed).toBe(false)
     expect(harness.host.querySelector('.console-col--left')).not.toBeNull()
   })
 
   it('检查器收起时不渲染 resizer（无宽度可调）', async () => {
-    useCodeSessionStore.setState({ rightCollapsed: true })
+    useLayoutStore.setState({ rightCollapsed: true })
     harness = await mountWithProviders(
       <WorkbenchLayout left={<div />} center={<div />} right={<div />} />
     )
@@ -114,7 +114,7 @@ describe('WorkbenchLayout 布局交互', () => {
       <WorkbenchLayout left={<div />} center={<div />} right={<div />} />
     )
 
-    expect(useCodeSessionStore.getState().leftCollapsed).toBe(true)
+    expect(useLayoutStore.getState().leftCollapsed).toBe(true)
     expect(harness.host.querySelector('.console-col--left')).toBeNull()
 
     // 用户在窄窗口里重新展开：自动收起只在"进入窄区间"时发生一次，不得把
@@ -123,7 +123,7 @@ describe('WorkbenchLayout 布局交互', () => {
     await act(async () => {
       tab.click()
     })
-    expect(useCodeSessionStore.getState().leftCollapsed).toBe(false)
+    expect(useLayoutStore.getState().leftCollapsed).toBe(false)
     expect(harness.host.querySelector('.console-col--left')).not.toBeNull()
   })
 })

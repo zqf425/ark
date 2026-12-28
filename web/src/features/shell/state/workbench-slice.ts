@@ -1,9 +1,7 @@
-import type { StateCreator } from 'zustand'
+import { create, type StateCreator } from 'zustand'
 
 /** Right-hand panel slots the Code page exposes (design §7.10.2 workbench). */
 export type PanelId = 'changes' | 'plan' | 'file' | 'terminal' | 'subagents'
-
-export const PANEL_IDS: PanelId[] = ['changes', 'plan', 'file', 'terminal', 'subagents']
 
 /** Purely presentational layout state; no business semantics. */
 export type WorkbenchSlice = {
@@ -66,3 +64,6 @@ export const createWorkbenchSlice: StateCreator<WorkbenchSlice, [], [], Workbenc
   selectFile: (path) =>
     set(path ? { selectedFilePath: path, activePanel: 'file', rightCollapsed: false } : { selectedFilePath: null })
 })
+
+/** Layout belongs to the shell and survives a change of scene or thread. */
+export const useLayoutStore = create<WorkbenchSlice>()(createWorkbenchSlice)

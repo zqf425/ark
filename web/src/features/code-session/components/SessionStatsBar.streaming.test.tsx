@@ -10,7 +10,7 @@ import { SessionStatsBar } from './SessionStatsBar'
 
 installBrowserStubs()
 vi.mock('../api/threads-api', () => ({ getThreadUsage: vi.fn() }))
-vi.mock('../../settings/api/providers-api', () => ({ getProviderContextWindow: async () => ({}) }))
+vi.mock('../../providers/api/providers-api', () => ({ getProviderContextWindow: async () => ({}) }))
 
 const thread = 'thread'
 const turn = 'live'

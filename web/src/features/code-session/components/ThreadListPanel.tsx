@@ -5,7 +5,7 @@ import { useI18n } from '../../../shared/i18n'
 import { useCodeSessionStore } from '../state/store'
 import { useThreadList } from '../hooks/use-thread-list'
 import { useThreadRunning } from '../hooks/use-thread-running'
-import { getWorkspaceView } from '../../settings/api/workspace-api'
+import { useWorkspaceView } from '../../workspace'
 import { filterThreadsWithWorkspace, type ThreadListScope } from './thread-list-filter'
 import { groupThreadsByProject, workspaceBasename, type ThreadProject } from './thread-projects'
 import { ThreadMeta, ThreadRowMenu, menuAnchorOf } from './ThreadListMenus'
@@ -144,16 +144,8 @@ export function ThreadListPanel(): JSX.Element {
   const [scope, setScope] = useState<ThreadListScope>('recent')
   const [query, setQuery] = useState('')
   const [scheduleOpen, setScheduleOpen] = useState(false)
-  const [activeWorkspace, setActiveWorkspace] = useState('')
+  const activeWorkspace = useWorkspaceView()?.active?.path ?? ''
   const searchRef = useRef<HTMLInputElement | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    void getWorkspaceView().then((view) => {
-      if (!cancelled) setActiveWorkspace(view.active?.path ?? '')
-    }).catch(() => undefined)
-    return () => { cancelled = true }
-  }, [])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {

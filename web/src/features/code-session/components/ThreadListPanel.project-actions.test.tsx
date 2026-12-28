@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ThreadSummary } from '../../../shared/contracts'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import { deleteThreadsByWorkspace } from '../api/threads-api'
-import { getWorkspaceView } from '../../settings/api/workspace-api'
+import { getWorkspaceView } from '../../workspace/api/workspace-api'
 import { useCodeSessionStore } from '../state/store'
 import { ThreadListPanel } from './ThreadListPanel'
 
@@ -22,7 +22,7 @@ vi.mock('../hooks/use-thread-running', () => ({
   useThreadRunning: () => undefined
 }))
 
-vi.mock('../../settings/api/workspace-api', () => ({
+vi.mock('../../workspace/api/workspace-api', () => ({
   getWorkspaceView: vi.fn().mockResolvedValue({ active: { path: '/tmp/ark', generation: 0 }, recent: [], generation: 0 })
 }))
 

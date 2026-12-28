@@ -1,7 +1,7 @@
 import type { StateCreator, StoreApi } from 'zustand'
-import type { ThreadId, ThreadRuntimeSettings, TurnRequest } from '../../../shared/contracts'
+import type { ThreadRuntimeSettings, TurnRequest } from '../../../shared/contracts'
 import type { AttachmentPreview } from '../components/attachment-preview-model'
-import { loadPersistedDrafts, persistDrafts } from './draft-storage'
+import { loadFirstTarget, loadPersistedDrafts, persistDrafts, rememberFirstTarget, type FirstTarget } from './draft-storage'
 
 declare const queuedMessageBrand: unique symbol
 export type QueuedMessageId = string & { readonly [queuedMessageBrand]: true }
@@ -35,9 +35,8 @@ export function nextTurnRequestId(): string {
   ).join('')
 }
 
-/** In-memory recovery only. A Goal has no idempotent TurnRequest to replay. */
-export type PendingFirstTurn = {
-  threadId: ThreadId
+/** Only a live ordinary start has the original TurnRequest available for a confirmed retry. */
+export type PendingFirstTurn = FirstTarget & {
   request: TurnRequest | null
   runtime: ThreadRuntimeSettings
   status: 'unknown' | 'empty' | 'active' | 'recorded'
@@ -95,14 +94,23 @@ export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice
   attachmentDrafts: {},
   queuedMessages: {},
   pendingFirstTurn: null,
-  setPendingFirstTurn: (pendingFirstTurn) => set({ pendingFirstTurn }),
+  setPendingFirstTurn: (pendingFirstTurn) => {
+    rememberFirstTarget(pendingFirstTurn)
+    set({ pendingFirstTurn })
+  },
 
   // The renderer reloads outside the app's control (arkd restart tears the
   // window's connections and the desktop shell reloads, a dev HMR swap does
   // the same, a renderer crash too). To the user that reads as "a session
   // finished and every other composer went empty", so drafts are hydrated
   // from localStorage once at mount and mirrored back on every change.
-  hydrateDrafts: () => set({ drafts: loadPersistedDrafts() }),
+  hydrateDrafts: () => {
+    const target = loadFirstTarget()
+    set({
+      drafts: loadPersistedDrafts(),
+      pendingFirstTurn: target ? { ...target, request: null, runtime: {}, status: 'unknown' } : null
+    })
+  },
 
   setHealth: ({ online, version = null, error = null }) =>
     set({

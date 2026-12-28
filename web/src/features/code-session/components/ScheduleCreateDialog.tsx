@@ -13,17 +13,17 @@
 import { useEffect, useState } from 'react'
 import { useToast } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
-import { useViewStore } from '../../workbench/state/view-slice'
-import { useSchedules } from '../../settings/hooks/use-schedules'
-import { useProviders } from '../../settings/hooks/use-providers'
-import { toModelProviderGroups } from '../../../shared/model-provider-menu'
-import { describeOutcome } from '../../settings/api/outcome'
-import { ScheduleForm } from '../../settings/components/ScheduleForm'
+import { useViewStore } from '../../shell'
 import {
+  useSchedules,
+  ScheduleForm,
   buildCreateRequest,
   emptyScheduleDraft,
   type ScheduleDraft
-} from '../../settings/components/schedule-form'
+} from '../../schedules'
+import { useProviders } from '../../providers'
+import { toModelProviderGroups } from '../../../shared/model-provider-menu'
+import { describeOutcome } from '../../../shared/api/outcome'
 
 export function ScheduleCreateDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const { t } = useI18n()

@@ -5,9 +5,9 @@
  * one place where a thrown `ApiError` becomes an operator-readable string.
  * Keeping it here means no component has to know about `ApiError`.
  */
-import { ApiError } from '../../../shared/api/client'
-import { translateNow } from '../../../shared/i18n/current'
-import { errorHintKey } from '../../../shared/api/error-describe'
+import { ApiError } from './client'
+import { translateNow } from '../i18n/current'
+import { errorHintKey } from './error-describe'
 
 /**
  * `status` is kept so a caller can tell the documented refusals apart (409 for a

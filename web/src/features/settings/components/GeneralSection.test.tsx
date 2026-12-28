@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import type { ProviderListResponse, ProviderView, SpeechModelSelection } from '../../../shared/contracts'
-import { useProviders } from '../hooks/use-providers'
+import { useProviders } from '../../providers/hooks/use-providers'
 import { GeneralSection } from './GeneralSection'
 
 const chat: ProviderView = {

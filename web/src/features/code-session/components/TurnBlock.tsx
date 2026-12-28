@@ -26,6 +26,7 @@
  * point), and the row that is streaming right now is by construction the newest
  * activity row, so it always stays visible.
  */
+import { useLayoutStore } from '../../shell'
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import type { ThreadItem } from '../../../shared/contracts'
 import { useI18n } from '../../../shared/i18n'
@@ -71,7 +72,7 @@ function describe(error: unknown): string {
  * computed once per turn in `TurnBlock`, not per row.
  */
 function useOpenWrittenFile(writtenPaths: readonly string[]): (path: string) => void {
-  const selectFile = useCodeSessionStore((s) => s.selectFile)
+  const selectFile = useLayoutStore((s) => s.selectFile)
   const pathsRef = useRef(writtenPaths)
   pathsRef.current = writtenPaths
   return useCallback((path: string) => {

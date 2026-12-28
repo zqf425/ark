@@ -8,8 +8,8 @@ import type { SkillsSettings } from '../../../shared/contracts'
 import { SKILLS_EXTRA_DIRS_MAX } from '../../../shared/contracts/web-only'
 import { useSkills, type SkillsApi } from '../hooks/use-skills'
 import type { SettingsApi } from '../hooks/use-settings'
-import { describeOutcome } from '../api/outcome'
-import { CheckField, Field } from './Field'
+import { describeOutcome } from '../../../shared/api/outcome'
+import { CheckField, Field } from '../../../shared/ui/Field'
 import { LoadError, Notice, SettingsSection, Skeleton } from './SectionShell'
 
 /** Compare displayed spellings without lowercasing case-sensitive POSIX paths. */

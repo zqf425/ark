@@ -1,15 +1,22 @@
+import {
+  usePendingFirstTurn,
+  useFirstTurnBusy,
+  hasPendingFirstTurn,
+  detachFirstTurn,
+  selectThread,
+  startFirstTurn,
+  Composer,
+  type ComposerSubmit
+} from '../../code-session'
+import { useLayoutStore, useViewStore } from '../../shell'
 import { useRef, useState } from 'react'
 import { ApiError } from '../../../shared/api/client'
+import { useMounted } from '../../../shared/api/use-mounted'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
 import { useI18n } from '../../../shared/i18n'
 import { BrandMark, Button, Icon, useToast } from '../../../shared/ui'
 import type { ThreadRuntimeSettings } from '../../../shared/contracts'
-import { startFirstTurn } from '../../code-session/first-turn'
-import { NEW_TASK_DRAFT_KEY } from '../../code-session/state/runtime-slice'
-import { useCodeSessionStore } from '../../code-session/state/store'
-import { Composer, type ComposerSubmit } from '../../code-session/components/Composer'
-import { useViewStore } from '../../workbench/state/view-slice'
 import type { ConsoleMeta } from '../hooks/use-console-meta'
 
 /** Props stay `meta`-compatible with the other console scenes (unused here). */
@@ -17,10 +24,9 @@ export function NewTaskPage(_props: { meta?: ConsoleMeta }): JSX.Element {
   const { t } = useI18n()
   const push = useToast().push
   const setView = useViewStore((s) => s.setView)
-  const setActiveThread = useCodeSessionStore((s) => s.setActiveThread)
-  const pending = useCodeSessionStore((s) => s.pendingFirstTurn)
-  const setPending = useCodeSessionStore((s) => s.setPendingFirstTurn)
-  const busy = useCodeSessionStore((s) => !!s.sendingByThread[NEW_TASK_DRAFT_KEY])
+  const pending = usePendingFirstTurn()
+  const busy = useFirstTurnBusy()
+  const mounted = useMounted()
   const [confirmed, setConfirmed] = useState(false)
   // React state updates are batched; Enter twice before a rerender must still
   // create only one thread.
@@ -35,8 +41,8 @@ export function NewTaskPage(_props: { meta?: ConsoleMeta }): JSX.Element {
   }
 
   const open = (threadId: string, goal: boolean): void => {
-    setActiveThread(threadId)
-    if (goal) useCodeSessionStore.getState().openPanel('plan')
+    selectThread(threadId)
+    if (goal) useLayoutStore.getState().openPanel('plan')
     setView('code')
   }
 
@@ -49,11 +55,14 @@ export function NewTaskPage(_props: { meta?: ConsoleMeta }): JSX.Element {
         title: t('thread.list.defaultTitle'), runtime: staged, text, attachmentIds, goal
       }, confirmed)
       if (!id) return false
+      // Acknowledged delivery still consumes its original draft. A late
+      // response cannot pull the user out of a different scene or thread.
+      if (!mounted.current || useViewStore.getState().view !== 'new') return true
       setStaged({})
       open(id, !!goal)
       return true
     } catch (error) {
-      const title = !useCodeSessionStore.getState().pendingFirstTurn ? 'console.new.failed'
+      const title = !hasPendingFirstTurn() ? 'console.new.failed'
         : !(error instanceof ApiError) ? 'console.new.lost'
         : error.status === 409 ? 'console.new.conflict' : 'console.new.serverError'
       push('error', t(title), describeError(error, translateNow))
@@ -91,12 +100,12 @@ export function NewTaskPage(_props: { meta?: ConsoleMeta }): JSX.Element {
               </label>
             ) : null}
             <div>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => open(pending.threadId, !pending.request)}>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => open(pending.threadId, pending.goal)}>
                 {t('console.new.inspect')}
               </Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
                 setConfirmed(false)
-                setPending(null)
+                detachFirstTurn()
               }}>
                 {t('console.new.detach')}
               </Button>

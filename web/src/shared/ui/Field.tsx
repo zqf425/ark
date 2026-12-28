@@ -3,7 +3,7 @@
  * so every settings section looks the same without its own CSS.
  */
 import { useState, type ChangeEvent, type ReactNode } from 'react'
-import { useI18n } from '../../../shared/i18n'
+import { useI18n } from '../i18n'
 
 export type FieldProps = {
   label: string

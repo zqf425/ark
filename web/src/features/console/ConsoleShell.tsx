@@ -9,7 +9,7 @@
  * (settings) moved to the top bar's right cluster.
  */
 import { useEffect, type ReactNode } from 'react'
-import { useViewStore } from '../workbench/state/view-slice'
+import { useViewStore } from '../shell'
 import type { ConsoleMeta } from './hooks/use-console-meta'
 import { CommandPalette } from './components/CommandPalette'
 import { ConsoleStatusBar } from './components/ConsoleStatusBar'

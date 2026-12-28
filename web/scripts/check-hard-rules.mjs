@@ -1,12 +1,14 @@
 // The local web gate and CI share this entry point. The function-size
 // check reuses the TypeScript compiler installed with the renderer.
 import { inspectSize, reportSize } from '../../scripts/code-size.mjs'
+import { inspectFeatureImports } from './check-feature-imports.mjs'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
 const ROOT = process.cwd()
 const SRC = join(ROOT, 'src')
 const sizes = []
+const sources = new Map()
 
 /** @type {{rule: string, file: string, detail: string}[]} */
 const violations = []
@@ -29,6 +31,7 @@ const toPosix = (p) => relative(ROOT, p).split(sep).join('/')
 for (const file of files) {
   const rel = toPosix(file)
   const source = readFileSync(file, 'utf8')
+  sources.set(rel, source)
   // Exemptions apply only to size. Even generated files must pass the
   // contract, API boundary and UI checks below.
   sizes.push(...inspectSize('web/' + rel, source))
@@ -150,6 +153,9 @@ for (const file of walk(contractsDir)) {
   }
 }
 
+const graph = inspectFeatureImports(sources)
+violations.push(...graph.violations)
+console.log(`Web feature imports: ${graph.runtime} runtime, ${graph.types} type-only`)
 const oversize = reportSize(sizes)
 if (violations.length > 0 || oversize) {
   console.error('web 硬约束检查失败：')

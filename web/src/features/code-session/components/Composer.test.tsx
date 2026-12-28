@@ -8,16 +8,17 @@
  * a live turn accepts attachments (associated then steered) and a paste/drop
  * of files lands as attachments instead of inline text.
  */
+import { useLayoutStore } from '../../shell'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import { useCodeSessionStore } from '../state/store'
 import { Composer } from './Composer'
-import { clearGoal, controlGoal } from '../../workbench/api/workbench-api'
+import { clearGoal, controlGoal } from '../../plans/api/plans-api'
 import { associateAttachment, uploadAttachment } from '../api/attachments-api'
 import type { TurnSendResult } from '../hooks/use-turn'
 
-vi.mock('../../workbench/api/workbench-api', () => ({ controlGoal: vi.fn(), clearGoal: vi.fn() }))
+vi.mock('../../plans/api/plans-api', () => ({ controlGoal: vi.fn(), clearGoal: vi.fn() }))
 
 vi.mock('./ComposerRuntimeControls', () => ({
   AutonomyPicker: () => null,
@@ -159,12 +160,13 @@ describe('Composer per-thread draft persistence', () => {
   })
 
   it('opens the plan for /goal and routes commands around send, steer and the live queue', async () => {
-    useCodeSessionStore.setState({ activeThreadId: THREAD_A, rightCollapsed: true, activePanel: 'changes' })
+    useCodeSessionStore.setState({ activeThreadId: THREAD_A })
+    useLayoutStore.setState({ rightCollapsed: true, activePanel: 'changes' })
     harness = await mountWithProviders(<Composer threadId={THREAD_A} />)
     const node = input(harness.host)
     await type(node, '/goal')
     await pressEnter(node)
-    expect(useCodeSessionStore.getState()).toMatchObject({ activePanel: 'plan', rightCollapsed: false })
+    expect(useLayoutStore.getState()).toMatchObject({ activePanel: 'plan', rightCollapsed: false })
     expect(node.value).toBe('')
     await type(node, '/goal test\nand review')
     await pressEnter(node)

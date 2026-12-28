@@ -9,17 +9,18 @@
  * still has everything, and the staged workspace rides the create call
  * (server-side validation), not a PATCH after the fact.
  */
+import { useLayoutStore } from '../../shell'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import { useCodeSessionStore } from '../../code-session/state/store'
 import { NEW_TASK_DRAFT_KEY } from '../../code-session/components/Composer'
-import { useViewStore } from '../../workbench/state/view-slice'
+import { useViewStore } from '../../shell/state/view-slice'
 import { ApiError } from '../../../shared/api/client'
 import { NewTaskPage } from './NewTaskPage'
-import { controlGoal, getPlan } from '../../workbench/api/workbench-api'
+import { controlGoal, getPlan } from '../../plans/api/plans-api'
 
-vi.mock('../../workbench/api/workbench-api', () => ({ controlGoal: vi.fn(), getPlan: vi.fn() }))
+vi.mock('../../plans/api/plans-api', () => ({ controlGoal: vi.fn(), getPlan: vi.fn() }))
 
 vi.mock('../../code-session/api/threads-api', () => ({
   createThread: vi.fn(),
@@ -70,7 +71,7 @@ import {
 import { startTurn } from '../../code-session/api/turns-api'
 import { associateAttachment } from '../../code-session/api/attachments-api'
 
-const THREAD = '00000000-0000-0000-0000-0000000000n1'
+const THREAD = '00000000-0000-0000-0000-0000000000a1'
 
 function input(host: HTMLElement): HTMLTextAreaElement {
   const node = host.querySelector<HTMLTextAreaElement>('.ark-composer__input')
@@ -113,6 +114,7 @@ describe('NewTaskPage composer delivery', () => {
 
   beforeEach(() => {
     installBrowserStubs()
+    window.sessionStorage.clear()
     useCodeSessionStore.setState({
       drafts: {}, sendingByThread: {}, streamStatus: 'closed', activeTurnId: null, pendingFirstTurn: null, threads: []
     })
@@ -166,7 +168,8 @@ describe('NewTaskPage composer delivery', () => {
     await settle()
     expect(controlGoal).toHaveBeenCalledWith(THREAD, { action: 'start', goal: 'verify the API' })
     expect(startTurn).not.toHaveBeenCalled()
-    expect(useCodeSessionStore.getState()).toMatchObject({ activeThreadId: THREAD, activePanel: 'plan', rightCollapsed: false })
+    expect(useCodeSessionStore.getState().activeThreadId).toBe(THREAD)
+    expect(useLayoutStore.getState()).toMatchObject({ activePanel: 'plan', rightCollapsed: false })
     expect(useViewStore.getState().view).toBe('code')
   })
 
@@ -274,6 +277,60 @@ describe('NewTaskPage composer delivery', () => {
     await settle()
     return node
   }
+
+  it('does not navigate away from a later scene when a delayed start succeeds', async () => {
+    let complete!: (turn: Awaited<ReturnType<typeof startTurn>>) => void
+    vi.mocked(startTurn).mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
+    await submit('slow')
+    await harness!.unmount()
+    harness = null
+    useViewStore.setState({ view: 'settings' })
+    useCodeSessionStore.getState().setActiveThread('other')
+    await act(async () => complete({
+      thread_id: THREAD, turn_id: 't', state: 'running', started_at: created.created_at
+    }))
+    expect(useViewStore.getState().view).toBe('settings')
+    expect(useCodeSessionStore.getState().activeThreadId).toBe('other')
+    expect(useCodeSessionStore.getState().drafts[NEW_TASK_DRAFT_KEY]).toBeUndefined()
+  })
+
+  it.each(['sensitive text', '/goal sensitive text'])('restores only the original target for read-only checks after a reload: %s', async (text) => {
+    vi.mocked(getThread).mockResolvedValue(detail)
+    vi.mocked(getPlan).mockResolvedValue({ todos: [] })
+    vi.mocked(startTurn).mockRejectedValue(new TypeError('lost'))
+    vi.mocked(controlGoal).mockRejectedValue(new TypeError('lost'))
+    await submit(text)
+    await harness!.unmount()
+    harness = null
+    const marker = JSON.stringify(window.sessionStorage)
+    expect(marker).toContain(THREAD)
+    expect(marker).not.toContain('sensitive')
+    useCodeSessionStore.setState({ drafts: {}, pendingFirstTurn: null })
+    useCodeSessionStore.getState().hydrateDrafts()
+    harness = await mountWithProviders(<NewTaskPage />)
+    const node = input(harness.host)
+    expect(node.value).toBe(text)
+    vi.mocked(getPlan).mockClear()
+    await pressEnter(node)
+    expect(getPlan).toHaveBeenCalledTimes(text.startsWith('/goal') ? 1 : 0)
+    expect(createThread).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(startTurn).mock.calls.length + vi.mocked(controlGoal).mock.calls.length).toBe(1)
+    expect(harness.host.querySelector('input[type=checkbox]')).toBeNull()
+    act(() => harness!.host.querySelectorAll<HTMLButtonElement>('.console-new__pending button')[1]!.click())
+    expect(JSON.stringify(window.sessionStorage)).not.toContain(THREAD)
+    expect(node.value).toBe(text)
+  })
+
+  it('records the target before dispatch and releases the marker after success', async () => {
+    let marker = ''
+    vi.mocked(startTurn).mockImplementationOnce(async () => {
+      marker = JSON.stringify(window.sessionStorage)
+      return { thread_id: THREAD, turn_id: 't', state: 'running', started_at: created.created_at }
+    })
+    await submit('first')
+    expect(marker).toContain(THREAD)
+    expect(JSON.stringify(window.sessionStorage)).not.toContain(THREAD)
+  })
 
   it.each([
     ['lost', new TypeError('lost')],

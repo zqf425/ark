@@ -11,8 +11,8 @@ import { Button, useToast } from '../../../shared/ui'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
 import type { TuningSettings } from '../../../shared/contracts'
 import type { SettingsApi } from '../hooks/use-settings'
-import { describeOutcome } from '../api/outcome'
-import { Field } from './Field'
+import { describeOutcome } from '../../../shared/api/outcome'
+import { Field } from '../../../shared/ui/Field'
 import { Notice, SettingsSection, Skeleton } from './SectionShell'
 
 type TuningKey = keyof TuningSettings

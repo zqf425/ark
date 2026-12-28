@@ -1,14 +1,15 @@
+import { useActiveThreadId, useWorkbenchRevision } from '../../code-session'
+import { useLayoutStore } from '../../shell'
 import { useEffect, useRef, useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
-import type { ThreadId, WorkspaceChangesResponse, WorkspaceDiff, WorkspaceDiffFile, WorkspaceView } from '../../../shared/contracts'
+import type { ThreadId, WorkspaceChangesResponse, WorkspaceDiffFile } from '../../../shared/contracts'
 import { EmptyState, Icon } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
-import { useCodeSessionStore } from '../../code-session/state/store'
 import { getChanges } from '../api/workbench-api'
 import { changesSummary } from './changes-summary'
 import { DiffView } from './DiffView'
-import { getWorkspaceDiff, getWorkspaceView, switchWorkspace } from '../../settings/api/workspace-api'
+import { changeWorkspace, refreshWorkspace, useWorkspaceSnapshot } from '../../workspace'
 import { workspaceDiffSummary } from './workspace-diff-summary'
 import './workspace-status.css'
 
@@ -28,18 +29,18 @@ const WORKSPACE_REFRESH_DEBOUNCE_MS = 400
 
 export function ChangesPanel({ active = true }: { active?: boolean }): JSX.Element {
   const { t } = useI18n()
-  const threadId = useCodeSessionStore((state) => state.activeThreadId)
+  const threadId = useActiveThreadId()
   // Only events that can change a server-side workbench projection advance
   // this revision; `lastSeq` advances on every streamed token and would flood
   // the panel with HTTP reloads.
-  const workbenchRevision = useCodeSessionStore((state) => state.workbenchRevision)
+  const workbenchRevision = useWorkbenchRevision()
   const panelVisible = active
-  const selectFile = useCodeSessionStore((state) => state.selectFile)
+  const selectFile = useLayoutStore((state) => state.selectFile)
   const [data, setData] = useState<WorkspaceChangesResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [workspaceView, setWorkspaceView] = useState<WorkspaceView | null>(null)
-  const [workspaceDiff, setWorkspaceDiff] = useState<WorkspaceDiff | null>(null)
-  const [workspaceError, setWorkspaceError] = useState<string | null>(null)
+  const { view: workspaceView, diff: workspaceDiff, error: readError } = useWorkspaceSnapshot()
+  const [switchError, setSwitchError] = useState<string | null>(null)
+  const workspaceError = switchError ?? readError
   const [workspaceDraft, setWorkspaceDraft] = useState('')
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
   const [switching, setSwitching] = useState(false)
@@ -51,11 +52,7 @@ export function ChangesPanel({ active = true }: { active?: boolean }): JSX.Eleme
    */
   const [rowsFor, setRowsFor] = useState<ThreadId | null>(threadId)
   const latestLoad = useRef<{ threadId: ThreadId | null; ticket: number }>({ threadId, ticket: 0 })
-  /** Newest workspace read, so a slower older response cannot repaint over it. */
-  const latestWorkspace = useRef(0)
-  const workspaceController = useRef<AbortController | null>(null)
-  const workspaceTimer = useRef<number | null>(null)
-  const workspaceSeen = useRef<{ threadId: ThreadId | null; revision: number } | null>(null)
+  const workspaceSeen = useRef<ThreadId | null | undefined>(undefined)
 
   // Switching threads drops the previous thread's rows in the same commit, and
   // the thread change in `latestLoad` invalidates every request still in flight
@@ -97,77 +94,34 @@ export function ChangesPanel({ active = true }: { active?: boolean }): JSX.Eleme
     return () => controller.abort()
   }, [threadId, workbenchRevision, panelVisible])
 
-  /**
-   * One workspace read (view + Git projection). The previous read is aborted
-   * and its ticket retired, so a slow older response can never paint over a
-   * newer one even if the transport ignores the abort.
-   */
-  const loadWorkspace = (): void => {
-    workspaceController.current?.abort()
-    const controller = new AbortController()
-    workspaceController.current = controller
-    const ticket = latestWorkspace.current + 1
-    latestWorkspace.current = ticket
-    const isCurrent = (): boolean => !controller.signal.aborted && latestWorkspace.current === ticket
-    void Promise.all([getWorkspaceView(controller.signal), getWorkspaceDiff(controller.signal)]).then(([view, diff]) => {
-      if (!isCurrent()) return
-      setWorkspaceView(view)
-      setWorkspaceDiff(diff)
-      setWorkspaceDraft((current) => current || view.active?.path || '')
-      setWorkspaceError(null)
-    }).catch((reason) => {
-      if (!isCurrent()) return
-      setWorkspaceError(describe(reason))
-    })
-  }
+  useEffect(() => {
+    if (workspaceView?.active) setWorkspaceDraft(workspaceView.active.path)
+  }, [workspaceView?.active?.path])
 
   useEffect(() => {
+    if (!panelVisible) {
+      workspaceSeen.current = undefined
+      return
+    }
     const seen = workspaceSeen.current
-    workspaceSeen.current = { threadId, revision: workbenchRevision }
-    // A thread switch (or the first paint) must show this thread's workspace at
-    // once; only revision bumps — a burst of tool calls — wait for the window.
-    if (!panelVisible) return
-    if (seen !== null && seen.threadId === threadId) {
-      workspaceTimer.current = window.setTimeout(() => {
-        workspaceTimer.current = null
-        loadWorkspace()
-      }, WORKSPACE_REFRESH_DEBOUNCE_MS)
-    } else {
-      loadWorkspace()
+    workspaceSeen.current = threadId
+    if (seen !== threadId) {
+      void refreshWorkspace()
+      return
     }
-    return () => {
-      if (workspaceTimer.current !== null) {
-        window.clearTimeout(workspaceTimer.current)
-        workspaceTimer.current = null
-      }
-    }
+    const timer = window.setTimeout(() => void refreshWorkspace(true), WORKSPACE_REFRESH_DEBOUNCE_MS)
+    return () => window.clearTimeout(timer)
   }, [threadId, workbenchRevision, panelVisible])
 
-  // Unmount only: a pending read must not land on a dead panel, and a scheduled
-  // reload must not fire after the panel is gone.
-  useEffect(() => () => {
-    workspaceController.current?.abort()
-    if (workspaceTimer.current !== null) {
-      window.clearTimeout(workspaceTimer.current)
-      workspaceTimer.current = null
-    }
-  }, [])
-
-  const refreshWorkspace = (): void => {
-    loadWorkspace()
-  }
-
-  const changeWorkspace = async (): Promise<void> => {
+  const switchRoot = async (): Promise<void> => {
     const path = workspaceDraft.trim()
     if (!path) return
     setSwitching(true)
     try {
-      await switchWorkspace({ path })
-      // Re-read through the guarded loader: the switch itself is a mutation,
-      // only the newest read may paint the new root's projection.
-      loadWorkspace()
+      setSwitchError(null)
+      await changeWorkspace(path)
     } catch (reason) {
-      setWorkspaceError(describe(reason))
+      setSwitchError(describe(reason))
     } finally {
       setSwitching(false)
     }
@@ -207,10 +161,10 @@ export function ChangesPanel({ active = true }: { active?: boolean }): JSX.Eleme
             placeholder={t('workbench.changes.workspacePlaceholder')}
             onChange={(event) => setWorkspaceDraft(event.target.value)}
           />
-          <button type="button" className="ark-linkbtn" disabled={switching || !workspaceDraft.trim()} onClick={() => void changeWorkspace()}>
+          <button type="button" className="ark-linkbtn" disabled={switching || !workspaceDraft.trim()} onClick={() => void switchRoot()}>
             {switching ? t('workbench.changes.switching') : t('workbench.changes.switch')}
           </button>
-          <button type="button" className="ark-linkbtn" disabled={switching} onClick={refreshWorkspace}>
+          <button type="button" className="ark-linkbtn" disabled={switching} onClick={() => { setSwitchError(null); void refreshWorkspace(true) }}>
             {t('workbench.changes.refreshDiff')}
           </button>
         </div>

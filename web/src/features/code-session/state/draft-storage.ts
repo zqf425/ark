@@ -15,6 +15,37 @@
  */
 
 const STORAGE_KEY = 'ark.composer.drafts'
+const FIRST_TARGET_KEY = 'ark.composer.first-target'
+const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export type FirstTarget = { threadId: string; goal: boolean }
+
+/** Persist only the tab's recovery target. Never serialize the request, attachment IDs or settings. */
+export function rememberFirstTarget(target: FirstTarget | null): void {
+  try {
+    if (!target) window.sessionStorage.removeItem(FIRST_TARGET_KEY)
+    else {
+      const { threadId, goal } = target
+      window.sessionStorage.setItem(FIRST_TARGET_KEY, JSON.stringify({ threadId, goal }))
+    }
+  } catch {
+    // The live store still guards retries when tab storage is disabled.
+  }
+}
+
+/** Reload restores a read-only pointer, never permission to submit another request. */
+export function loadFirstTarget(): FirstTarget | null {
+  try {
+    const raw = window.sessionStorage.getItem(FIRST_TARGET_KEY)
+    if (!raw) return null
+    const { threadId, goal } = JSON.parse(raw)
+    if (typeof threadId === 'string' && THREAD_ID.test(threadId) && typeof goal === 'boolean') {
+      return { threadId, goal }
+    }
+  } catch {
+    // Corruption or denied tab storage must not block loading the draft mirror.
+  }
+  return null
+}
 /** Bounded like every other client-side bookkeeping map (docs/modules/web.md). */
 const MAX_DRAFTS = 100
 /** One stored entry may not exceed this many characters. */

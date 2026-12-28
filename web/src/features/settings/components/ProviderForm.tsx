@@ -23,7 +23,7 @@ import {
   type ProviderModelCatalogResponse,
   type ProviderModelSummary
 } from '../../../shared/contracts'
-import { CheckField, Field, TextField } from './Field'
+import { CheckField, Field, TextField } from '../../../shared/ui/Field'
 import { FORMAT_NAMES, requestUrl } from './ProviderDetail'
 import {
   appendManualModel,

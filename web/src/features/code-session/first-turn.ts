@@ -1,8 +1,9 @@
 import type { GoalControlRequest, ThreadRuntimeSettings } from '../../shared/contracts'
-import { controlGoal, getPlan } from '../workbench/api/workbench-api'
+import { controlGoal, getPlan } from '../plans'
 import { associateAttachment } from './api/attachments-api'
 import { createThread, getThread, updateThread } from './api/threads-api'
 import { startTurn } from './api/turns-api'
+import { rememberFirstTarget } from './state/draft-storage'
 import { nextTurnRequestId, type PendingFirstTurn } from './state/runtime-slice'
 import { useCodeSessionStore } from './state/store'
 
@@ -26,7 +27,7 @@ async function prepare(input: FirstTurn): Promise<PendingFirstTurn> {
   const request = input.goal ? null : {
     text: input.text, attachment_ids: input.attachmentIds, request_id: nextTurnRequestId()
   }
-  return { threadId, request, runtime: input.runtime, status: 'unknown' }
+  return { threadId, goal: !!input.goal, request, runtime: input.runtime, status: 'unknown' }
 }
 
 async function inspect(pending: PendingFirstTurn): Promise<PendingFirstTurn['status']> {
@@ -34,7 +35,7 @@ async function inspect(pending: PendingFirstTurn): Promise<PendingFirstTurn['sta
     const signal = AbortSignal.timeout(5000)
     const [detail, plan] = await Promise.all([
       getThread(pending.threadId, signal),
-      pending.request ? undefined : getPlan(pending.threadId, signal)
+      pending.goal ? getPlan(pending.threadId, signal) : undefined
     ])
     if (detail.summary.thread_id !== pending.threadId) return 'unknown'
     useCodeSessionStore.getState().upsertThread(detail.summary)
@@ -68,6 +69,7 @@ export async function startFirstTurn(input: FirstTurn, confirmed: boolean): Prom
     }
   }
   const pending = pendingFirstTurn ?? await prepare(input)
+  rememberFirstTarget(pending)
   try {
     if (pending.request) await startTurn(pending.threadId, pending.request)
     else if (input.goal) await controlGoal(pending.threadId, input.goal)

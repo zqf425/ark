@@ -5,6 +5,7 @@
  * Panel tab ids stay English literals; only the visible labels are translated.
  */
 export const WORKBENCH_MESSAGES = {
+  'workbench.changes.outdated': ['工作区已变更，请刷新差异。', 'The workspace changed. Refresh the diff.'],
   'workbench.view.code': ['Code', 'Code'],
   'workbench.view.settings': ['设置', 'Settings'],
   'workbench.view.aria': ['视图切换', 'Switch view'],
@@ -31,6 +32,9 @@ export const WORKBENCH_MESSAGES = {
   'workbench.panel.subagents': ['子代理', 'Subagents'],
   'workbench.panel.file': ['文件', 'File'],
   'workbench.panel.terminal': ['终端', 'Terminal'],
+  'workbench.panel.none': ['暂无可用面板', 'No panels available'],
+  'workbench.panel.unknown': ['已忽略未识别的面板：{ids}', 'Ignored unrecognized panels: {ids}'],
+  'workbench.panel.failed': ['无法加载面板目录：{error}', 'Could not load panels: {error}'],
 
   'workbench.noThreadTitle': ['未选择会话', 'No thread selected'],
   'workbench.noThreadChangesHint': ['选择会话后显示该会话成功写入的文件。', 'Select a thread to see the files it wrote successfully.'],

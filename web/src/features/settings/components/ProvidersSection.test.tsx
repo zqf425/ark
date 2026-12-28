@@ -10,11 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import type { ProviderEntry, ProviderListResponse, ProviderView } from '../../../shared/contracts'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
-import { deleteProvider, setDefaultProvider, upsertProvider } from '../api/providers-api'
+import { deleteProvider, setDefaultProvider, upsertProvider } from '../../providers/api/providers-api'
 import { ProvidersSection } from './ProvidersSection'
-import type { ProvidersApi } from '../hooks/use-providers'
+import type { ProvidersApi } from '../../providers/hooks/use-providers'
 
-vi.mock('../api/providers-api', () => ({
+vi.mock('../../providers/api/providers-api', () => ({
   listProviders: vi.fn(),
   getProvider: vi.fn(),
   upsertProvider: vi.fn(),

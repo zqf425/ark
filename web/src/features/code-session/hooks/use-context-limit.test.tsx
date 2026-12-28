@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import type { ProviderContextWindow } from '../../../shared/contracts'
 
-vi.mock('../../settings/api/providers-api', () => ({ getProviderContextWindow: vi.fn() }))
-import { getProviderContextWindow } from '../../settings/api/providers-api'
+vi.mock('../../providers/api/providers-api', () => ({ getProviderContextWindow: vi.fn() }))
+import { getProviderContextWindow } from '../../providers/api/providers-api'
 
 const windowMock = vi.mocked(getProviderContextWindow)
 

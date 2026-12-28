@@ -1,3 +1,4 @@
+import { useLayoutStore } from '../../shell'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, EmptyState, Icon } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
@@ -224,8 +225,8 @@ export const ThreadStream = memo(function ThreadStream({
 
   const resolveApprovalLocally = useCodeSessionStore((s) => s.noteApprovalResolved)
   const answerInputLocally = useCodeSessionStore((s) => s.noteUserInputAnswered)
-  const toggleLeft = useCodeSessionStore((s) => s.toggleLeft)
-  const leftCollapsed = useCodeSessionStore((s) => s.leftCollapsed)
+  const toggleLeft = useLayoutStore((s) => s.toggleLeft)
+  const leftCollapsed = useLayoutStore((s) => s.leftCollapsed)
 
   const jumpToTurn = useCallback((turnId: string): void => {
     document.getElementById(`ark-turn-${turnId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })

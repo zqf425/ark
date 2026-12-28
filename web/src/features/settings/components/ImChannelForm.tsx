@@ -9,7 +9,7 @@ import { Button } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import type { FeishuDomain, ImChannelKind } from '../../../shared/contracts'
 import type { MessageKey } from '../../../shared/i18n'
-import { CheckField, Field, SelectField, TextField } from './Field'
+import { CheckField, Field, SelectField, TextField } from '../../../shared/ui/Field'
 import { Notice } from './SectionShell'
 import { IM_AUTONOMY_VALUES, IM_KINDS, type ImChannelDraft, type ImFormDefaults } from './im-form'
 import {
