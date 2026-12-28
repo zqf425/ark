@@ -11,6 +11,8 @@
       "design": ["docs/requirements/plugin-installation.md", "docs/requirements/plugin-host-wiring.md", "docs/modules/ark-plugin.md", "docs/modules/ark-mcp.md", "docs/modules/ark-tool.md", "docs/modules/arkd.md"],
       "trace": [
         "crates/ark-memory-plugin/src/lib.rs",
+        "crates/ark-plugin/src/domain/directory.rs",
+        "crates/ark-plugin/src/service/directory.rs",
         "crates/ark-plugin/src/service/host.rs",
         "apps/arkd/src/plugin_host.rs",
         "crates/ark-mcp/src/service/host_tool.rs",
@@ -19,6 +21,21 @@
         "apps/arkd/src/child.rs"
       ],
       "verify": ["cargo test -p arkd dynamic_catalog"]
+    },
+    {
+      "id": "provider-format",
+      "paths": ["crates/ark-llm/src/config/endpoint.rs", "crates/ark-llm/src/provider/", "crates/ark-provider/src/domain/validate.rs", "crates/ark-provider/src/service/entry_config.rs"],
+      "design": ["docs/modules/ark-llm.md", "docs/modules/ark-provider.md", "docs/modules/web.md"],
+      "trace": ["crates/ark-llm/src/config/endpoint.rs", "crates/ark-llm/src/provider/route.rs", "crates/ark-provider/src/domain/validate.rs", "crates/ark-provider/src/service/entry_config.rs", "web/src/shared/contracts/web-only.ts"],
+      "verify": ["cargo test -p ark-llm -p ark-provider", "npm --prefix web run typecheck"]
+    },
+    {
+      "id": "runtime-event",
+      "paths": ["crates/ark-contract/src/event.rs", "crates/ark-contract/src/event/", "web/src/generated/RuntimeEvent.ts", "crates/ark-store/src/domain/items.rs"],
+      "design": ["docs/modules/ark-contract.md", "docs/modules/ark-store.md", "docs/modules/ark-server.md", "docs/modules/web.md"],
+      "trace": ["crates/ark-contract/src/event.rs", "crates/ark-contract/src/event/accessors.rs", "crates/ark-contract/src/event/with_seq.rs", "crates/ark-contract/src/ts_export.rs", "crates/ark-store/src/domain/items.rs", "crates/ark-server/src/api/handlers/events.rs", "web/src/features/code-session/state/items-reducer.ts"],
+      "verify": ["cargo test -p ark-contract --lib ts_export", "npm --prefix web run typecheck", "npm --prefix web test -- items-reducer"],
+      "workspace": true
     },
     {
       "id": "session-replay",

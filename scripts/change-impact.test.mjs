@@ -55,6 +55,18 @@ test('memory plugin navigation includes both consumers, cross-layer checks and w
   }
 })
 
+test('extension entrypoints lead to the owning adapters and matching tests', () => {
+  const { changes: [tool, protocol, event] } = report(root,
+    'crates/ark-plugin/src/domain/directory.rs', 'crates/ark-llm/src/config/endpoint.rs',
+    'crates/ark-contract/src/event.rs')
+  assert.ok(tool.trace.includes('crates/ark-plugin/src/service/directory.rs'))
+  assert.ok(protocol.trace.includes('crates/ark-provider/src/service/entry_config.rs'))
+  assert.ok(protocol.trace.includes('crates/ark-llm/src/provider/route.rs'))
+  assert.ok(event.trace.includes('crates/ark-store/src/domain/items.rs'))
+  assert.ok(event.trace.includes('web/src/features/code-session/state/items-reducer.ts'))
+  assert.ok(event.verify.includes('npm --prefix web run typecheck'))
+})
+
 test('root manifests, CI, generated bindings, and narrow paths get explicit guidance', () => {
   const { changes } = report(root, 'Cargo.toml', 'Cargo.lock', 'scripts/verify.ps1', '.github/workflows/verify.yml',
     './web/src/generated/ThreadId.ts', 'crates/ark-store/src/lib.rs', 'apps/ark-desktop/src-tauri/src/main.rs')
