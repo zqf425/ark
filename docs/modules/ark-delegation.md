@@ -48,6 +48,8 @@ HTTP resume 仍走后台结果通道。该默认只改派发入口，不改变�
 每次执行捕获自己的 `RunningChild` 句柄，旧 run 的 panic、取消或 `RunSlot` drop 只删除仍指向该句柄的
 map 项，不得误删同一 child 后续 resume 安装的新句柄。resume 持久化请求中的 provider/model/autonomy
 有效覆盖，后续 hydrate 与执行都从该记录恢复。
+续跑登记时原子替换 `known` 中的记录，保留原记录供绑定或落盘失败时回滚。启动恢复时，
+前台终态直接移入 `known`，后台终态为补发检查保留副本，遗留活动记录只登记收敛后的终态。
 
 resume 向同一个子代理追加新消息。HTTP `POST /v1/child-runs/{id}/resume` 要求非空 `text`，
 空消息按 `ValidationError` 拒绝。`ChildRunRecord.prompt` 始终保存本次指令。已启动过的子任务由

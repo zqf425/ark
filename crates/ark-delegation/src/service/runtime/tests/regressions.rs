@@ -355,6 +355,45 @@ async fn resume_persists_the_effective_configuration_overrides() {
     assert_eq!(latest.resume_count, Some(1));
 }
 
+#[tokio::test]
+async fn a_rejected_resume_restores_the_hydrated_foreground_record() {
+    struct RejectBinding;
+
+    #[async_trait::async_trait]
+    impl ChildTurnExecutor for RejectBinding {
+        async fn bind_child(&self, ctx: &mut ChildTurnContext) -> Result<()> {
+            assert_eq!(ctx.provider_id.as_deref(), Some("new-provider"));
+            assert_eq!(ctx.model, None);
+            Err(ArkError::validation("binding rejected"))
+        }
+
+        async fn run_child_turn(&self, _: ChildTurnContext) -> Result<ChildTurnReport> {
+            unreachable!()
+        }
+    }
+
+    let harness = harness_async(FakeExecutor::failing(), (true, 1, 1)).await;
+    let mut request = harness.request("original task");
+    request.provider_id = Some("original-provider".into());
+    request.model = Some("original-model".into());
+    let child = harness.runtime.delegate(request).await.unwrap().child_id;
+    let original = harness.latest(child).await;
+    let restarted = DelegationRuntime::new(
+        harness.store.clone(),
+        harness.store.clone(),
+        harness.runtime.core.policy.clone(),
+        Arc::new(RejectBinding),
+    );
+    assert_eq!(restarted.hydrate().await.unwrap(), 1);
+    let mut resume = harness.request("new task");
+    resume.resume_child_id = Some(child);
+    resume.provider_id = Some("new-provider".into());
+    let err = restarted.prepare(resume).await.unwrap_err();
+    assert_eq!(err.message, "binding rejected");
+    assert_eq!(restarted.get(child).unwrap(), original);
+    assert!(!restarted.abort(child));
+}
+
 struct FlakyPublishStore {
     inner: Arc<ark_store::FileSessionStore>,
     list_failures: AtomicU32,

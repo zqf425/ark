@@ -233,8 +233,7 @@ impl RuntimeCore {
                 )));
             }
             let existing = known
-                .get(&child_id)
-                .cloned()
+                .get_mut(&child_id)
                 .ok_or_else(|| ArkError::not_found(format!("child run not found: {child_id}")))?;
             if existing.parent_thread_id != request.parent_thread_id {
                 // Ownership is decided by the authoritative log, never by the caller.
@@ -265,19 +264,16 @@ impl RuntimeCore {
             // model id: `resolve_for_model` would reject that pair.
             let provider_changed =
                 request.provider_id.is_some() && request.provider_id != existing.provider_id;
-            record.provider_id = request.provider_id.clone().or(existing.provider_id.clone());
-            record.model = request.model.clone().or_else(|| {
-                if provider_changed {
-                    None
-                } else {
-                    existing.model.clone()
-                }
-            });
-            record.autonomy = request.autonomy.clone().or(existing.autonomy.clone());
+            if provider_changed {
+                record.model = None;
+            }
+            record.provider_id = request.provider_id.or(record.provider_id);
+            record.model = request.model.or(record.model);
+            record.autonomy = request.autonomy.or(record.autonomy);
             record.notify_parent = notify_parent;
-            // Reserve before the awaited append: `known` now reports `queued`.
-            known.insert(child_id, record.clone());
-            (existing, record)
+            // Keep the original row for rollback while readers see the reservation.
+            let previous = std::mem::replace(existing, record.clone());
+            (previous, record)
         };
 
         // The durable append is the point of no return. On failure, restore only
@@ -716,14 +712,14 @@ impl RuntimeCore {
         let mut loaded = 0u32;
         for (child, record) in latest {
             loaded += 1;
-            self.lock_known().insert(child, record.clone());
             if !record.is_active() {
                 if record.notify_parent {
                     pending
                         .entry(record.parent_thread_id)
                         .or_default()
-                        .push(record);
+                        .push(record.clone());
                 }
+                self.lock_known().insert(child, record);
                 continue;
             }
             let terminal = finished_record(
@@ -768,7 +764,7 @@ impl RuntimeCore {
             if self.is_deleted(child) {
                 return Ok(false);
             }
-            let Some(record) = known.get(&child).cloned() else {
+            let Some(record) = known.get(&child) else {
                 return Ok(false);
             };
             if record.parent_thread_id != parent {
