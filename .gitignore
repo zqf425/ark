@@ -4,6 +4,7 @@
 /.worktrees
 /web/node_modules
 /web/dist
+/web/.desktop-dist-*/
 /web/*.tsbuildinfo
 /apps/ark-desktop/src-tauri/binaries/
 /apps/ark-desktop/node_modules/

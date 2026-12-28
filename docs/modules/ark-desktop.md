@@ -27,10 +27,23 @@ Tauri 2.12 及其 shell plugin 的最低 Rust 版本为 1.90，因此 `ark-deskt
   在 Tauri 读取配置前同步桌面和 Web 的 npm 清单与锁文件、`tauri.conf.json` 以及 Cargo
   `workspace.package.version`。Cargo 构建时更新工作区锁文件。通过 `cargo metadata` 确认
   `target_directory` 后为 Tauri 和 sidecar 传入同一绝对 `CARGO_TARGET_DIR`。
-  打包前先编译 `arkd`，从 Cargo 的 `compiler-artifact.executable` 读取实际文件路径，
+  打包前编译 `arkd`，从 Cargo 的 `compiler-artifact.executable` 读取实际文件路径，
   按当前 Rust target triple 复制为 Tauri `externalBin`。仅 `tauri.release.conf.json`
   声明这个发布产物，开发和普通 `cargo check` 不依赖它。外壳从 sidecar 启动它。
   发布构建将 `VITE_ARK_BASE_URL` 固定为受限的 loopback 地址，不能把生产 API 请求误发给 WebView 自身。
+- Windows 增量构建（当前实现）：默认发布命令先执行 `tauri build --no-bundle`。构建钩子并行运行
+  `arkd` 编译、TypeScript 增量类型检查和 Vite 生产构建，等三项都成功后再编译桌面程序。
+  Vite 每次写入与 `web/dist` 同级的临时目录，保持 source map 相对路径正确。文件名与字节均相同时
+  保留原目录及时间戳，避免触发 Rust 资源重编。有变化时替换整份产物，移除旧哈希文件。
+  `main.rs` 仅生成包含 Web 资源的 Tauri 上下文并传给同包库的 `run` 函数。
+  `host.rs` 负责插件、命令、窗口生命周期和运行时管理，前端变化可以复用这部分编译产物。
+  发布命令通过 `scripts/release-profile.toml` 只给 `ark-desktop`、`ark-server` 和 `arkd`
+  启用增量缓存，沿用 release 优化级别与 16 个代码生成单元。
+- Windows 封装（当前实现）：桌面编译完成后执行 `tauri bundle`，此时才加载
+  `tauri.release.conf.json` 的 `externalBin` 和升级钩子。这样更新后端不会使宿主依赖
+  `arkd.exe` 的修改时间。NSIS 使用 zlib，缩短压缩时间，安装包体积会增加。
+  显式目标架构、包类型和 CI 等通用参数传给两步。其他平台、调试、自定义配置、仅构建或
+  自定义 Cargo 参数沿用原来的单次 Tauri 构建入口。
 - Windows 归档：对比构建前后的 `release/bundle/nsis`，兼容带目标三元组的子目录。
   CLI 成功后把唯一匹配版本号的新包复制到根 `releases/` 下的临时文件，
   核对 Windows `ProductVersion` 后再重命名到正式文件名。
@@ -45,6 +58,10 @@ Windows 发布构建必须使用 GUI 子系统（`main.rs` 的 `windows_subsyste
 一个黑色控制台窗口，用户关闭该窗口会向挂在其上的进程发送关闭信号，导致桌面壳和 sidecar 一起退出。Debug
 构建保留控制台供 `tauri dev` 查看日志。`arkd` 作为 CLI 仍是控制台程序，但桌面壳通过 Tauri shell plugin
 启动它时已带 `CREATE_NO_WINDOW`，不会单独弹窗。
+
+Windows 下 Tauri 默认只给二进制目标链接应用资源。库单元测试也依赖 Common Controls v6 的
+`TaskDialogIndirect`，因此测试程序单独链接 Tauri 生成的同一份资源，避免 Windows 在测试启动前报
+`STATUS_ENTRYPOINT_NOT_FOUND`。正式二进制仍由 Tauri 链接一次资源。
 
 ### 安装与升级
 

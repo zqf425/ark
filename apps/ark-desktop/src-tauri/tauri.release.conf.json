@@ -3,6 +3,7 @@
     "externalBin": ["binaries/arkd"],
     "windows": {
       "nsis": {
+        "compression": "zlib",
         "installerHooks": "nsis/installer-hooks.nsh"
       }
     }

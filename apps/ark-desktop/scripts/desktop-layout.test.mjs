@@ -94,16 +94,25 @@ test('Tauri configuration owns the window and delegates web development to Vite'
   assert.match(viteConfig, /host:\s*'127\.0\.0\.1'/)
 })
 
+test('only the small entry point depends on embedded Web assets', () => {
+  const src = resolve(desktopRoot, 'src-tauri', 'src')
+  const entry = readFileSync(resolve(src, 'main.rs'), 'utf8')
+  assert.match(entry, /ark_desktop::run\(tauri::generate_context!\(\)\)/)
+  assert.match(entry, /windows_subsystem = "windows"/)
+  assert.doesNotMatch(entry, /mod (runtime|dictation)|tauri::Builder/)
+  assert.doesNotMatch(readFileSync(resolve(src, 'host.rs'), 'utf8'), /generate_context!/)
+})
+
 test('the shell exposes system notifications for turn ends', () => {
-  const mainRs = readFileSync(resolve(desktopRoot, 'src-tauri', 'src', 'main.rs'), 'utf8')
-  assert.match(mainRs, /tauri_plugin_notification::init\(\)/, 'notification plugin must be registered')
+  const hostRs = readFileSync(resolve(desktopRoot, 'src-tauri', 'src', 'host.rs'), 'utf8')
+  assert.match(hostRs, /tauri_plugin_notification::init\(\)/, 'notification plugin must be registered')
   assert.match(
-    mainRs,
+    hostRs,
     /fn notify_session_event\(app: tauri::AppHandle, title: String, body: String\)/,
     'system notification command must take display text only'
   )
   assert.match(
-    mainRs,
+    hostRs,
     /notify_session_event/,
     'the command must be reachable from the renderer invoke handler'
   )
@@ -114,27 +123,27 @@ test('the shell exposes system notifications for turn ends', () => {
 
 test('external links use the opener plugin instead of the deprecated shell API', () => {
   const manifest = readFileSync(resolve(desktopRoot, 'src-tauri', 'Cargo.toml'), 'utf8')
-  const mainRs = readFileSync(resolve(desktopRoot, 'src-tauri', 'src', 'main.rs'), 'utf8')
+  const hostRs = readFileSync(resolve(desktopRoot, 'src-tauri', 'src', 'host.rs'), 'utf8')
   const runtimeRs = readFileSync(resolve(desktopRoot, 'src-tauri', 'src', 'runtime.rs'), 'utf8')
 
   assert.match(manifest, /^tauri-plugin-opener = "2"$/m)
-  assert.match(mainRs, /\.plugin\(tauri_plugin_opener::init\(\)\)/)
-  assert.match(mainRs, /app\.opener\(\)\s*\.open_url\(parsed\.as_str\(\), None::<&str>\)/)
+  assert.match(hostRs, /\.plugin\(tauri_plugin_opener::init\(\)\)/)
+  assert.match(hostRs, /app\.opener\(\)\s*\.open_url\(parsed\.as_str\(\), None::<&str>\)/)
   assert.match(runtimeRs, /app\.opener\(\)\s*\.open_url\(url\.as_str\(\), None::<&str>\)/)
-  assert.doesNotMatch(mainRs, /\.shell\(\)\s*\.open\(/)
+  assert.doesNotMatch(hostRs, /\.shell\(\)\s*\.open\(/)
   assert.doesNotMatch(runtimeRs, /\.shell\(\)\s*\.open\(/)
 })
 
 test('the folder picker is owned by the main window', () => {
-  const mainRs = readFileSync(resolve(desktopRoot, 'src-tauri', 'src', 'main.rs'), 'utf8')
+  const hostRs = readFileSync(resolve(desktopRoot, 'src-tauri', 'src', 'host.rs'), 'utf8')
 
   assert.match(
-    mainRs,
+    hostRs,
     /async fn pick_folder\([^)]*window: tauri::Window[^)]*\)/,
     'the command must receive the calling window from Tauri'
   )
   assert.match(
-    mainRs,
+    hostRs,
     /\.file\(\)[\s\S]*?\.set_parent\(&window\)[\s\S]*?\.pick_folder\(/,
     'the dialog must set the calling window as its parent so Windows brings it forward'
   )
@@ -212,8 +221,8 @@ test('sidecar uses the executable reported by Cargo even under a configured targ
 })
 
 test('dictation stays in the desktop shell and releases the session on navigation and exit', () => {
-  const main = readFileSync(resolve(desktopRoot, 'src-tauri/src/main.rs'), 'utf8')
-  const handlers = main.match(/generate_handler!\[([\s\S]*?)\]/)?.[1]
+  const host = readFileSync(resolve(desktopRoot, 'src-tauri/src/host.rs'), 'utf8')
+  const handlers = host.match(/generate_handler!\[([\s\S]*?)\]/)?.[1]
   assert.ok(handlers)
   for (const name of [
     'dictation_supported', 'dictation_start', 'dictation_progress', 'dictation_stop'
@@ -221,8 +230,8 @@ test('dictation stays in the desktop shell and releases the session on navigatio
     assert.ok(handlers.includes(name), 'missing desktop command ' + name)
   }
   assert.doesNotMatch(handlers, /dictation_(?:save_|clear_)?settings/)
-  assert.match(main, /\.on_page_load\([\s\S]*?cancel_active\(/)
-  assert.match(main, /RunEvent::Exit[\s\S]*?cancel_active\(/)
+  assert.match(host, /\.on_page_load\([\s\S]*?cancel_active\(/)
+  assert.match(host, /RunEvent::Exit[\s\S]*?cancel_active\(/)
 })
 
 test('Apple dictation requires on-device speech and declares microphone access', () => {

@@ -3,7 +3,12 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         build_dictation();
     }
-    tauri_build::build()
+    tauri_build::build();
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        // The library test harness needs the same manifest as the desktop binary.
+        let out = std::env::var("OUT_DIR").expect("Cargo build output directory");
+        println!("cargo:rustc-link-search=native={out}");
+    }
 }
 
 #[cfg(target_os = "macos")]

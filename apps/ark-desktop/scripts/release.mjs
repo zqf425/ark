@@ -92,6 +92,23 @@ export function archiveInstaller(targetDir, releases, version, before, getVersio
   return destination
 }
 
+// The Windows shell starts arkd next to its executable. Only the installer
+// needs externalBin, otherwise tauri-build tracks every backend edit.
+export function releaseCommands(args, platform = process.platform) {
+  const config = ['--config', 'src-tauri/tauri.release.conf.json']
+  const common = ['-t', '--target', '-b', '--bundles', '--ci', '-v', '--verbose']
+  const split = platform === 'win32' && args.every((arg) =>
+    !arg.startsWith('-') || common.includes(arg.split('=')[0]))
+  if (!split) return [['build', ...config, ...args]]
+
+  const prepare = JSON.stringify({ build: { beforeBuildCommand: 'node scripts/prepare-release.mjs' } })
+  const profile = join(desktop, 'scripts', 'release-profile.toml')
+  return [
+    ['build', '--config', prepare, ...args, '--no-bundle', '--', '--config', profile],
+    ['bundle', ...config, ...args]
+  ]
+}
+
 function build(args) {
   const version = syncVersion(root)
   const metadata = execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], {
@@ -106,11 +123,11 @@ function build(args) {
   const env = { ...process.env, CARGO_TARGET_DIR: targetDir }
   if (target) env.CARGO_BUILD_TARGET = target
   const cli = join(desktop, 'node_modules', '@tauri-apps', 'cli', 'tauri.js')
-  const result = spawnSync(process.execPath, [cli, 'build', '--config', 'src-tauri/tauri.release.conf.json', ...args], {
-    cwd: desktop, env, stdio: 'inherit'
-  })
-  if (result.error) throw result.error
-  if (result.status !== 0) process.exit(result.status ?? 1)
+  for (const command of releaseCommands(args)) {
+    const result = spawnSync(process.execPath, [cli, ...command], { cwd: desktop, env, stdio: 'inherit' })
+    if (result.error) throw result.error
+    if (result.status !== 0) process.exit(result.status ?? 1)
+  }
   const options = args.flatMap((arg) => arg.split(/[=,]/))
   const customBundles = options.includes('--bundles') || options.includes('-b')
   const skip = options.some((arg) => ['--no-bundle', '--debug', '-d', '--help', '-h'].includes(arg))

@@ -1,0 +1,13 @@
+# Keep the release optimizer and its normal 16 codegen units. Enabling
+# incremental alone would change the rustc default to 256.
+[profile.release.package.ark-desktop]
+incremental = true
+codegen-units = 16
+
+[profile.release.package.arkd]
+incremental = true
+codegen-units = 16
+
+[profile.release.package.ark-server]
+incremental = true
+codegen-units = 16

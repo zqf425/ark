@@ -19,14 +19,16 @@ export function sidecarArtifact(output) {
   throw new Error('Cargo did not report an arkd executable')
 }
 
-function prepareSidecar() {
+function prepareSidecar(profile) {
   const extension = process.platform === 'win32' ? '.exe' : ''
   const target = process.env.TAURI_ENV_TARGET_TRIPLE || process.env.CARGO_BUILD_TARGET
   const targetTriple = target || execFileSync('rustc', ['--print', 'host-tuple'], { encoding: 'utf8' }).trim()
   const destination = resolve(desktopRoot, 'src-tauri', 'binaries', `arkd-${targetTriple}${extension}`)
   const cargoCommand = process.platform === 'win32' ? 'cargo.exe' : 'cargo'
 
-  const build = spawnSync(cargoCommand, ['build', '--release', '--package', 'arkd', '--message-format=json-render-diagnostics'], {
+  const args = ['build', '--release', '--package', 'arkd', '--message-format=json-render-diagnostics']
+  if (profile) args.push('--config', profile)
+  const build = spawnSync(cargoCommand, args, {
     cwd: repositoryRoot,
     stdio: ['inherit', 'pipe', 'inherit'],
     encoding: 'utf8',
@@ -41,5 +43,5 @@ function prepareSidecar() {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  prepareSidecar()
+  prepareSidecar(process.argv[2])
 }
