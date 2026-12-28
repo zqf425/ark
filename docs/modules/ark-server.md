@@ -59,11 +59,12 @@
   父回合中断不影响该次手动续跑；仍可通过 child ID 直接停止。
 - `workspace_gate` 是全进程串行启动与线程删除提交门，锁内只做注册表变更、单线程元数据读写与
   删除提交，不得 await 模型/工具等长耗时动作或全量事件回放。附件授权
-  （`authorize_turn_attachments`，回放整段事件日志）在取锁前完成。回合注册的存在性检查已移出锁外：
-  `register_turn` 在锁内只复核 epoch/shutdown 并 `try_register`，拿到槽位后释放 gate 再 `get_thread`；
-  槽位本身已让删除提交与 rewind 以 conflict 拒绝，因此不存在"注册到已删除线程"的窗口，检查失败则
-  `TurnRegistry::release` 归还槽位与 epoch 标记并按 store 错误应答。`continuations.allow` 只在
-  `get_thread` 成功后执行，避免注册失败却提前解除 continuation 抑制。含 `runtime` 的
+  （`authorize_turn_attachments`，只读取关联事件）与 pre-start hook 在取锁前完成。
+  `service/turns/admission.rs` 的 `Reservation` 在门内复核停机、epoch、目标唤醒或自动续跑代次，
+  再经 `try_register` 取得槽位。显式注册同时清除旧的续跑抑制，避免锁外检查期间的新中断被清除。
+  线程存在性检查、目标持久化及标题命名在门外完成。预留期间删除与 rewind 均冲突。检查失败、
+  future 取消或异常退出时，预留句柄仅释放自己持有的线程与回合，按原状态恢复续跑抑制并唤醒等待者。
+  交接给监督任务后由监督任务负责写终态并释放槽位。含 `runtime` 的
   `PATCH /v1/threads/{id}` 只把 runtime 的读取、合并与写回保留在 gate 内（bulk-delete 的有效
   workspace 复核依赖它），标题改名/事件追加与归档写入都不占该 gate，归档后的 continuation 排程也在
   释放 guard 之后。
@@ -366,9 +367,9 @@ Goal 回合正常结束后检查当前最终回复、本次目标待办、子代
   marker 更新闭包只比较这些执行字段(不比较 `updated_at`/`last_run` 或整个任务),若 PATCH 已交错
   改变执行字段则放弃本次、清理 orphan thread,下一 tick 使用新快照。misfire 仍使孤儿数量有界,
   但失败路径不再主动遗留孤儿。
-- `drive` 用 `start_turn` 启动真实回合,拿到与 HTTP 路由完全相同的文本上限、单回合冲突、
-  workspace 租约与附件校验;终态经轮询 `state.turns.get(turn_id)` 取得(注册表没有完成通知,
-  轮询不会像丢失唤醒那样漏掉终态),成功时摘要取该线程最后一条非空 assistant 文本。
+- `drive` 通过 `BackgroundTurns` 启动真实回合，沿用 HTTP 的文本上限、单回合冲突、
+  workspace 租约与附件校验。成功时只取该线程、该回合最后一条非空 assistant 文本。
+  回合没有文本时保留空摘要，未能确认结果时记录失败。
 - **一次运行只有一条历史**。`running` 标记只写 `last_run`,有界历史只存终态:成功后历史里是
   一行 `completed`,而不是 `running` 加终态两行。`reconcile` 关闭上个进程留下的 `running` 时
   也把 `aborted` 折进历史(旧文档里的 `running` 行就地改写,不追加第二条)。
@@ -381,7 +382,23 @@ Goal 回合正常结束后检查当前最终回复、本次目标待办、子代
 路由 `/v1/schedules`(CRUD + 立即运行)只解包 HTTP 并调用调度服务;捕获的输入与不存在 id 的错误
 沿用端口的结构化错误码。
 
-turn 启动与线程创建的编排宿主是 `service` 层（`service::turns::start_turn`/`start_turn_as`/`spawn_turn`、
+## 回合交接与后台结果（当前实现）
+
+`TurnSource::text()` 提供校验、命名、恢复及模型输入共用的正文。自动续跑没有用户正文。
+显式回合、持续目标和子任务通知续跑只在 `Reservation::dispatch` 构造 `TurnJob` 并交给同一个
+`TurnRunner`。带 `request_id` 的用户启动仍由回执任务负责到发布，断开单个等待者不会取消共享启动。
+目标写入从发送持久化命令起由独立任务持有，接管失败时只在记录仍属于本次目标时写入暂停补偿并退回
+未派发的轮次。编辑、清除及显式暂停优先。
+
+`service/turns/completion.rs` 的 `BackgroundTurns` 只提供启动、等待和停机判定。IM 与调度不按轮询读取
+仅保留最近 8 条终态的注册表。每次启动持有独立的完成通知，监督任务在终态确认后发送结果，持久化
+失败则发送错误。通知通道意外关闭时，按线程和回合读取一次持久生命周期记录，最长等待 5 秒。
+找不到记录或读取失败时返回错误。关停由共享取消令牌唤醒，已关停时新等待者也立即退出。
+IM 保留先订阅的 live 通道，两条路径均按线程与回合判定终态。成功回复来自该回合的持久条目，
+不拼接流式片段，不回退到相邻回合的答案。若终态已确认而读取回复正文失败，返回
+`ReplyUnavailable`。调度器记录失败，IM 提示用户查看会话并确认收件，避免重放已完成的任务。
+
+turn 启动与线程创建的编排宿主是 `service` 层（`service::turns::start_turn`/`start_turn_as`/`Reservation::dispatch`、
 `service::threads::create_thread`、`service::compaction::ensure_checkpoint`）：HTTP handler 只做
 解析与状态码包装。scheduler 以 `TurnSource::Scheduled`、IM 以 `TurnSource::Im` 调用同一编排，
 continuation/recovery 使用各自的系统来源，并直接使用 `ArkError`。
@@ -390,7 +407,7 @@ continuation/recovery 使用各自的系统来源，并直接使用 `ArkError`�
 
 IM 渠道编排（[IM 渠道接入需求](../requirements/im-channels.md)）居 `service/im.rs`
 （生命周期：sync 对账、渠道启停、启动前重放 durable inbox）与 `service/im_inbound.rs`
-（消息管线：过滤/去重/每会话串行队列/`start_turn_as(TurnSource::Im)`/回复等待与投影）。
+（消息管线：过滤/去重/每会话串行队列/`start_observed(TurnSource::Im)`/回复等待与投影）。
 回合经 `TurnSource::Im` 走与 HTTP 同一 `start_turn` 校验路径；回复文本在终态后按本回合
 `turn_id` 从线程投影取（同 scheduler 摘要先例），不用 delta 累积。路由
 `/v1/im/channels`(CRUD)、`/v1/im/channels/{id}/verify`、`/v1/im/bindings`、

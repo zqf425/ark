@@ -24,9 +24,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use super::turns::{BackgroundTurns, TurnReply};
 use ark_common::text::truncate_utf8;
 use ark_common::{ArkError, ArkErrorCode, Result, ThreadId};
-use ark_contract::item::ItemKind;
 use ark_contract::{
     RunStatus, ScheduledRunRecord, ScheduledTask, ThreadRuntimeSettings, DEFAULT_SCHEDULE_AUTONOMY,
 };
@@ -45,15 +45,6 @@ pub const TICK_INTERVAL: Duration = Duration::from_secs(30);
 /// only mean the process was not running (or the machine slept). Those are the
 /// documented "no catch-up" cases, not something to execute late.
 const MISFIRE_GRACE_SECS: i64 = 300;
-
-/// How often a run re-reads the turn registry while waiting for its turn.
-///
-/// The registry has no finish notification to subscribe to (`TurnRegistry::finish`
-/// only records state), and a scheduled run is a single long-lived wait against a
-/// value that is already in memory, so polling the map is both the cheaper and
-/// the more honest option: it cannot miss a terminal state the way a lost wakeup
-/// can, and it needs no second broadcast channel that only this caller reads.
-const TURN_POLL_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Upper bound on the assistant text copied into `last_run.message`.
 const RUN_SUMMARY_MAX_BYTES: usize = 400;
@@ -484,58 +475,27 @@ impl SchedulerService {
     /// UI cannot recover from.
     async fn drive(
         &self,
-        state: &AppState,
+        turns: &impl BackgroundTurns,
         task: ScheduledTask,
         thread_id: ThreadId,
         started_at: DateTime<Utc>,
         snapshot: ExecutionSnapshot,
     ) -> ScheduledTask {
-        let outcome = match crate::service::start_turn_as(
-            state,
-            thread_id,
-            crate::TurnSource::Scheduled(snapshot.prompt.clone()),
-            snapshot.prompt.clone(),
-            Vec::new(),
-        )
-        .await
-        {
-            Ok(summary) => {
-                let turn_id = summary.turn_id;
-                await_turn(state, turn_id).await
+        let source = crate::TurnSource::Scheduled(snapshot.prompt);
+        let outcome = match turns.start_observed(thread_id, source).await {
+            Ok(turn) => turns.wait_observed(turn, None).await,
+            Err(error) => Err(error),
+        };
+        let (status, message) = match outcome {
+            Ok(TurnReply::Completed(text)) => (RunStatus::Completed, text.unwrap_or_default()),
+            Ok(TurnReply::Aborted(reason)) => (RunStatus::Aborted, reason),
+            Ok(TurnReply::ReplyUnavailable) => {
+                (RunStatus::Failed, "completed turn reply unavailable".into())
             }
-            Err(error) => Err(error.message),
+            Ok(TurnReply::Failed(message)) => (RunStatus::Failed, message),
+            Err(error) => (RunStatus::Failed, error.message),
         };
-
-        let record = match outcome {
-            Ok(summary) => match summary.state.as_str() {
-                "completed" => terminal_record(
-                    RunStatus::Completed,
-                    run_summary(state, thread_id).await,
-                    thread_id,
-                    started_at,
-                ),
-                "aborted" => terminal_record(
-                    RunStatus::Aborted,
-                    summary
-                        .error
-                        .clone()
-                        .unwrap_or_else(|| "scheduled run was aborted".to_string()),
-                    thread_id,
-                    started_at,
-                ),
-                other => terminal_record(
-                    RunStatus::Failed,
-                    summary
-                        .error
-                        .clone()
-                        .unwrap_or_else(|| format!("scheduled run ended as `{other}`")),
-                    thread_id,
-                    started_at,
-                ),
-            },
-            Err(message) => terminal_record(RunStatus::Failed, message, thread_id, started_at),
-        };
-
+        let record = terminal_record(status, message, thread_id, started_at);
         let id = task.id.clone();
         self.persist(&id, "cannot persist a finished scheduled run", |current| {
             // A deleted task stays deleted; a newer run owns the marker. Only
@@ -562,37 +522,6 @@ impl SchedulerService {
         }) {
             tracing::warn!(error = %err.message, "{context}");
         }
-    }
-}
-
-/// Wait for one specific turn to reach a terminal state.
-///
-/// The registry is the authority: it is written by the same supervisor that owns
-/// the turn, on every path including a panic, so a terminal summary is exactly
-/// the outcome the run must report. Two exits are not `Ok` on purpose — a closed
-/// runtime and an evicted record both mean "we no longer know", which must not be
-/// rounded up to success.
-async fn await_turn(
-    state: &AppState,
-    turn_id: ark_common::TurnId,
-) -> std::result::Result<ark_contract::TurnSummary, String> {
-    let mut seen = false;
-    loop {
-        match state.turns.get(turn_id) {
-            Some(summary) if summary.ended_at.is_some() => return Ok(summary),
-            Some(_) => seen = true,
-            // Terminal slots are evicted on a bounded window. Once the record we
-            // were watching is gone, waiting longer cannot recover it; reporting
-            // it beats spinning for the lifetime of the process.
-            None if seen => {
-                return Err("scheduled run ended without a retained turn record".to_string())
-            }
-            None => {}
-        }
-        if state.is_shutting_down() {
-            return Err("runtime shut down before the scheduled run finished".to_string());
-        }
-        tokio::time::sleep(TURN_POLL_INTERVAL).await;
     }
 }
 
@@ -668,29 +597,6 @@ fn terminal_record(
         started_at,
         finished_at: Some(Utc::now()),
     }
-}
-
-/// Last non-empty assistant message of the run, bounded.
-///
-/// Read from the thread's own projection instead of the model response: the
-/// stored items are what the user will see when they open the transcript, so the
-/// summary and the opened thread can never disagree.
-async fn run_summary(state: &AppState, thread_id: ThreadId) -> String {
-    let Ok(items) = state.store.read_items(thread_id).await else {
-        return String::new();
-    };
-    items
-        .iter()
-        .rev()
-        .filter(|item| item.kind == ItemKind::AssistantMessage)
-        .find_map(|item| {
-            item.text
-                .as_deref()
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
-        })
-        .map(|text| truncate_utf8(text, RUN_SUMMARY_MAX_BYTES).to_string())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

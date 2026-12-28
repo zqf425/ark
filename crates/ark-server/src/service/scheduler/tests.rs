@@ -1,7 +1,7 @@
 use super::*;
 #[path = "begin_tests.rs"]
 mod begin_tests;
-use ark_contract::{ScheduleKind, TaskSchedule};
+use ark_contract::{ItemKind, ScheduleKind, TaskSchedule};
 use chrono::TimeZone;
 
 fn task(kind: ScheduleKind, next_run_at: DateTime<Local>) -> ScheduledTask {
@@ -910,4 +910,53 @@ async fn reconcile_settles_the_crash_then_records_the_missed_trigger() {
         Some(RunStatus::Skipped),
         "the newest entry is mirrored into last_run"
     );
+}
+
+#[tokio::test]
+async fn handoff_completion_survives_eviction_and_never_uses_a_later_turn() {
+    let harness = Harness::new(true, false, None);
+    let thread = harness
+        .store
+        .create_thread("scheduled")
+        .await
+        .unwrap()
+        .thread_id;
+    let state = &harness.state;
+    let started = state
+        .start_observed(thread, crate::TurnSource::Scheduled("original".into()))
+        .await
+        .unwrap();
+    let wanted = started.summary.turn_id;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while state.turns.active_for(thread).is_some() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    for _ in 0..10 {
+        let turn = ark_common::TurnId::new();
+        state
+            .turns
+            .try_register(thread, turn, ark_agent::CancelToken::new())
+            .unwrap();
+        let item = ThreadItem::new(turn, ItemKind::AssistantMessage)
+            .with_text("later")
+            .completed();
+        harness
+            .store
+            .append_event(
+                thread,
+                ark_agent::TurnEvents::new(thread, turn).item_completed(item),
+            )
+            .await
+            .unwrap();
+        state.turns.finish(turn, &crate::TurnEnd::Completed);
+    }
+    assert!(harness.state.turns.get(wanted).is_none());
+    let settled = tokio::time::timeout(Duration::from_secs(1), state.wait_observed(started, None))
+        .await
+        .expect("waiting on a missing record")
+        .unwrap();
+    assert_eq!(settled, TurnReply::Completed(Some("all done".into())));
 }

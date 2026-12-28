@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 pub(crate) mod goals;
 
+#[cfg(test)]
 use ark_agent::CancelToken;
 use ark_common::{ThreadId, TurnId};
 use ark_contract::{TurnSummary, MAX_TURN_TEXT_BYTES};
@@ -18,6 +19,11 @@ use ark_ports::{HookScope, TurnOutcomeFact};
 
 use crate::state::{AppState, TurnEnd, TurnJob, TurnSource};
 
+mod admission;
+mod completion;
+pub(crate) use admission::start_continuation;
+use admission::Reservation;
+pub(crate) use completion::{BackgroundTurns, StartedTurn, TurnReply};
 mod receipts;
 pub(crate) use receipts::{start_user_request, TurnReceipts};
 
@@ -36,66 +42,36 @@ pub async fn start_turn(
     start_turn_as(
         state,
         thread_id,
-        TurnSource::User(raw_text.clone()),
-        raw_text,
+        TurnSource::User(raw_text),
         requested_attachments,
     )
     .await
 }
 
-/// [`start_turn`] with an explicit [`TurnSource`]: the IM service records the
-/// channel/chat pair on the turn while the text still lands as a persisted user
-/// message (via `turn_source_texts` in the composition root).
-///
-/// `source` carries its own copy of the text; the validation and seed text both
-/// come from `raw_text`, so a mismatch between the two is a caller bug — that
-/// is why this function is `pub(crate)`-shaped (exported for the IM service in
-/// the same crate) rather than a second HTTP entry point.
+/// Start a TurnSource on a ThreadId with requested Vec<AttachmentId>.
+/// Returns the registered TurnSummary. Validation and worker share one prompt.
 pub async fn start_turn_as(
     state: &AppState,
     thread_id: ThreadId,
     source: TurnSource,
-    raw_text: String,
     requested_attachments: Vec<ark_common::AttachmentId>,
 ) -> ark_common::Result<TurnSummary> {
-    start_turn_as_inner(
-        state,
-        thread_id,
-        source,
-        raw_text,
-        requested_attachments,
-        None,
+    Ok(
+        start_turn_as_at_epoch(state, thread_id, source, requested_attachments, None)
+            .await?
+            .summary,
     )
-    .await
 }
 
+/// Start a TurnSource and Vec<AttachmentId> on a ThreadId if its optional
+/// TurnId epoch still matches. Returns StartedTurn with the accepted summary.
 pub(crate) async fn start_turn_as_at_epoch(
     state: &AppState,
     thread_id: ThreadId,
     source: TurnSource,
-    raw_text: String,
     requested_attachments: Vec<ark_common::AttachmentId>,
     expected_epoch: Option<TurnId>,
-) -> ark_common::Result<TurnSummary> {
-    start_turn_as_inner(
-        state,
-        thread_id,
-        source,
-        raw_text,
-        requested_attachments,
-        expected_epoch,
-    )
-    .await
-}
-
-async fn start_turn_as_inner(
-    state: &AppState,
-    thread_id: ThreadId,
-    source: TurnSource,
-    raw_text: String,
-    requested_attachments: Vec<ark_common::AttachmentId>,
-    expected_epoch: Option<TurnId>,
-) -> ark_common::Result<TurnSummary> {
+) -> ark_common::Result<StartedTurn> {
     if !state.automatic_followups_enabled()
         && matches!(
             source,
@@ -107,43 +83,16 @@ async fn start_turn_as_inner(
             "automatic follow-up turns are disabled for this runtime",
         ));
     }
-    if expected_epoch.is_some_and(|epoch| state.turns.latest_for(thread_id) != Some(epoch)) {
-        return Err(ark_common::ArkError::new(
-            ark_common::ArkErrorCode::Conflict,
-            "turn lifecycle changed while the automatic follow-up was waiting",
-        ));
-    }
-    let raw_text = source_text(&source, raw_text);
-    validate_turn_text(&raw_text)?;
+    admission::check_epoch(&state.turns, thread_id, expected_epoch)?;
+    validate_turn_text(source.text().unwrap_or_default())?;
     let turn_id = TurnId::new();
-    let cancel = CancelToken::new();
     run_pre_start_hook(state, thread_id, turn_id, &source).await?;
     let attachment_ids =
         crate::service::authorize_turn_attachments(state, thread_id, requested_attachments).await?;
-    let registration =
-        register_turn(state, thread_id, turn_id, &cancel, expected_epoch, None).await?;
-    name_user_thread(state, thread_id, &source, &raw_text).await;
-    let job = TurnJob {
-        thread_id,
-        turn_id,
-        source,
-        cancel,
-        steering: registration.steering,
-        notice: registration.notice,
-        input_open: registration.input_open,
-        attachment_ids,
-    };
-    spawn_turn(state.clone(), job);
-    Ok(registration.summary)
+    let reserved = Reservation::acquire(state, thread_id, turn_id, expected_epoch, None).await?;
+    name_user_thread(state.store.as_ref(), thread_id, &source).await;
+    Ok(reserved.dispatch(state, source, attachment_ids, false))
 }
-
-fn source_text(source: &TurnSource, raw_text: String) -> String {
-    match source {
-        TurnSource::AutoRecovery { text, .. } | TurnSource::Scheduled(text) => text.clone(),
-        _ => raw_text,
-    }
-}
-
 pub(crate) fn validate_turn_text(raw_text: &str) -> ark_common::Result<()> {
     if raw_text.len() > MAX_TURN_TEXT_BYTES {
         return Err(ark_common::ArkError::validation(format!(
@@ -178,82 +127,13 @@ async fn run_pre_start_hook(
         .await
 }
 
-async fn register_turn(
-    state: &AppState,
-    thread_id: ThreadId,
-    turn_id: TurnId,
-    cancel: &CancelToken,
-    expected_epoch: Option<TurnId>,
-    goal: Option<goals::Wake>,
-) -> ark_common::Result<crate::state::TurnRegistration> {
-    // The gate covers the in-memory registry decision only (AGENTS 7.5): the
-    // slot it hands out is what makes a concurrent delete or rewind refuse, so
-    // the store round-trip below cannot race either of them.
-    let registration = {
-        let _workspace_guard = state.workspace_gate.lock().await;
-        if expected_epoch.is_some_and(|epoch| state.turns.latest_for(thread_id) != Some(epoch)) {
-            return Err(ark_common::ArkError::new(
-                ark_common::ArkErrorCode::Conflict,
-                "turn lifecycle changed while the automatic follow-up was waiting",
-            ));
-        }
-        if let Some(wake) = goal {
-            wake.check(state, thread_id)?;
-        }
-        if state.is_shutting_down() {
-            return Err(ark_common::ArkError::new(
-                ark_common::ArkErrorCode::RuntimeUnavailable,
-                "runtime is shutting down",
-            ));
-        }
-        let Some(registration) = state.turns.try_register(thread_id, turn_id, cancel.clone())
-        else {
-            if state.is_shutting_down() {
-                return Err(ark_common::ArkError::new(
-                    ark_common::ArkErrorCode::RuntimeUnavailable,
-                    "runtime is shutting down",
-                ));
-            }
-            let running = state
-                .turns
-                .active_for(thread_id)
-                .map(|slot| slot.turn_id.to_string())
-                .unwrap_or_else(|| "unknown".to_string());
-            return Err(ark_common::ArkError::new(
-                ark_common::ArkErrorCode::Conflict,
-                format!("thread already has a running turn: {running}"),
-            ));
-        };
-        // Clear the previous suppression in the same critical section as
-        // registration. Never undo an interrupt arriving during the store read.
-        state.continuations.allow(thread_id);
-        registration
-    };
-    // Existence check outside the gate: a registered slot already answers
-    // `delete_settled` and rewind with a conflict, so a thread that is missing
-    // here can only have been deleted before this registration won the gate.
-    // Releasing the slot keeps the store error the answer instead of a turn
-    // that would append into a directory without `thread.json`.
-    if let Err(error) = state.store.get_thread(thread_id).await {
-        state.turns.release(thread_id, turn_id);
-        return Err(error);
-    }
-    Ok(registration)
-}
-
 async fn name_user_thread(
-    state: &AppState,
+    store: &dyn ark_ports::SessionStore,
     thread_id: ThreadId,
     source: &TurnSource,
-    raw_text: &str,
 ) {
-    if matches!(source, TurnSource::User(_)) {
-        crate::service::thread_titles::name_thread_on_first_turn(
-            state.store.as_ref(),
-            thread_id,
-            raw_text,
-        )
-        .await;
+    if let TurnSource::User(text) = source {
+        crate::service::thread_titles::name_thread_on_first_turn(store, thread_id, text).await;
     }
 }
 
@@ -267,15 +147,14 @@ struct TurnSupervisor {
 
 impl TurnSupervisor {
     fn from_job(job: &TurnJob) -> Self {
-        let recovery = match &job.source {
-            TurnSource::AutoRecovery { text, attempt } => {
-                Some((text.clone(), *attempt, job.attachment_ids.clone()))
-            }
-            TurnSource::User(text) | TurnSource::Scheduled(text) | TurnSource::Im { text, .. } => {
-                Some((text.clone(), 0, job.attachment_ids.clone()))
-            }
-            TurnSource::AutoContinuation => None,
+        let previous = match &job.source {
+            TurnSource::AutoRecovery { attempt, .. } => *attempt,
+            _ => 0,
         };
+        let recovery = job
+            .source
+            .text()
+            .map(|text| (text.to_owned(), previous, job.attachment_ids.clone()));
         Self {
             turn_id: job.turn_id,
             thread_id: job.thread_id,
@@ -287,10 +166,15 @@ impl TurnSupervisor {
 
 /// Run the turn in the background and fold the outcome back into the registry.
 pub fn spawn_turn(state: AppState, job: TurnJob) {
-    spawn_registered(state, job, false);
+    drop(spawn_registered(state, job, false));
 }
 
-fn spawn_registered(state: AppState, job: TurnJob, goal: bool) {
+fn spawn_registered(
+    state: AppState,
+    job: TurnJob,
+    goal: bool,
+) -> tokio::sync::oneshot::Receiver<ark_common::Result<TurnEnd>> {
+    let (notify, done) = tokio::sync::oneshot::channel();
     let supervisor = TurnSupervisor::from_job(&job);
     let runner = Arc::clone(&state.runner);
     tokio::spawn(async move {
@@ -316,15 +200,20 @@ fn spawn_registered(state: AppState, job: TurnJob, goal: bool) {
                 %error,
                 "turn terminal persistence failed; follow-ups were skipped"
             );
+            let _ = notify.send(Err(error));
             return;
         }
         state.turns.finish(supervisor.turn_id, &end);
+        if !notify.is_closed() {
+            let _ = notify.send(Ok(end.clone()));
+        }
         if goal {
             goals::settle(&state, supervisor.thread_id, supervisor.turn_id, &end).await;
         } else {
             schedule_after_turn(state, supervisor, end).await;
         }
     });
+    done
 }
 
 /// Keep a 202-accepted correction visible after the reactor has stopped.

@@ -129,7 +129,7 @@ ImSettings { enabled: false }# config.im,ReloadClass::Hot,总开关只门控连�
   (turn_started)不携带 IM 来源,v1 不做来源字段的契约扩展。线程 runtime 覆盖
   `autonomy`(渠道字段,缺省 `unattended`)、`workspace`/`provider_id`/`model`。
 - **入站文本落为持久用户消息**:IM 消息必须走 `TurnSource::Im` 并经
-  `apps/arkd/src/wiring/turns.rs::turn_source_texts` 映射为用户消息写进权威日志
+  `TurnSource::text()` 映射为用户消息写进权威日志
   (历史回放、`/new` 语义、回合种子都依赖这一点);新增 `TurnSource` 变体时同步补齐
   该 match(阶段 1)。
 - `/new` 命令:解绑当前线程并新建(下条消息触发建线),回复确认;未识别的 `/` 命令回复
@@ -165,10 +165,10 @@ ImSettings { enabled: false }# config.im,ReloadClass::Hot,总开关只门控连�
    live 消息溢出回复 busy 后终端丢弃;durable replay 溢出只保留并在容量释放后由
    本次运行继续入队。队列不阻塞同渠道其它
    会话(一个回合可跑数分钟)。队列只串行化 IM 自己派发的回合;桌面端正在该线程跑回合时
-   `start_turn_as` 返回 `Conflict`(409),此时按 `IM_BUSY_RETRY_SECS = 30` 有界重试
+   `start_observed` 返回 `Conflict`(409),此时按 `IM_BUSY_RETRY_SECS = 30` 有界重试
    (至多 5 次),耗尽后回复 busy 提示——队列与 `state.turns` 的关系是"队列消解 IM 侧
    并发,registry 是唯一冲突仲裁"。
-7. **回合与完成 ack**:`start_turn_as(..., TurnSource::Im, ...)`;文本超
+7. **回合与完成 ack**:`start_observed(thread, TurnSource::Im)`;文本超
    `MAX_TURN_TEXT_BYTES` 时截断到上限。只有回合到达终态才 `ack_inbound` 删除 inbox
    记录;建线、订阅或启动失败、shutdown 中断、等待超时均保留供后续重放。不持有
    `workspace_gate` 做任何长耗时动作(红线 §7.5)。
@@ -182,6 +182,9 @@ ImSettings { enabled: false }# config.im,ReloadClass::Hot,总开关只门控连�
   `SessionStore::subscribe` 临界区,不开第二个订阅入口;`AppState` 不新增 events 句柄),
   拿到水位后再 `start_turn`;事件一律按 `turn_id` 过滤,避免把上一回合的 assistant 文本
   累积进本次回复(红线 §7.6 不用 `since_seq=0` 重放)。
+- 服务先订阅，再接收该回合独立完成通知。订阅断开仍可等待通知，通知丢失时按线程和回合查询一次
+  持久生命周期，最多等待 5 秒。未确认结果时不删除 inbox。注册表最近 8 条终态的淘汰不影响等待。
+  已确认完成但回复正文读取失败时，向用户提示查看会话并确认收件，避免重新执行已完成的工具操作。
 - 订阅**仅用于探测终态**;最终回复文本在终态事件到达后取**权威投影**——按本回合
   `turn_id` 过滤的最后一条非空 assistant 文本;本回合无 assistant 文本(失败/中止)时
   按终态分支发失败/中止提示,**不回退到历史回合文本**(投影保证 lag 时回复仍完整,
@@ -264,11 +267,11 @@ ImSettings { enabled: false }# config.im,ReloadClass::Hot,总开关只门控连�
 - 单元:ark-im 归一化/分块/`(chat_id, message_id)` 去重 LRU 有界/飞书 bot `open_id`
   提及判定/批次持久化失败不部分落盘/命令解析/凭证按 kind 必填校验/容量校验;
   ark-server 假 transport 下入站→白名单(空提示/非空静默)/去重/队列→绑定→
-  `start_turn_as`→终态→按 turn_id 投影取文本→`send_text` 回发全链路(含失败/中止回合
+  `start_observed`→终态→按 turn_id 投影取文本→`send_text` 回发全链路(含失败/中止回合
   的终态提示分支),pending/queued 重启重放、处理中不 ack、同一 inbox id 幂等重放、
   同一活跃平台消息的不同 durable id 去重、transport 失败先 drain 已持久 delivery、
   live 队列满删除而 durable replay 队列满保留并等待容量后继续处理、409 有界重试、超时保留分支,
-  渠道 CRUD/上限/verify 路由,`turn_source_texts` 对 `TurnSource::Im` 的用户消息映射;
+  渠道 CRUD/上限/verify 路由,`TurnSource::text()` 对 `TurnSource::Im` 的用户消息映射;
   ark-store 覆盖批量原子落盘、原子 rewrite 失败不暴露半提交、queued+cursor 同写、
   stale replace 不回退 cursor 且返回完整记录、乱序提交与重启后 cursor 不回退、ack/discard 与
   重开恢复；ark-im 覆盖大 inbox 持久化期间 async executor 仍响应及 JoinError 上下文映射。
@@ -285,7 +288,7 @@ ImSettings { enabled: false }# config.im,ReloadClass::Hot,总开关只门控连�
 1. **阶段 1(契约与存储)**:`ark-contract/im.rs`(含 `ImChannelId` newtype、Create/Update
    载荷对与 View 读模型)+ ts_export 根类型登记;`ark-ports::ImStore`(同步端口)+
    `ImChannelRecord`(端口类型,不登记 ts_export);`ark-store::ImFileStore`;
-   `TurnSource::Im` 变体 + `turn_source_texts` 映射;`config.im` 热更新段(触点:
+   `TurnSource::Im` 变体 + `TurnSource::text()` 映射;`config.im` 热更新段(触点:
    `ark-contract/src/config.rs` 的 `ImSettings`/`ConfigPatch.im`/`RuntimeConfigView.im`,
    `ark-config` 的 `classify.rs`/`diagnostics.rs`/`snapshot.rs`,参照 schedules 四处
    落点)。同步文档清单第 1 行。
@@ -309,7 +312,7 @@ ImSettings { enabled: false }# config.im,ReloadClass::Hot,总开关只门控连�
 阶段 1(契约与存储)已实现:`ark-contract/im.rs`(含读/写模型分离、`UpdateImChannelRequest`
 合并语义、凭证空值保留规则)与 ts_export 根类型登记;`ark-ports::ImStore`(同步端口)+
 `ImChannelRecord`(不登记 ts_export);`ark-store::ImFileStore`(原子写、损坏恢复、渠道删除
-级联绑定);`TurnSource::Im` 变体与 `start_turn_as`/`turn_source_texts` 映射;`config.im`
+级联绑定);`TurnSource::Im` 变体与 `start_observed`/`TurnSource::text()` 映射;`config.im`
 热更新段(contract `ImSettings`/`ConfigPatch.im`/`RuntimeConfigView.im` + ark-config 的
 classify/diagnostics/snapshot 落点,默认关)。
 
@@ -319,7 +322,7 @@ create/update 载荷归一化、去重 LRU、分块、命令解析、容量校�
 durable admission、`is_self`);`ark-server` 的 `service/im.rs`(sync 对账/渠道启停/
 inbox 启动重放)与 `service/im_inbound.rs`(白名单空提示/非空静默、@提及、weixin owner、
 `(chat_id, message_id)` 去重、每会话串行队列、`TurnSource::Im` 回合、订阅探测终态 +
-注册表轮询兜底、按 turn_id 投影取回复、超时保留、busy 有界重试);HTTP 路由
+本回合完成通知与持久终态兜底、按 turn_id 投影取回复、超时保留、busy 有界重试);HTTP 路由
 `/v1/im/channels`(CRUD/verify)与 `/v1/im/bindings`;
 arkd 装配(`ImFileStore` + 经治理的 transport client + `im.spawn`,仅随 serve 启动)。
 测试:ark-server 173 用例(含 7 个 IM 编排集成测试)、ark-im 13 用例;依赖方向表已含

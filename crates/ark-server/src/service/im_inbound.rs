@@ -23,6 +23,7 @@ use ark_im::{
 use ark_ports::{binding_now, ImInboxId};
 use tokio::sync::mpsc;
 
+use super::turns::{BackgroundTurns, StartedTurn, TurnReply};
 use crate::state::{AppState, TurnSource};
 
 use super::im::{
@@ -30,8 +31,6 @@ use super::im::{
     IM_MAX_WAIT_SECS,
 };
 
-/// Poll cadence for the terminal-state fallback while a reply waiter listens.
-const TERMINAL_POLL: Duration = Duration::from_secs(2);
 /// Capacity wait for durable replay, whose entry must not be downgraded to a live busy drop.
 const REPLAY_QUEUE_RETRY: Duration = Duration::from_millis(100);
 /// Title budget for threads created from an IM first message.
@@ -42,14 +41,6 @@ pub struct ChannelContext {
     pub channel: ImChannel,
     pub transport: Arc<dyn ImTransport>,
     pub runtime: Arc<Mutex<ImChannelRuntime>>,
-}
-
-/// Outcome of the terminal wait, telling the reply step which branch to send.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TurnOutcome {
-    Completed,
-    Failed,
-    Aborted,
 }
 
 /// Serial per-conversation dispatch (requirements «派发»).
@@ -527,7 +518,7 @@ impl super::im::ImService {
             Some(turn_id) => turn_id,
             None => return false, // retries exhausted or a start error was replied
         };
-        self.wait_and_reply(state, ctx, message, thread_id, turn, ticket.live)
+        self.wait_and_reply(state, ctx, message, turn, ticket.live)
             .await
     }
 
@@ -604,29 +595,21 @@ impl super::im::ImService {
     /// thread is busy with someone else's turn (desktop user, review route).
     async fn start_with_retry(
         self: &Arc<Self>,
-        state: &AppState,
+        state: &impl BackgroundTurns,
         ctx: &Arc<ChannelContext>,
         message: &InboundMessage,
         thread_id: ThreadId,
         text: String,
-    ) -> Option<ark_common::TurnId> {
+    ) -> Option<StartedTurn> {
         let source = TurnSource::Im {
             channel_id: ctx.channel.id.to_string(),
             chat_id: message.chat_id.clone(),
-            text: text.clone(),
+            text,
         };
         let mut retries = 0usize;
         loop {
-            match crate::service::start_turn_as(
-                state,
-                thread_id,
-                source.clone(),
-                text.clone(),
-                Vec::new(),
-            )
-            .await
-            {
-                Ok(summary) => return Some(summary.turn_id),
+            match state.start_observed(thread_id, source.clone()).await {
+                Ok(turn) => return Some(turn),
                 Err(err) if err.code == ArkErrorCode::Conflict => {
                     retries += 1;
                     if retries > super::im::IM_BUSY_RETRIES {
@@ -658,98 +641,66 @@ impl super::im::ImService {
         }
     }
 
-    /// Detect the turn's terminal event, then answer from the authoritative
-    /// projection (never from accumulated deltas — a lagging live channel must
-    /// not truncate a reply).
+    /// Timing and acknowledgement belong to the channel. The turn observer
+    /// owns terminal detection and exact-turn transcript selection.
     async fn wait_and_reply(
         self: &Arc<Self>,
-        state: &AppState,
+        state: &impl BackgroundTurns,
         ctx: &Arc<ChannelContext>,
         message: &InboundMessage,
-        thread_id: ThreadId,
-        turn_id: ark_common::TurnId,
-        mut live: mpsc::Receiver<ark_contract::RuntimeEvent>,
+        turn: StartedTurn,
+        live: mpsc::Receiver<ark_contract::RuntimeEvent>,
     ) -> bool {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(IM_MAX_WAIT_SECS);
         let ack_at = tokio::time::Instant::now() + Duration::from_secs(IM_ACK_SECS);
         let mut acked = false;
+        let waiting = state.wait_observed(turn, Some(live));
+        tokio::pin!(waiting);
         let outcome = loop {
-            if state.is_shutting_down() {
-                return false;
-            }
-            // Registry poll first: the supervisor writes terminal states on
-            // every path, so this alone is a complete (if coarser) detector.
-            if let Some(summary) = state.turns.get(turn_id) {
-                if summary.ended_at.is_some() {
-                    break outcome_from_state(&summary.state, summary.error.as_deref());
-                }
-            }
-            let poll = tokio::time::sleep(TERMINAL_POLL);
-            tokio::pin!(poll);
             tokio::select! {
-                event = live.recv() => {
-                    match event {
-                        Some(event) => {
-                            if let Some(outcome) = terminal_outcome(&event, turn_id) {
-                                break outcome;
-                            }
-                        }
-                        // Live channel disconnected (slow consumer): the
-                        // registry poll above remains the detector.
-                        None => {
-                            tokio::time::sleep(TERMINAL_POLL).await;
-                        }
-                    }
-                }
-                _ = &mut poll => {}
+                result = &mut waiting => break result,
                 _ = tokio::time::sleep_until(ack_at), if !acked => {
                     acked = true;
                     self.send_reply(
-                        &ctx.channel.id,
-                        ctx,
-                        &message.chat_id,
+                        &ctx.channel.id, ctx, &message.chat_id,
                         "收到，正在处理…（完成后自动回复）".to_string(),
-                    )
-                    .await;
+                    ).await;
                 }
                 _ = tokio::time::sleep_until(deadline) => {
                     self.send_reply(
-                        &ctx.channel.id,
-                        ctx,
-                        &message.chat_id,
+                        &ctx.channel.id, ctx, &message.chat_id,
                         "处理超时；回合仍在后台运行，结果保留在会话线程中。",
-                    )
-                    .await;
+                    ).await;
                     return false;
                 }
             }
         };
-        match outcome {
-            TurnOutcome::Completed => {
-                let text = final_reply(state, thread_id, turn_id).await;
-                if let Some(text) = text {
-                    self.send_reply(&ctx.channel.id, ctx, &message.chat_id, text)
-                        .await;
-                }
+        let text = match outcome {
+            Ok(TurnReply::Completed(text)) => text,
+            Ok(TurnReply::ReplyUnavailable) => {
+                Some("回合已完成，但暂时无法读取回复，请在会话中查看。".to_string())
             }
-            TurnOutcome::Failed => {
-                let detail = state
-                    .turns
-                    .get(turn_id)
-                    .and_then(|summary| summary.error.clone())
-                    .unwrap_or_else(|| "模型回合失败".to_string());
-                self.send_reply(
-                    &ctx.channel.id,
-                    ctx,
-                    &message.chat_id,
-                    format!("处理失败：{}", truncate_utf8(&detail, 300)),
-                )
-                .await;
+            Ok(TurnReply::Failed(detail)) => {
+                Some(format!("处理失败：{}", truncate_utf8(&detail, 300)))
             }
-            TurnOutcome::Aborted => {
-                self.send_reply(&ctx.channel.id, ctx, &message.chat_id, "回合已中止。")
+            Ok(TurnReply::Aborted(_)) => Some("回合已中止。".to_string()),
+            Err(error) => {
+                if !state.is_shutting_down() {
+                    tracing::warn!(%error, "could not confirm IM turn outcome");
+                    self.send_reply(
+                        &ctx.channel.id,
+                        ctx,
+                        &message.chat_id,
+                        "无法确认回合结果，请在会话中查看。",
+                    )
                     .await;
+                }
+                return false;
             }
+        };
+        if let Some(text) = text {
+            self.send_reply(&ctx.channel.id, ctx, &message.chat_id, text)
+                .await;
         }
         true
     }
@@ -770,60 +721,4 @@ impl super::im::ImService {
             cell.last_error = Some(err.message);
         }
     }
-}
-
-/// Map a registry summary onto the reply branch.
-fn outcome_from_state(state: &str, error: Option<&str>) -> TurnOutcome {
-    // The registry records the same words the events use.
-    match state {
-        "failed" => TurnOutcome::Failed,
-        "aborted" => TurnOutcome::Aborted,
-        _ => {
-            let _ = error;
-            TurnOutcome::Completed
-        }
-    }
-}
-
-/// Terminal events carry the turn id; everything else is ignored.
-fn terminal_outcome(
-    event: &ark_contract::RuntimeEvent,
-    turn_id: ark_common::TurnId,
-) -> Option<TurnOutcome> {
-    use ark_contract::RuntimeEvent;
-    match event {
-        RuntimeEvent::TurnCompleted { turn_id: id, .. } if *id == turn_id => {
-            Some(TurnOutcome::Completed)
-        }
-        RuntimeEvent::TurnFailed { turn_id: id, .. } if *id == turn_id => Some(TurnOutcome::Failed),
-        RuntimeEvent::TurnAborted { turn_id: id, .. } if *id == turn_id => {
-            Some(TurnOutcome::Aborted)
-        }
-        _ => None,
-    }
-}
-
-/// Last non-empty assistant text of *this* turn, from the thread's own items.
-///
-/// `None` means the turn completed without assistant text; the caller stays
-/// silent instead of falling back to a previous turn's answer.
-async fn final_reply(
-    state: &AppState,
-    thread_id: ThreadId,
-    turn_id: ark_common::TurnId,
-) -> Option<String> {
-    let items = state.store.read_items(thread_id).await.ok()?;
-    items
-        .iter()
-        .rev()
-        .filter(|item| {
-            item.turn_id == turn_id && item.kind == ark_contract::ItemKind::AssistantMessage
-        })
-        .find_map(|item| {
-            item.text
-                .as_deref()
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-        })
-        .map(|text| text.to_string())
 }
