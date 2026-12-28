@@ -4,8 +4,8 @@
 //! The consistency probe is the load-bearing half (the acceptance section of
 //! requirements/mcp-server-surface.md): the catalog and the route table live in different files, so the test
 //! walks every advertised `method+path` against the real router. A route-level
-//! miss is axum's bare 404 with an empty body; a handler-level miss is a
-//! structured JSON 4xx. The probe must never see the former.
+//! miss is Axum's bare 404 or a 405 for a mismatched verb. Handlers may
+//! return a structured JSON 404 when the dummy resource does not exist.
 
 use std::sync::Arc;
 
@@ -146,6 +146,41 @@ async fn discovery_stays_open_when_a_token_is_configured() {
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
 
+async fn route_exists(app: &axum::Router, method: &str, path: &str) -> bool {
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", "application/json")
+        .body(Body::from(if method == "GET" {
+            Vec::new()
+        } else {
+            serde_json::to_vec(&serde_json::json!({})).expect("empty object")
+        }))
+        .expect("request");
+    let response = app.clone().oneshot(request).await.expect("response");
+    let status = response.status();
+    let empty = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .expect("body")
+        .is_empty();
+    status != StatusCode::METHOD_NOT_ALLOWED && !(status == StatusCode::NOT_FOUND && empty)
+}
+
+#[tokio::test]
+async fn route_check_rejects_a_wrong_method_and_a_missing_path_but_allows_a_business_404() {
+    let app = app();
+    assert!(!route_exists(&app, "POST", "/v1/runtime/info").await);
+    assert!(!route_exists(&app, "GET", "/v1/absent-route").await);
+    assert!(
+        route_exists(
+            &app,
+            "GET",
+            "/v1/threads/00000000-0000-0000-0000-000000000001"
+        )
+        .await
+    );
+}
+
 /// Every advertised tool must resolve to a real route. Placeholder replacement
 /// uses format-valid dummy ids so the request reaches the handler, whose
 /// structured 4xx proves the route exists.
@@ -168,25 +203,9 @@ async fn every_advertised_tool_resolves_to_a_real_route() {
         for (placeholder, dummy) in dummies {
             path = path.replace(placeholder, dummy);
         }
-        let request = Request::builder()
-            .method(tool.http.method)
-            .uri(&path)
-            .header("content-type", "application/json")
-            .body(Body::from(if tool.http.method == "GET" {
-                Vec::new()
-            } else {
-                serde_json::to_vec(&serde_json::json!({})).expect("empty object")
-            }))
-            .expect("request");
-        let response = app.clone().oneshot(request).await.expect("response");
-        let status = response.status();
-        let empty = axum::body::to_bytes(response.into_body(), 1 << 20)
-            .await
-            .expect("body")
-            .is_empty();
         assert!(
-            !(status == StatusCode::NOT_FOUND && empty),
-            "{} {} resolved to the router's bare 404: the catalog advertises a route the router does not have",
+            route_exists(&app, tool.http.method, &path).await,
+            "catalog advertises an absent operation: {} {}",
             tool.http.method,
             path
         );

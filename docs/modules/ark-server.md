@@ -16,8 +16,10 @@
   经 `service/mcp_info.rs` 组装，`auth.required` 反映运行时是否配置了 token。它挂在免鉴权 open 路由组
   （与 `/health` 同层）——调用方必须先读到文档才知道如何鉴权。schema 只写路径参数与关键请求体字段，
   契约 DTO 建模的请求体引用类型名而非逐字段抄写（`ark-contract` 是唯一真源）；ark-server 路由
-  内部定义的个别请求体（如 `UpsertProviderBody`）如实标注为 server 本地类型，不指向契约生成物。集成测试对目录中每个
-  `method+path` 发起真实请求，断言不落入路由级裸 404，防止目录与路由表漂移。
+  内部定义的个别请求体（如 `UpsertProviderBody`）如实标注为 server 本地类型，不指向契约生成物。
+  `api/routes.rs` 将方法、路径、处理函数和发现策略放在同一条声明中。HTTP 发现接口只保留
+  `Listed` 的同名同方法同路径项。明确排除和待审项均保留原因，不改变鉴权或路由可用性。
+  单测双向核对路由与原始说明，集成测试逐项拒绝路由级空 404 和错误方法 405，保留业务 404。
 - provider 读取分为两个受保护出口：`GET /v1/runtime/providers` 返回脱敏 `ProviderView`；
   `GET /v1/runtime/providers/{id}` 为设置编辑返回完整 `ProviderEntry`，包括已存 API key。两者都位于
   protected router，配置 bearer token 时必须认证；未配置 token 时依赖仅监听 loopback 的本地授权边界。

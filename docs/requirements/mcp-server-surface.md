@@ -40,8 +40,12 @@
 
 ## 工具目录
 
-工具名与 REST 路由一一对应（`<资源>_<动作>` 蛇形命名，ASCII），注册表是 `ark-server` 内的静态表，
-是路由之外**唯一**的工具目录真源；新增路由时同步登记。`ark-contract` 是 wire 字段的唯一真源，
+工具名与获准发现的 REST 操作一一对应（`<资源>_<动作>` 蛇形命名，ASCII）。
+`ark-server/src/api/routes.rs` 中每条声明同时指定 HTTP 方法、路径、处理函数与发现策略。
+`Listed` 关联 `service/mcp_tools.rs` 中已有的工具名与说明。`Excluded` 和 `PendingReview`
+都需要写明原因。处理发现请求时，仅返回名称、方法和路径完全匹配的已批准项。
+新增操作需要显式选择策略，待审操作一律不发布。发现策略不参与鉴权。
+`ark-contract` 是 wire 字段的唯一真源，
 因此 inputSchema 保持精简：路径参数与调用方必须写对的少量字段逐项说明；由契约 DTO 建模的请求体
 只引用类型名（如 `TurnRequest`，生成物见 `web/src/generated`），**不**逐字段抄写——照抄字段就是
 第二份会漂移的清单。`ark-server` 新增对集成测试的路由一致性探测（见下），保证目录与路由表一致。
@@ -60,7 +64,14 @@
 - 平台管理面（providers、skills、workspace、mcp servers、plugins、runtime info/tools/capabilities、
   config、subagents、sessions resume、debug llm-rounds、`usage_total`、shutdown）。
 
-刻意不登记的路由（目录是"唯一工具目录"，排除必须留痕）：
+当前显式注册 115 个 HTTP 操作，按方法和路径计数，不含自动处理的 HEAD 与 OPTIONS。
+其中 83 个列入发现，13 个明确排除，19 个待审。逐项策略与原因以路由声明为准。
+
+明确排除的 13 项包括以下操作。
+
+- `/health` 和 `/v1/mcp-info` 两个开放入口。
+- 桌面听写的连接读取与默认语音模型设置、返回完整凭据的单个供应商编辑读取。
+- 原生选择目录、打开日志目录两项本地桌面交互。
 
 - `/v1/user-input/{id}`：`/v1/user-inputs/{id}` 的遗留兼容别名，目录只登记规范路径；
 - `/v1/child-runs/{child_id}/cleanup`：维护占位 stub（回答结构化 not_implemented），无能力可调；
@@ -68,6 +79,9 @@
   占位路由，同样只回答 not_implemented；
 - `GET /v1/threads/{id}/todos`（读）：todos 的读侧与 goal 共用 `thread_plan` 投影，目录以
   `thread_plan` 承载读取、以 `thread_todos_set/clear` 承载写入。
+
+待审的 19 项包括两种链路分析、工作区文件预览、持续目标控制、7 项插件生命周期与外部服务启用、
+8 项 IM 渠道、绑定与登录操作。审批范围和敏感信息边界确认前保持不发布。
 
 ## 非目标（一期不做，后续需求另立）
 
@@ -84,9 +98,10 @@
   method 属于 GET/POST/PATCH/DELETE；按路由族设最小数量断言，防止整族静默缩水。
   由 ark-server 内部类型建模的请求体（如 `UpsertProviderBody`）必须如实标注
   "defined in ark-server, not a contract DTO"，不得指向契约生成物。
-- 路由一致性测试：对注册表中每个 `method+path`（占位符替换为格式合法的哑 id）发起真实请求，
-  断言响应**不是**路由级 404（axum 未匹配返回空体 404；handler 级 404 返回结构化 JSON），
-  防止目录与路由表漂移。
+- `cargo test -p ark-server --lib discovery_tests` 双向检查原始说明和路由声明，拒绝缺失、
+  重复、名称或方法或路径不匹配、遗漏排除原因，以及待审项被错误登记。
+- `cargo test -p ark-server --test mcp_info_surface` 对每个已登记的 `method+path` 发起真实
+  路由请求。空体 404 和 405 都表示未命中对应操作。处理函数返回的结构化业务 404 合法。
 - handler 测试：`/v1/mcp-info` 返回 200、`auth.required` 随 token 配置变化（且配置后受保护路由
   对无 token 请求返回 401，语义闭环）、`version` 为构建版本。
 - 真实运行时自测（2026-11-01，本地确定性模型，无凭据）：对 live `arkd` 执行 35 项端到端检查
