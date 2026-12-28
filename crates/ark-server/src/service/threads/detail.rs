@@ -42,9 +42,9 @@ pub(crate) async fn parent_detail(state: &AppState, id: ThreadId) -> Result<Thre
 }
 
 async fn parent_snapshot(state: &AppState, id: ThreadId) -> Result<ItemSnapshot> {
-    if state.turns.active_for(id).is_none() {
+    if state.turns.dispatched_for(id).is_none() {
         let seed = state.store.read_item_snapshot(id, PARENT_KINDS).await?;
-        if state.turns.active_for(id).is_none() {
+        if state.turns.dispatched_for(id).is_none() {
             return Ok(seed);
         }
         // A turn may register and open a gate while an idle read is queued.
@@ -96,7 +96,7 @@ async fn live_controls(
     id: ThreadId,
     events: &[RuntimeEvent],
 ) -> ThreadRuntimeSnapshot {
-    let Some(active) = state.turns.active_for(id) else {
+    let Some(active) = state.turns.dispatched_for(id) else {
         return ThreadRuntimeSnapshot::default();
     };
     let turn = active.turn_id;
@@ -125,7 +125,12 @@ async fn live_controls(
         approvals = state.gates.pending_approval_ids();
         inputs = state.gates.pending_user_input_ids();
     }
-    if state.turns.active_for(id).map(|current| current.turn_id) != Some(turn) {
+    if state
+        .turns
+        .dispatched_for(id)
+        .map(|current| current.turn_id)
+        != Some(turn)
+    {
         return ThreadRuntimeSnapshot::default();
     }
     snapshot

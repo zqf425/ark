@@ -89,9 +89,10 @@ pub(crate) async fn start_turn_as_at_epoch(
     run_pre_start_hook(state, thread_id, turn_id, &source).await?;
     let attachment_ids =
         crate::service::authorize_turn_attachments(state, thread_id, requested_attachments).await?;
-    let reserved = Reservation::acquire(state, thread_id, turn_id, expected_epoch, None).await?;
+    let mut reserved =
+        Reservation::acquire(state, thread_id, turn_id, expected_epoch, None).await?;
     name_user_thread(state.store.as_ref(), thread_id, &source).await;
-    Ok(reserved.dispatch(state, source, attachment_ids, false))
+    reserved.dispatch(state, source, attachment_ids, false)
 }
 pub(crate) fn validate_turn_text(raw_text: &str) -> ark_common::Result<()> {
     if raw_text.len() > MAX_TURN_TEXT_BYTES {
