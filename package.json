@@ -1,7 +1,7 @@
 {
   "name": "ark",
   "private": true,
-  "version": "0.4.6",
+  "version": "0.4.7",
   "scripts": {
     "check:size": "node scripts/check-code-size.mjs",
     "check:size:changed": "node scripts/check-code-size.mjs --changed",
