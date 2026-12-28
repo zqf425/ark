@@ -536,6 +536,31 @@ describe('useThreadStream turn-end notifications', () => {
     harness = null
   })
 
+  it('deduplicates child toasts across remounts while ingesting new sequences and resumed runs', async () => {
+    const completion = {
+      kind: 'child_completed', thread_id: THREAD_A, seq: 8,
+      child_id: 'worker', label: 'inspect', status: 'completed',
+      notification_id: 'child:worker:resume:0', timestamp: '2026-11-20T00:00:00Z'
+    } as const
+    getThreadMock.mockResolvedValueOnce(detail(THREAD_A, 7, []))
+      .mockResolvedValueOnce(detail(THREAD_B, 7, []))
+      .mockResolvedValueOnce(detail(THREAD_A, 8, []))
+    harness = await mountWithProviders(<Probe threadId={THREAD_A} />)
+    act(() => onEvent?.(completion))
+    expect(harness.host.querySelectorAll('.ark-toast')).toHaveLength(1)
+    await harness.render(<Probe key="other" threadId={THREAD_B} />)
+    act(() => onEvent?.({ ...completion, thread_id: THREAD_B }))
+    expect(harness.host.querySelectorAll('.ark-toast')).toHaveLength(2)
+
+    await harness.render(<Probe key="return" threadId={THREAD_A} />)
+    const revision = useCodeSessionStore.getState().childRunRevision
+    act(() => onEvent?.({ ...completion, seq: 9 }))
+    expect(useCodeSessionStore.getState().childRunRevision).toBe(revision + 1)
+    expect(harness.host.querySelectorAll('.ark-toast')).toHaveLength(2)
+    act(() => onEvent?.({ ...completion, seq: 10, notification_id: 'child:worker:resume:1' }))
+    expect(harness.host.querySelectorAll('.ark-toast')).toHaveLength(3)
+  })
+
   it('a turn_completed frame toasts once with the thread title', async () => {
     seedRail(THREAD_A)
     getThreadMock.mockResolvedValue(detail(THREAD_A, 7, []))

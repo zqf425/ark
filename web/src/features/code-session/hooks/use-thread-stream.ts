@@ -39,6 +39,34 @@ const RAIL_ACTIVITY_EVENT_KINDS: ReadonlySet<RuntimeEvent['kind']> = new Set([
   'turn_aborted'
 ])
 
+// A redelivery may have a fresh sequence after a thread switch or remount.
+// Remember only toast identities, leaving the SSE and child-list cursors alone.
+const displayedCompletions = new Set<string>()
+const MAX_COMPLETION_TOASTS = 200
+
+function notifyChildCompleted(
+  event: Extract<RuntimeEvent, { kind: 'child_completed' }>,
+  pushToast: ReturnType<typeof useToast>['push']
+): void {
+  const key = `${event.thread_id}:${event.notification_id}`
+  if (displayedCompletions.has(key)) return
+  displayedCompletions.add(key)
+  if (displayedCompletions.size > MAX_COMPLETION_TOASTS) {
+    const oldest = displayedCompletions.values().next()
+    if (!oldest.done) displayedCompletions.delete(oldest.value)
+  }
+  const detail = event.summary ?? event.error ?? translateNow('canvas.child.noSummary')
+  const tone = event.status === 'completed' ? 'success' : 'error'
+  pushToast(
+    tone,
+    translateNow('canvas.childRuns.completedToast', {
+      label: event.label,
+      status: translateNow(childCompletionStatusKey(event.status))
+    }),
+    detail
+  )
+}
+
 export function useThreadStream(threadId: ThreadId | null): void {
   const seedItems = useCodeSessionStore((s) => s.seedItems)
   const setThreadRuntime = useCodeSessionStore((s) => s.setThreadRuntime)
@@ -70,7 +98,6 @@ export function useThreadStream(threadId: ThreadId | null): void {
     // One rebuild per subscription: the token bump tears this subscription down
     // anyway, so a second notification in the same backlog must not queue one.
     let rebuildScheduled = false
-    const displayedCompletions = new Set<string>()
     // A load belongs to this thread only. Dropping the previous projection before
     // the first await keeps A's items, turn states and approval/user-input gates
     // off screen while B is loading, so nothing from A can still be answered in
@@ -169,6 +196,7 @@ export function useThreadStream(threadId: ThreadId | null): void {
               if (RAIL_ACTIVITY_EVENT_KINDS.has(event.kind)) {
                 noteThreadActivity(threadId, event.timestamp)
               }
+              if (event.kind === 'child_completed') notifyChildCompleted(event, pushToast)
               // Instant terminal-state toast. The durable timestamp is the
               // shared dedupe key with the list poll (see `turn-end-toast`):
               // whichever surface sees the end first toasts, the other stays
@@ -203,19 +231,6 @@ export function useThreadStream(threadId: ThreadId | null): void {
                 requestStreamReload()
               }
               return
-            }
-            if (event.kind === 'child_completed' && !displayedCompletions.has(event.notification_id)) {
-              displayedCompletions.add(event.notification_id)
-              const detail = event.summary ?? event.error ?? translateNow('canvas.child.noSummary')
-              const tone = event.status === 'completed' ? 'success' : 'error'
-              pushToast(
-                tone,
-                translateNow('canvas.childRuns.completedToast', {
-                  label: event.label,
-                  status: translateNow(childCompletionStatusKey(event.status))
-                }),
-                detail
-              )
             }
           },
           onStatus: (status) => {

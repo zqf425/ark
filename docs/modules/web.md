@@ -101,8 +101,9 @@
   空闲线程因此保持同一条连接；只有真正无字节静默超过阈值才 abort 并从最后 `seq` 重连。注释帧不进入
   reducer，也不改变 `lastSeq`。
 - 回合进行中叠加一条“数据帧看门狗”（45s）：字节看门狗只看传输字节，无法发现“订阅者已被 store 按慢客户端丢弃、连接只剩 keep-alive 注释”的僵尸形态——心跳不断喂狗，前端却再也收不到任何事件，正在运行的回合就此在画布上冻结。因此线程处于活跃回合（`turn_started`/`turn_steered` 置位，终态事件清除）时，只有**解析出的数据帧**才重置该看门狗；超时即主动断开并从最后 `seq` 重连，由 replay 补齐缺口。纯空闲线程（无活跃回合）只有心跳，不启用该看门狗，保持原字节判活行为。订阅建立时若 detail 快照已带活跃回合（中途打开运行中的会话），`turnActive` 初值由 `runtime_snapshot.active_turn` 提供，并在连接打开时就武装该看门狗——该回合的 `turn_started` 在 `since_seq` 之下，永远不会在这条连接上到达。
-- `child_completed` 实时到达时仅按稳定 `notification_id` 去重并显示一次性 toast，同时推进
-  `childRunRevision`；reducer 不在主画布 item 投影保留完成摘要副本，也不维护“最近 50 张”卡片。
+- 页面按父线程 ID 和稳定 `notification_id` 保留最近 200 条已显示的 `child_completed` 提示标识。
+  切换线程或组件重挂后，同一通知以新 `seq` 补投时不重复弹出 toast，恢复执行后的新通知仍会提示。
+  去重只作用于 toast，每个新序号仍推进 `childRunRevision`。reducer 不在主画布 item 投影保留完成摘要副本。
   持久查看统一由右侧 `ChildRunsPanel` 通过 child-runs API 重新读取。wire 中有界的
   `ThreadDetail.child_completions` 仍可供其他客户端使用，但当前 web 不将其恢复成主画布卡片。
 - 子代理监督只由 `child_activity` 与 `child_completed` 驱动刷新，不能因文本 token delta 重复请求
