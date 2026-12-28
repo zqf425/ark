@@ -27,7 +27,7 @@ pub struct ProvidersDocument {
     pub default_speech_model: Option<SpeechModelSelection>,
     /// Migration input for 0.4.6 only. Removed after a successful conversion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub speech_provider: Option<ark_contract::SpeechProvider>,
+    pub speech_provider: Option<Box<ark_contract::SpeechProvider>>,
 }
 
 impl ProvidersDocument {

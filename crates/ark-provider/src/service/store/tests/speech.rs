@@ -581,3 +581,36 @@ fn speech_protocol_rejects_ambiguous_authentication_or_conflicting_full_endpoint
         .upsert(serde_json::from_value(invalid).unwrap(), false)
         .is_err());
 }
+
+#[test]
+fn speech_protocol_recognizes_legacy_chat_formats_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("providers.json");
+    for format in [
+        None,
+        Some("chat"),
+        Some("openai-chat"),
+        Some("chat_completions"),
+    ] {
+        let mut entry =
+            serde_json::to_value(provider("dictation", "https://voice.example/v1")).unwrap();
+        if let Some(name) = format {
+            entry["endpoint_format"] = name.into();
+        } else {
+            entry.as_object_mut().unwrap().remove("endpoint_format");
+        }
+        let original = serde_json::json!({
+            "providers": [entry],
+            "default_speech_model": select("p", "dictation"),
+        })
+        .to_string();
+        fs::write(&path, &original).unwrap();
+        let store = ProviderStore::new(dir.path().to_owned());
+        let speech = store.speech_provider().unwrap().unwrap();
+        assert_eq!(
+            speech.protocol,
+            Some(ark_contract::SpeechProtocol::ChatAudioUrl)
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
+}

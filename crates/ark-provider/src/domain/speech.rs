@@ -5,7 +5,7 @@ use ark_contract::{ProviderEntry, SpeechProtocol, SpeechProvider};
 use std::collections::BTreeMap;
 use url::Url;
 
-use super::validate_model;
+use super::{validate_endpoint_format, validate_model};
 
 pub(crate) fn is_speech_model(entry: &ProviderEntry, model: &str) -> bool {
     entry
@@ -81,7 +81,11 @@ pub(crate) fn protocol(entry: &ProviderEntry, model: &str) -> SpeechProtocol {
         }
         SpeechProtocol::Auto
             if url.ends_with("/chat/completions")
-                || (entry.endpoint_format == "openai_chat" && in_chat_inventory(entry, model)) =>
+                || (in_chat_inventory(entry, model)
+                    && matches!(
+                        validate_endpoint_format(&entry.endpoint_format),
+                        Ok(ark_llm::EndpointFormat::OpenAiChat)
+                    )) =>
         {
             SpeechProtocol::ChatAudioUrl
         }

@@ -26,7 +26,7 @@ pub(super) fn migrate_on_open(path: &Path, document: &mut Document) {
 }
 
 pub(super) fn migrate(document: &mut Document) -> Result<bool> {
-    let Some(legacy) = document.speech_provider.as_ref() else {
+    let Some(legacy) = document.speech_provider.as_deref() else {
         return Ok(false);
     };
     let legacy = normalize_settings(legacy.clone())?;
