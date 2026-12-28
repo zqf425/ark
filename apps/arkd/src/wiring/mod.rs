@@ -152,10 +152,7 @@ pub async fn build(args: &ServeArgs, unattended: bool) -> Result<Wiring> {
     // ---- platform services (design §7.5.4) ----
     let platform = build_platform_services(&paths, &ctx.config, &ctx.roots)?;
     // ---- local plugins (design §7.7) ----
-    let plugins = assemble_plugin_host(&paths, &platform.ui_bus)?;
-    // Detection for an already-enabled plugin runs here rather than inside the
-    // loader: one slow probe per plugin must not delay the first request.
-    plugins.host().revalidate_provision().await;
+    let plugins = assemble_plugin_host(&paths, &platform).await?;
     plugins.http().register_grant(
         "ark.builtin.web",
         env!("CARGO_PKG_VERSION"),
@@ -448,12 +445,26 @@ fn register_builtin_ui_catalog() -> Result<Arc<ark_ui::UiBus>> {
 /// Plugins get no `EventSink`: the platform handle exposes the raw sink, so
 /// handing it over would let a plugin append arbitrary events to any thread.
 /// Nothing in this version needs it, so the field stays `None`.
-fn assemble_plugin_host(
+async fn assemble_plugin_host(
     paths: &RuntimePaths,
-    ui_bus: &Arc<ark_ui::UiBus>,
+    platform: &PlatformServices,
 ) -> Result<crate::plugin_host::PluginRuntime> {
     let plugin_mcp = Arc::new(ark_mcp::McpBus::default());
-    crate::plugin_host::assemble(&paths.data, ui_bus, plugin_mcp, builtin_plugins()?)
+    let plugins = crate::plugin_host::assemble(
+        &paths.data,
+        &platform.ui_bus,
+        plugin_mcp,
+        builtin_plugins()?,
+    )?;
+    plugins.host().revalidate_provision().await;
+    if let Err(error) = platform
+        .mcp
+        .reconcile_plugin_servers(&plugins.host().enabled_provision_servers())
+    {
+        // Unverified plugin entries remain quarantined. Manual servers may still start.
+        tracing::warn!(code=?error.code, "MCP registration reconciliation failed");
+    }
+    Ok(plugins)
 }
 
 /// The plugin implementations this binary compiled in.

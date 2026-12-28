@@ -14,11 +14,13 @@
 //! unusable); with consent the declared installer runs, and any failure lands
 //! on `failed`. The user is the only source of the install consent flag.
 
+mod registrations;
+
 use crate::domain::directory::{CommandDecl, ProvisionSection};
 use ark_common::{ArkError, Result};
-use ark_contract::{McpServerEntry, McpTransportKind, PluginEnableRequest, PluginProvisionView};
+use ark_contract::{PluginEnableRequest, PluginProvisionView};
 use ark_ports::McpServerService;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -111,6 +113,9 @@ pub enum ProvisionState {
     NeedsInstall,
     Enabled,
     Failed,
+    // In-process retry marker. Startup reconciles all non-enabled records
+    // before initial discovery, so the existing "failed" wire state suffices.
+    Withdrawing,
 }
 
 impl ProvisionState {
@@ -119,7 +124,7 @@ impl ProvisionState {
             ProvisionState::Disabled => "disabled",
             ProvisionState::NeedsInstall => "needs_install",
             ProvisionState::Enabled => "enabled",
-            ProvisionState::Failed => "failed",
+            ProvisionState::Failed | ProvisionState::Withdrawing => "failed",
         }
     }
 
@@ -450,31 +455,14 @@ impl ProvisionFlow {
             gate: AsyncMutex::new(()),
             mcp_servers: OnceLock::new(),
         };
-        flow.sync(specs);
+        flow.seed(specs);
         flow
-    }
-
-    /// Replace the declaration set with what the host currently serves.
-    ///
-    /// A plugin that disappeared takes its state with it; one that appeared
-    /// keeps whatever its state file says, so a reinstall does not lose consent.
-    pub fn sync(&self, specs: Vec<ProvisionSpec>) {
-        let mut current = self.lock_specs();
-        let mut states = self.lock_states();
-        let wanted: BTreeSet<String> = specs.iter().map(|spec| spec.plugin_id.clone()).collect();
-        current.retain(|id, _| wanted.contains(id));
-        states.retain(|id, _| wanted.contains(id));
-        for spec in specs {
-            if !states.contains_key(&spec.plugin_id) {
-                states.insert(spec.plugin_id.clone(), StoredState::load(&spec.plugin_dir));
-            }
-            current.insert(spec.plugin_id.clone(), spec);
-        }
     }
 
     /// Re-run detection for every plugin that believes it is enabled, so a
     /// vanished binary downgrades instead of staying a stale success.
     pub async fn revalidate(&self) {
+        let _guard = self.gate.lock().await;
         let specs: Vec<ProvisionSpec> = self.lock_specs().values().cloned().collect();
         for spec in specs {
             let state = self
@@ -491,45 +479,16 @@ impl ProvisionFlow {
             if outcome.success {
                 continue;
             }
-            let next = StoredState {
+            let mut next = StoredState {
                 state: ProvisionState::NeedsInstall,
                 detail: format!("binary missing: {}", outcome.detail),
             };
+            if let Err(error) = self.withdraw(&spec).await {
+                next.state = ProvisionState::Failed;
+                next.detail = error.message;
+            }
             self.persist(&spec, &next);
         }
-    }
-
-    /// Withdraw everything one plugin registered outside its own directory.
-    ///
-    /// Without this an uninstall would leave the declared external MCP server
-    /// registered, and its tools would keep answering for a plugin that is gone.
-    pub async fn teardown(&self, plugin_id: &str) -> Result<()> {
-        let _guard = self.gate.lock().await;
-        let Some(spec) = self.spec_of(plugin_id) else {
-            return Ok(());
-        };
-        let state = self
-            .lock_states()
-            .get(plugin_id)
-            .cloned()
-            .unwrap_or_default();
-        if state.state == ProvisionState::Enabled {
-            if let Some(service) = self.mcp_servers.get() {
-                service
-                    .delete(&spec.section.mcp_server.id)
-                    .await
-                    .map_err(|err| {
-                        ArkError::store(format!(
-                            "cannot withdraw mcp server {}: {}",
-                            spec.section.mcp_server.id, err.message
-                        ))
-                        .with_detail("plugin_mcp_server_withdraw_failed")
-                    })?;
-            }
-        }
-        self.lock_specs().remove(plugin_id);
-        self.lock_states().remove(plugin_id);
-        Ok(())
     }
 
     /// Attach the registry the declared MCP server is registered into.
@@ -564,6 +523,12 @@ impl ProvisionFlow {
         // One flow at a time: the declared installer must not run twice because
         // the user double-clicked, and the persisted state must not interleave.
         let _guard = self.gate.lock().await;
+        if self.withdrawing(plugin_id) {
+            return Err(
+                ArkError::conflict("retry the previous MCP withdrawal before enabling")
+                    .with_detail("plugin_mcp_server_withdraw_failed"),
+            );
+        }
         let spec = self.spec_of(plugin_id).ok_or_else(|| {
             ArkError::validation(format!("plugin {plugin_id} declares no provision section"))
         })?;
@@ -575,6 +540,11 @@ impl ProvisionFlow {
             .await;
         if detect.success {
             return self.register(spec).await;
+        }
+
+        if self.is_enabled(plugin_id) {
+            self.withdraw(spec).await?;
+            self.persist(spec, &StoredState::default());
         }
 
         // 2) Missing tool without consent: the plugin stays unusable.
@@ -615,47 +585,6 @@ impl ProvisionFlow {
 
         // 5) Register the declared MCP server.
         self.register(spec).await
-    }
-
-    /// Upsert the declared external MCP server; success enables the plugin.
-    async fn register(&self, spec: &ProvisionSpec) -> Result<PluginProvisionView> {
-        let Some(service) = self.mcp_servers.get() else {
-            let state = StoredState {
-                state: ProvisionState::Failed,
-                detail: "mcp server registry is not attached in this build".to_string(),
-            };
-            self.persist(spec, &state);
-            return Ok(self.view(spec, state));
-        };
-        let entry = McpServerEntry {
-            id: spec.section.mcp_server.id.clone(),
-            transport: McpTransportKind::Stdio,
-            enabled: true,
-            command: Some(spec.section.mcp_server.command.clone()),
-            args: spec.section.mcp_server.args.clone(),
-            env: Default::default(),
-            url: None,
-            headers: Default::default(),
-            allow_tools: spec.section.mcp_server.allow_tools.clone(),
-        };
-        match service.upsert(entry).await {
-            Ok(_) => {
-                let state = StoredState {
-                    state: ProvisionState::Enabled,
-                    detail: String::new(),
-                };
-                self.persist(spec, &state);
-                Ok(self.view(spec, state))
-            }
-            Err(err) => {
-                let state = StoredState {
-                    state: ProvisionState::Failed,
-                    detail: format!("mcp registration failed: {}", err.message),
-                };
-                self.persist(spec, &state);
-                Ok(self.view(spec, state))
-            }
-        }
     }
 
     /// Blocking subprocess work stays off the async workers.
@@ -701,6 +630,18 @@ impl ProvisionFlow {
         self.lock_specs().get(plugin_id).cloned()
     }
 
+    fn is_enabled(&self, plugin_id: &str) -> bool {
+        self.lock_states()
+            .get(plugin_id)
+            .is_some_and(|s| s.state == ProvisionState::Enabled)
+    }
+
+    fn withdrawing(&self, plugin_id: &str) -> bool {
+        self.lock_states()
+            .get(plugin_id)
+            .is_some_and(|s| s.state == ProvisionState::Withdrawing)
+    }
+
     fn lock_specs(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, ProvisionSpec>> {
         self.specs.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -711,4 +652,4 @@ impl ProvisionFlow {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

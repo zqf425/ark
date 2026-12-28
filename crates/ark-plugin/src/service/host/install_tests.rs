@@ -397,6 +397,29 @@ async fn uninstalling_a_dependency_withdraws_its_dependent() {
 }
 
 #[tokio::test]
+async fn ownership_dependency_loss_tears_down_the_dependent_server() {
+    let fixture = Fixture::new();
+    let base = fixture.write_source(BASE, "base");
+    let mut declaration: serde_json::Value = serde_json::from_str(DEPENDENT).unwrap();
+    declaration["provision"] = serde_json::json!({
+        "detect":{"command":"test-tool"}, "install":{"command":"npm"},
+        "mcp_server":{"id":"test-tool","command":"test-tool"}
+    });
+    let dependent = fixture.write_source(&declaration.to_string(), "dependent");
+    std::fs::write(
+        dependent.join("provision-state.json"),
+        r#"{"state":"enabled"}"#,
+    )
+    .unwrap();
+    fixture.host.install(&base).await.unwrap();
+    fixture.host.install(&dependent).await.unwrap();
+    let service = Arc::new(crate::service::provision::tests::FakeMcp::new());
+    fixture.host.attach_mcp_servers(service.clone());
+    fixture.host.uninstall("ark.test.base").await.unwrap();
+    assert_eq!(service.deletes.lock().unwrap().as_slice(), ["test-tool"]);
+}
+
+#[tokio::test]
 async fn a_host_registered_builtin_serves_a_matching_directory() {
     let fixture = Fixture::with_builtins(builtin_registry());
     let source = fixture.write_source(BUILTIN, "ark.test.builtin");

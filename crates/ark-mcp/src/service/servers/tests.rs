@@ -367,6 +367,171 @@ fn upserting_the_same_id_updates_in_place() {
 }
 
 #[test]
+fn ownership_rejects_changes_when_the_file_no_longer_matches_the_live_table() {
+    let registry = McpServerRegistry::new(temp_dir("ownership-edits"));
+    let entry = stdio_entry("tools", "manual");
+    registry.upsert(entry.clone()).unwrap();
+    let foreign = json!({"version":1, "servers":[stdio_entry("tools", "different")]}).to_string();
+    std::fs::write(registry.data_path(), &foreign).unwrap();
+    assert!(registry.upsert(entry).is_err());
+    assert!(registry.delete("tools").is_err());
+    assert_eq!(
+        std::fs::read_to_string(registry.data_path()).unwrap(),
+        foreign
+    );
+}
+
+#[test]
+fn ownership_cannot_be_replaced_through_the_user_edit_or_delete_path() {
+    let dir = temp_dir("ownership-user");
+    let path = dir.join("mcp-servers.json");
+    let document = json!({
+        "version": 1, "servers": [],
+        "plugin_servers": [{"plugin_id":"ark.one", "entry":stdio_entry("locked","plugin")}]
+    })
+    .to_string();
+    std::fs::write(&path, &document).unwrap();
+    let registry = McpServerRegistry::new(dir);
+    assert!(registry.upsert(stdio_entry("locked", "manual")).is_err());
+    assert!(registry.delete("locked").is_err());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), document);
+}
+
+#[test]
+fn ownership_legacy_and_manual_secrets_cannot_be_claimed_or_deleted() {
+    let dir = temp_dir("ownership-legacy");
+    let path = dir.join("mcp-servers.json");
+    let mut user = stdio_entry("locked", "manual");
+    user.env.insert("TOKEN".into(), "user-secret".into());
+    user.headers.insert("X-Test".into(), "secret-header".into());
+    let raw = json!({"version":1,"servers":[user]}).to_string();
+    std::fs::write(&path, &raw).unwrap();
+    let registry = McpServerRegistry::new(dir);
+    let wanted = stdio_entry("locked", "plugin");
+    for conflict in [
+        registry.upsert_for_plugin("ark.one", wanted.clone()),
+        registry.delete_for_plugin("ark.one", "locked"),
+    ] {
+        let error = conflict.unwrap_err();
+        assert_eq!(error.code, ark_common::ArkErrorCode::Conflict);
+        assert_eq!(error.detail.as_deref(), Some("mcp_server_owner_conflict"));
+        assert!(!error.message.contains("secret"));
+    }
+    registry
+        .reconcile_plugin_servers(&[("ark.one".into(), wanted)])
+        .unwrap();
+    assert_eq!(registry.entry("locked"), Some(user));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), raw);
+}
+
+#[test]
+fn ownership_is_durable_but_live_authority_requires_the_same_enabled_declaration() {
+    let dir = temp_dir("ownership-restart");
+    let registry = McpServerRegistry::new(dir.clone());
+    let tool = stdio_entry("tool", "command");
+    registry.upsert_for_plugin("ark.one", tool.clone()).unwrap();
+    registry.upsert(stdio_entry("manual", "command")).unwrap();
+    assert!(registry.upsert_for_plugin("ark.two", tool.clone()).is_err());
+    assert!(registry.delete_for_plugin("ark.two", "tool").is_err());
+    let reloaded = McpServerRegistry::new(dir.clone());
+    assert_eq!(reloaded.enabled_entries().len(), 1);
+    assert!(reloaded.entry("tool").is_none());
+    reloaded
+        .reconcile_plugin_servers(&[("ark.one".into(), tool.clone())])
+        .unwrap();
+    assert_eq!(reloaded.enabled_entries().len(), 2);
+    assert_eq!(reloaded.entry("tool"), Some(tool));
+    assert!(reloaded.delete("tool").is_err());
+    assert!(reloaded.delete_for_plugin("ark.two", "tool").is_err());
+    let changed = stdio_entry("tool", "different");
+    reloaded
+        .reconcile_plugin_servers(&[("ark.one".into(), changed)])
+        .unwrap();
+    let final_registry = McpServerRegistry::new(dir);
+    assert_eq!(final_registry.list().servers.len(), 1);
+    assert_eq!(final_registry.list().servers[0].id, "manual");
+}
+
+#[test]
+fn ownership_is_atomic_when_two_plugins_claim_the_same_id() {
+    let registry = Arc::new(McpServerRegistry::new(temp_dir("ownership-race")));
+    let barrier = Arc::new(std::sync::Barrier::new(2));
+    let handles = ["ark.one", "ark.two"].map(|name| {
+        let registry = registry.clone();
+        let barrier = barrier.clone();
+        std::thread::spawn(move || {
+            barrier.wait();
+            (
+                name,
+                registry.upsert_for_plugin(name, stdio_entry("shared", name)),
+            )
+        })
+    });
+    let results = handles.map(|handle| handle.join().unwrap());
+    assert_eq!(
+        results.iter().filter(|(_, result)| result.is_ok()).count(),
+        1
+    );
+    let (owner, _) = results.iter().find(|(_, result)| result.is_ok()).unwrap();
+    assert_eq!(
+        registry.entry("shared").unwrap().command.as_deref(),
+        Some(*owner)
+    );
+    registry
+        .upsert_for_plugin(owner, stdio_entry("shared", "updated"))
+        .unwrap();
+    registry.delete_for_plugin(owner, "shared").unwrap();
+    registry.delete_for_plugin(owner, "shared").unwrap();
+    assert!(registry.list().servers.is_empty());
+}
+
+#[test]
+fn ownership_never_overwrites_unreadable_or_conflicting_records() {
+    let dir = temp_dir("ownership-corrupt");
+    let path = dir.join("mcp-servers.json");
+    let entry = stdio_entry("same", "local");
+    let duplicate = json!({
+        "servers":[entry],
+        "plugin_servers":[{"plugin_id":"ark.one","entry":entry}]
+    })
+    .to_string();
+    for raw in ["{", &duplicate, r#"{"version":42,"servers":[]}"#] {
+        std::fs::write(&path, raw).unwrap();
+        let registry = McpServerRegistry::new(dir.clone());
+        assert!(registry
+            .upsert_for_plugin("ark.one", entry.clone())
+            .is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
+    }
+}
+
+#[test]
+fn ownership_failed_withdrawal_quarantines_only_the_authorized_server_until_retry() {
+    let registry = McpServerRegistry::new(temp_dir("ownership-failure"));
+    registry
+        .upsert_for_plugin("ark.one", stdio_entry("one", "test"))
+        .unwrap();
+    registry.upsert(stdio_entry("manual", "manual")).unwrap();
+    registry
+        .lock()
+        .unwrap()
+        .runtime
+        .insert("one".into(), Runtime::default());
+    let backup = std::fs::read(registry.data_path()).unwrap();
+    std::fs::write(registry.data_path(), "{").unwrap();
+    assert!(registry.delete_for_plugin("ark.two", "one").is_err());
+    assert_eq!(registry.enabled_entries().len(), 2);
+    assert!(registry.delete_for_plugin("ark.one", "one").is_err());
+    assert_eq!(registry.enabled_entries().len(), 1);
+    assert!(registry.entry("one").is_none());
+    assert!(registry.entry("manual").is_some());
+    assert!(!registry.lock().unwrap().runtime.contains_key("one"));
+    std::fs::write(registry.data_path(), backup).unwrap();
+    registry.delete_for_plugin("ark.one", "one").unwrap();
+    assert_eq!(registry.list().servers.len(), 1);
+}
+
+#[test]
 fn an_edit_without_secret_fields_keeps_existing_env_and_headers() {
     let registry = McpServerRegistry::new(temp_dir("preserve-secrets"));
     let mut stored = stdio_entry("safe-edit", "npx");

@@ -4,7 +4,7 @@
 //! [`ark_common::write_json_file`] so the bytes are UTF-8 without a BOM and the
 //! rename is atomic. A BOM in front of a config document is the most common
 //! Windows startup failure in this project, so every read goes through
-//! [`ark_common::read_json_file_opt`], which strips it.
+//! [`ark_common::read_json_file`], which strips it.
 //!
 //! ## Secrets on disk (v1 limitation)
 //!
@@ -13,9 +13,10 @@
 //! them to the GUI (`McpServerView` has no such fields), but a later revision
 //! must move the values into the credential store and keep only references here.
 
-use ark_common::{read_json_file_opt, write_json_file, Result};
+use ark_common::{read_json_file, write_json_file, ArkError, Result};
 use ark_contract::McpServerEntry;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// File name used inside the data directory.
@@ -30,6 +31,29 @@ struct Document {
     version: u32,
     #[serde(default)]
     servers: Vec<McpServerEntry>,
+    // Keep these out of the legacy manual list. A reader that does not
+    // understand ownership must never launch them as unmanaged servers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    plugin_servers: Vec<PluginServer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PluginServer {
+    plugin_id: String,
+    entry: McpServerEntry,
+}
+
+#[derive(Default)]
+pub(super) struct Snapshot {
+    pub entries: Vec<McpServerEntry>,
+    pub owners: BTreeMap<String, String>,
+    // Preserve legacy best-effort reads, but never erase skipped records.
+    partial: bool,
+}
+
+fn unsafe_to_replace() -> ArkError {
+    ArkError::conflict("MCP configuration changed or is unreadable; reload before editing")
+        .with_detail("mcp_server_document_conflict")
 }
 
 /// Read/write handle for `<data_dir>/mcp-servers.json`.
@@ -50,31 +74,64 @@ impl ServerStore {
         &self.path
     }
 
-    /// Load every entry. A missing or unparsable document is an empty config,
-    /// never a startup failure: a corrupt file must not brick the app.
-    ///
-    /// Invalid entries are dropped here instead of failing the whole load, so
-    /// one hand-edited mistake cannot hide every other server.
-    pub(crate) fn load(&self) -> Vec<McpServerEntry> {
-        let document: Document = read_json_file_opt(&self.path).unwrap_or_default();
-        document
-            .servers
-            .into_iter()
-            .filter_map(|entry| crate::domain::server_entry::normalize(entry).ok())
-            .fold(Vec::new(), |mut acc, entry| {
-                // Last definition wins, mirroring upsert semantics.
-                acc.retain(|existing: &McpServerEntry| existing.id != entry.id);
-                acc.push(entry);
-                acc
-            })
+    pub(super) fn load(&self) -> Result<Snapshot> {
+        if !self.path.try_exists()? {
+            return Ok(Snapshot::default());
+        }
+        let document: Document = read_json_file(&self.path).map_err(|_| unsafe_to_replace())?;
+        if document.version > SCHEMA_VERSION {
+            return Err(unsafe_to_replace());
+        }
+        let mut snapshot = Snapshot::default();
+        let mut entries = BTreeMap::new();
+        for entry in document.servers {
+            if let Ok(entry) = crate::domain::server_entry::normalize(entry) {
+                snapshot.partial |= entries.insert(entry.id.clone(), entry).is_some();
+            } else {
+                snapshot.partial = true;
+            }
+        }
+        for server in document.plugin_servers {
+            crate::domain::namespace::validate_plugin_id(&server.plugin_id)
+                .map_err(|_| unsafe_to_replace())?;
+            let entry = crate::domain::server_entry::normalize(server.entry)
+                .map_err(|_| unsafe_to_replace())?;
+            if entries.contains_key(&entry.id) {
+                return Err(unsafe_to_replace());
+            }
+            snapshot.owners.insert(entry.id.clone(), server.plugin_id);
+            entries.insert(entry.id.clone(), entry);
+        }
+        snapshot.entries = entries.into_values().collect();
+        Ok(snapshot)
     }
 
-    /// Persist the full list. Written atomically, so a crash cannot truncate it.
-    pub(crate) fn save(&self, entries: &[McpServerEntry]) -> Result<()> {
-        let document = Document {
+    /// Called under the registry write lock. A stale or corrupt document must
+    /// not become an apparently empty configuration eligible for a new claim.
+    pub(super) fn save(
+        &self,
+        state: &super::State,
+        entries: &[McpServerEntry],
+        owners: &BTreeMap<String, String>,
+    ) -> Result<()> {
+        let disk = self.load()?;
+        if disk.partial || disk.entries != state.entries || disk.owners != state.owners {
+            return Err(unsafe_to_replace());
+        }
+        let mut document = Document {
             version: SCHEMA_VERSION,
-            servers: entries.to_vec(),
+            ..Document::default()
         };
+        for entry in entries {
+            if let Some(plugin_id) = owners.get(&entry.id) {
+                document.plugin_servers.push(PluginServer {
+                    plugin_id: plugin_id.clone(),
+                    entry: entry.clone(),
+                });
+            } else {
+                document.servers.push(entry.clone());
+            }
+        }
         write_json_file(&self.path, &document)
     }
 }
@@ -105,7 +162,7 @@ mod tests {
     fn missing_file_loads_as_empty() {
         let dir = std::env::temp_dir().join(format!("ark-mcp-store-{}", std::process::id()));
         let store = ServerStore::new(&dir);
-        assert!(store.load().is_empty());
+        assert!(store.load().unwrap().entries.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -114,12 +171,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ark-mcp-store-rt-{}", std::process::id()));
         let store = ServerStore::new(&dir);
         let first = entry("jira");
-        store.save(std::slice::from_ref(&first)).unwrap();
+        store
+            .save(
+                &super::super::State::default(),
+                std::slice::from_ref(&first),
+                &BTreeMap::new(),
+            )
+            .unwrap();
 
         let bytes = std::fs::read(store.path()).unwrap();
         assert_ne!(bytes.first(), Some(&0xEF), "file must not start with a BOM");
 
-        let loaded = store.load();
+        let loaded = store.load().unwrap().entries;
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0], first);
         let _ = std::fs::remove_dir_all(&dir);
@@ -132,12 +195,17 @@ mod tests {
         let mut duplicate = entry("dup");
         duplicate.command = Some("node".to_string());
         store
-            .save(&[entry("ok"), entry("bad id"), duplicate, entry("dup")])
+            .save(
+                &super::super::State::default(),
+                &[entry("ok"), entry("bad id"), duplicate, entry("dup")],
+                &BTreeMap::new(),
+            )
             .unwrap();
 
-        let loaded = store.load();
+        let loaded = store.load().unwrap().entries;
         let ids: Vec<&str> = loaded.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(ids, vec!["ok", "dup"]);
+        assert_eq!(ids, vec!["dup", "ok"]);
+        assert_eq!(loaded[0].command.as_deref(), Some("npx"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

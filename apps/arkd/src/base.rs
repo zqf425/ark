@@ -259,6 +259,21 @@ impl McpServerService for McpServerAdapter {
         self.inner.delete(id)
     }
 
+    async fn upsert_for_plugin(
+        &self,
+        plugin_id: &str,
+        entry: McpServerEntry,
+    ) -> Result<McpServerListResponse> {
+        let id = entry.id.trim().to_owned();
+        self.inner.upsert_for_plugin(plugin_id, entry)?;
+        self.inner.synchronize(&id).await?;
+        Ok(self.inner.list())
+    }
+
+    async fn delete_for_plugin(&self, plugin_id: &str, id: &str) -> Result<McpServerListResponse> {
+        self.inner.delete_for_plugin(plugin_id, id)
+    }
+
     async fn test(&self, id: &str) -> McpServerTestResponse {
         self.inner.test(id).await
     }
