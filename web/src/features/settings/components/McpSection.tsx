@@ -10,8 +10,8 @@ import type { McpServerUpsertRequest, McpServerView, McpServerTestResponse, McpT
 import { useI18n, type MessageKey } from '../../../shared/i18n'
 import { translateNow } from '../../../shared/i18n/current'
 import { useMcpServers } from '../hooks/use-mcp'
-import { describeOutcome } from '../api/outcome'
-import { CheckField, Field, SelectField, TextField } from './Field'
+import { describeOutcome } from '../../../shared/api/outcome'
+import { CheckField, Field, SelectField, TextField } from '../../../shared/ui/Field'
 import { LoadError, Notice, SettingsSection, Skeleton } from './SectionShell'
 
 const TRANSPORT_LABEL_KEYS: Record<McpTransportKind, MessageKey> = {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getProviderContextWindow } from '../../settings/api/providers-api'
+import { getProviderContextWindow } from '../../providers'
 
 /** How long a fetched reading may serve as the meter's denominators. */
 const CACHE_TTL_MS = 60_000

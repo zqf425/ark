@@ -1,8 +1,8 @@
+import { useTurnBusy } from '../../code-session'
 import { useState } from 'react'
 import type { GoalControlRequest, PlanView } from '../../../shared/contracts'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
 import { Button } from '../../../shared/ui'
-import { useCodeSessionStore } from '../../code-session/state/store'
 
 const REASONS = new Map<string, MessageKey>([
   ['budget', 'workbench.plan.reason.budget'],
@@ -24,7 +24,7 @@ export function GoalControls({ plan, goal, busy, onWrite }: {
   const { t } = useI18n()
   const run = plan.goal_run
   const [limit, setLimit] = useState(String(run?.max_turns ?? 8))
-  const turnBusy = useCodeSessionStore((s) => Boolean(s.activeTurnId) || s.streamStatus !== 'open')
+  const turnBusy = useTurnBusy()
   const active = run?.status === 'active'
   const resumable = run?.status === 'paused' || run?.status === 'blocked'
   const changed = plan.goal !== goal

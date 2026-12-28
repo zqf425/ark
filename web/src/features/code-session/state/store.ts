@@ -1,22 +1,20 @@
 /**
  * Store composition root for the Code screen.
  *
- * Slices split by concern (design §7.10.2): threads, items/stream, runtime,
- * workbench layout. Components subscribe to a slice and never mutate directly.
+ * Threads, streamed items and runtime commands share one store. The shell
+ * owns layout, so resizing never invalidates conversation selectors.
  */
 import { create } from 'zustand'
 import { createItemsSlice, type ItemsSlice } from './items-slice'
 import { createRuntimeSlice, type RuntimeSlice } from './runtime-slice'
 import { createThreadsSlice, type ThreadsSlice } from './threads-slice'
-import { createWorkbenchSlice, type WorkbenchSlice } from './workbench-slice'
 
-export type CodeSessionStore = ThreadsSlice & ItemsSlice & RuntimeSlice & WorkbenchSlice
+export type CodeSessionStore = ThreadsSlice & ItemsSlice & RuntimeSlice
 
 export const useCodeSessionStore = create<CodeSessionStore>()((...args) => ({
   ...createThreadsSlice(...args),
   ...createItemsSlice(...args),
-  ...createRuntimeSlice(...args),
-  ...createWorkbenchSlice(...args)
+  ...createRuntimeSlice(...args)
 }))
 
-export type { ItemsSlice, RuntimeSlice, ThreadsSlice, WorkbenchSlice }
+export type { ItemsSlice, RuntimeSlice, ThreadsSlice }

@@ -1,6 +1,5 @@
+import { useActiveThreadId, ChildRunsPanel } from '../../code-session'
 import { useI18n } from '../../../shared/i18n'
-import { useCodeSessionStore } from '../../code-session/state/store'
-import { ChildRunsPanel } from '../../code-session/components/ChildRunsPanel'
 
 /**
  * The inspector's subagent tab: the same ChildRunsPanel the parent stream used,
@@ -9,7 +8,7 @@ import { ChildRunsPanel } from '../../code-session/components/ChildRunsPanel'
  */
 export function SubagentsPanel(): JSX.Element {
   const { t } = useI18n()
-  const threadId = useCodeSessionStore((state) => state.activeThreadId)
+  const threadId = useActiveThreadId()
 
   if (!threadId) return <p className="ark-panel__hint">{t('workbench.subagents.noThread')}</p>
   return <ChildRunsPanel threadId={threadId} />

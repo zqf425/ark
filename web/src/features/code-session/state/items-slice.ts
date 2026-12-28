@@ -3,7 +3,6 @@ import type { RuntimeEvent, ThreadId, ThreadItem, ThreadRuntimeSnapshot, ThreadU
 import type { StreamStatus } from '../api/events-api'
 import { applyEvent, emptyItemsState, markApprovalLocally, markUserInputLocally, seedFromItems } from './items-reducer'
 import { cancelUsageRequest, createUsageRequest, seedUsage } from './usage'
-import { indexRounds, roundsFromTurnUsage } from './rounds'
 import type { ItemsSnapshot, LoadStatus, UsageRequest } from './types'
 
 export type ItemsSlice = ItemsSnapshot & {
@@ -30,12 +29,10 @@ export type ItemsSlice = ItemsSnapshot & {
   noteUserInputAnswered: (requestId: string, answer: string) => void
   /** Claim the thread's usage snapshot and return its seq/generation ticket. */
   beginThreadUsage: (threadId: string) => UsageRequest
-  /** Apply a response only when its ticket still owns this thread projection. */
+  /** Commit usage, context and per-turn clocks together. False also covers a rejected owner's cleanup. */
   noteThreadUsage: (usage: ThreadUsageResponse, request: UsageRequest) => boolean
   /** Release a failed or aborted owner without clearing a newer request. */
   cancelThreadUsage: (request: UsageRequest) => void
-  /** Merge per-turn timings monotonically with newer reducer-banked rows. */
-  noteThreadRounds: (response: ThreadUsageResponse) => void
 }
 
 export const createItemsSlice: StateCreator<ItemsSlice, [], [], ItemsSlice> = (set, get) => ({
@@ -102,19 +99,10 @@ export const createItemsSlice: StateCreator<ItemsSlice, [], [], ItemsSlice> = (s
   },
 
   noteThreadUsage: (usage, request) => {
-    let accepted = false
-    set((state) => {
-      const next = seedUsage(state, usage, request)
-      accepted = next !== state
-      return next
-    })
+    const { accepted, state } = seedUsage(get(), usage, request)
+    set(state)
     return accepted
   },
 
-  cancelThreadUsage: (request) => set((state) => cancelUsageRequest(state, request)),
-
-  noteThreadRounds: (response) => set((state) => {
-    const rounds = roundsFromTurnUsage(response, state.rounds)
-    return { rounds, roundIndex: indexRounds(rounds) }
-  })
+  cancelThreadUsage: (request) => set((state) => cancelUsageRequest(state, request))
 })

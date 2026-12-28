@@ -1,11 +1,11 @@
+import { useActiveThreadId, useWorkbenchRevision, workspaceBasename } from '../../code-session'
+import { useLayoutStore } from '../../shell'
 import { useEffect, useRef, useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
 import type { WorkspaceFilePreview } from '../../../shared/contracts'
 import { EmptyState, highlightSource, Markdown } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
-import { useCodeSessionStore } from '../../code-session/state/store'
-import { workspaceBasename } from '../../code-session/components/thread-projects'
 import { getWorkspaceFilePreview } from '../api/workbench-api'
 import { previewModeOf } from '../api/file-dispatch'
 
@@ -15,11 +15,11 @@ function describe(error: unknown): string {
 
 export function FilePanel({ active = true }: { active?: boolean }): JSX.Element {
   const { t } = useI18n()
-  const threadId = useCodeSessionStore((state) => state.activeThreadId)
-  const path = useCodeSessionStore((state) => state.selectedFilePath)
-  const workbenchRevision = useCodeSessionStore((state) => state.workbenchRevision)
+  const threadId = useActiveThreadId()
+  const path = useLayoutStore((state) => state.selectedFilePath)
+  const workbenchRevision = useWorkbenchRevision()
   const panelVisible = active
-  const setActivePanel = useCodeSessionStore((state) => state.setActivePanel)
+  const setActivePanel = useLayoutStore((state) => state.setActivePanel)
   const [file, setFile] = useState<WorkspaceFilePreview | null>(null)
   const [error, setError] = useState<string | null>(null)
   /**

@@ -3,7 +3,9 @@
  * each HTTP snapshot; only samples received while that ticket is in flight are
  * retained for the coverage replay.
  */
-import type { ThreadId, Usage, ThreadUsageResponse } from '../../../shared/contracts'
+import type { RuntimeEvent, ThreadId, Usage, ThreadUsageResponse } from '../../../shared/contracts'
+import { draftRoundIndex, type ItemsDraft } from './items-draft'
+import { appendRound, indexRounds, roundsFromTurnUsage } from './rounds'
 import type { ItemsSnapshot, UsageAggregate, UsageRequest, UsageTailNode, UsageTailSample } from './types'
 
 const sumOptional = (left: number | null, right: number | null): number | null =>
@@ -44,6 +46,28 @@ export function foldUsage(
   }
 }
 
+/** Near-instant rounds produce noisy throughput spikes. */
+const MIN_STREAM_WINDOW_SECONDS = 0.3
+
+/** Fold an uncovered SSE sample and retain its measured time for the same HTTP replay. */
+export function foldUsageEvent(draft: ItemsDraft, event: Extract<RuntimeEvent, { kind: 'usage' }>): void {
+  const window = draft.roundWindow
+  const windowMs = window && window.lastMs >= window.startMs ? window.lastMs - window.startMs : 0
+  const seconds = windowMs / 1000
+  const roundTokensPerSec = seconds >= MIN_STREAM_WINDOW_SECONDS ? event.usage.completion_tokens / seconds : null
+  const durationMs = event.usage.duration_ms != null && event.usage.duration_ms > 0
+    ? event.usage.duration_ms
+    : windowMs
+  const turnId = event.turn_id
+  draft.usage = foldUsage(draft.usage, event.usage, roundTokensPerSec)
+  if (draft.usageRequest) {
+    draft.usageTail = appendUsageTail(draft.usageTail, {
+      seq: event.seq, usage: event.usage, turnId, durationMs, roundTokensPerSec
+    })
+  }
+  draft.rounds = appendRound(draft.rounds, { turnId, durationMs }, draftRoundIndex(draft))
+}
+
 function usageFromResponse(response: ThreadUsageResponse): UsageAggregate {
   const samples = response.samples
   const cacheCountersIncomplete =
@@ -74,7 +98,7 @@ export function createUsageRequest(state: ItemsSnapshot, owner: ThreadId): Usage
   nextUsageGeneration += 1
   return {
     owner,
-    seq: state.lastSeq,
+    seq: Math.max(state.lastSeq, state.usageSeedSeq),
     generation: nextUsageGeneration,
     baseSamples: state.usage?.samples ?? 0
   }
@@ -122,14 +146,14 @@ export function seedUsage(
   state: ItemsSnapshot,
   response: ThreadUsageResponse,
   request: UsageRequest
-): ItemsSnapshot {
-  if (!ownsUsageRequest(state, request)) return state
+): { accepted: boolean; state: ItemsSnapshot } {
+  if (!ownsUsageRequest(state, request)) return { accepted: false, state }
   if (
     response.thread_id !== request.owner ||
     request.seq < state.usageSeedSeq ||
     response.samples < request.baseSamples ||
     (response.last_seq != null && response.last_seq < request.seq)
-  ) return cancelUsageRequest(state, request)
+  ) return { accepted: false, state: cancelUsageRequest(state, request) }
   const tail = replayableUsageTail(state.usageTail, request.seq)
   const coveredSamples = response.samples - request.baseSamples
   const responseSeq = response.last_seq
@@ -143,21 +167,23 @@ export function seedUsage(
   if (usage.activeMs !== null && state.usage?.activeMs != null) {
     usage = { ...usage, activeMs: Math.max(usage.activeMs, state.usage.activeMs) }
   }
-  const responseContextSeq = response.last_context_usage_seq ?? 0
-  const useResponseContext =
-    response.last_context_usage != null && responseContextSeq >= state.contextUsageSeq
-  return {
+  const rounds = roundsFromTurnUsage(response, state.rounds, remaining)
+  const next: ItemsSnapshot = {
     ...state,
     usage,
-    contextUsage: useResponseContext ? response.last_context_usage ?? null : state.contextUsage,
-    contextUsageSeq: useResponseContext
-      ? Math.max(state.contextUsageSeq, responseContextSeq)
-      : state.contextUsageSeq,
+    rounds,
+    roundIndex: indexRounds(rounds),
     usageTurns: Math.max(state.usageTurns ?? 0, response.turns),
     usageRequest: null,
     usageTail: null,
-    usageSeedSeq: Math.max(state.usageSeedSeq, request.seq)
+    usageSeedSeq: responseSeq ?? request.seq
   }
+  const contextSeq = response.last_context_usage_seq ?? 0
+  if (response.last_context_usage && contextSeq > state.contextUsageSeq) {
+    next.contextUsage = response.last_context_usage
+    next.contextUsageSeq = contextSeq
+  }
+  return { accepted: true, state: next }
 }
 
 /** Release a failed/aborted request without letting it clear a newer owner. */

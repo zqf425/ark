@@ -27,8 +27,7 @@ import {
   sameItemContent,
   type ItemsDraft
 } from './items-draft'
-import { appendUsageTail, foldUsage, usageTailHasSeq } from './usage'
-import { appendRound } from './rounds'
+import { foldUsageEvent, usageTailHasSeq } from './usage'
 import { projectToolCall, projectUserInput } from './item-projection'
 import type { CompactionNotice, ItemsSnapshot, PendingApproval, PendingUserInput } from './types'
 
@@ -82,13 +81,6 @@ function foldToolCall(
   upsertItem(draft, projectToolCall(event, currentItem(draft, id)))
 }
 
-/**
- * Streaming windows shorter than this are too noisy for a tok/s readout: a
- * near-instant round would otherwise print absurd spikes. Rounds below the
- * threshold simply show no speed.
- */
-const MIN_STREAM_WINDOW_SECONDS = 0.3
-
 /** Epoch ms of a runtime event timestamp (ISO 8601 from the wire). */
 function eventMs(timestamp: string): number {
   return Date.parse(timestamp)
@@ -117,7 +109,7 @@ function changePendingGateCount(draft: ItemsDraft, turnId: TurnId, delta: 1 | -1
 }
 
 /** Bank active wall time before advancing the anchor; gate waits never accrue. */
-function advanceActiveClock(draft: ItemsDraft, turnId: TurnId, timestamp: string): void {
+function advanceActiveClock(draft: ItemsDraft, turnId: TurnId, timestamp: string, covered: boolean): void {
   const at = eventMs(timestamp)
   if (!Number.isFinite(at)) return
   const state = currentTurnState(draft, turnId)
@@ -125,7 +117,9 @@ function advanceActiveClock(draft: ItemsDraft, turnId: TurnId, timestamp: string
     ensureRound(draft, turnId)
     const anchors = draftTurnLastEventAt(draft)
     const previous = anchors[turnId]
-    if (previous != null && at > previous && !turnHasPendingGate(draft, turnId)) {
+    // The HTTP clock already includes these intervals. Keep advancing the
+    // anchor so the first uncovered frame only banks the new interval.
+    if (!covered && previous != null && at > previous && !turnHasPendingGate(draft, turnId)) {
       const position = (draft.roundIndex ?? draft.base.roundIndex)[turnId]!
       const round = draft.rounds[position]!
       draft.rounds = draft.rounds.slice()
@@ -350,7 +344,8 @@ export function applyEvent(state: ItemsSnapshot, event: RuntimeEvent): ItemsSnap
   if (WORKBENCH_EVENT_KINDS.has(event.kind)) draft.workbenchRevision += 1
   // Bank active time before moving the anchor. Gate-resolution frames resume
   // from their own timestamp; thread-scoped events carry no turn clock.
-  if ('turn_id' in event) advanceActiveClock(draft, event.turn_id, event.timestamp)
+  const covered = event.seq <= state.usageSeedSeq
+  if ('turn_id' in event) advanceActiveClock(draft, event.turn_id, event.timestamp, covered)
 
   switch (event.kind) {
     case 'thread_created':
@@ -382,7 +377,7 @@ export function applyEvent(state: ItemsSnapshot, event: RuntimeEvent): ItemsSnap
     case 'turn_started': {
       draft.activeTurnId = event.turn_id
       setTurn(draft, event.turn_id, 'running')
-      advanceActiveClock(draft, event.turn_id, event.timestamp)
+      advanceActiveClock(draft, event.turn_id, event.timestamp, covered)
       // Seed the round boundary so a first round without visible deltas
       // still measures from the turn start when its `usage` lands.
       draft.roundWindow = { startMs: eventMs(event.timestamp), lastMs: eventMs(event.timestamp) }
@@ -531,43 +526,17 @@ export function applyEvent(state: ItemsSnapshot, event: RuntimeEvent): ItemsSnap
       return commitDraft(draft)
     }
 
-    case 'usage': {
-      // tok/s pairs the round's provider-reported completion tokens with the
-      // window measured from its own deltas; both are dropped afterwards so a
-      // round without visible streaming shows no speed instead of a stale one.
-      const window = draft.roundWindow
-      const seconds = window ? (window.lastMs - window.startMs) / 1000 : 0
-      const tokensPerSec =
-        window && seconds >= MIN_STREAM_WINDOW_SECONDS ? event.usage.completion_tokens / seconds : null
-      draft.usage = foldUsage(draft.usage, event.usage, tokensPerSec)
-      if (draft.usageRequest) {
-        draft.usageTail = appendUsageTail(draft.usageTail, {
-          seq: event.seq,
-          usage: event.usage,
-          roundTokensPerSec: tokensPerSec
-        })
-      }
-      // The same event closes one model round: record its duration (the
-      // provider-measured value when present, the client window otherwise)
-      // so the turn total covers rounds even before the next HTTP refresh.
-      const measuredMs =
-        event.usage.duration_ms != null && event.usage.duration_ms > 0
-          ? event.usage.duration_ms
-          : window && window.lastMs >= window.startMs
-            ? window.lastMs - window.startMs
-            : 0
-      draft.rounds = appendRound(
-        draft.rounds,
-        { turnId: event.turn_id, durationMs: measuredMs },
-        draftRoundIndex(draft)
-      )
+    case 'usage':
+      // A covered call still closes its window. A late sample belongs to an earlier one.
+      if (!covered) foldUsageEvent(draft, event)
       if (!latePendingUsage) resetDeltaWindow(draft)
       return commitDraft(draft)
-    }
 
     case 'context_usage':
-      draft.contextUsage = event.context
-      draft.contextUsageSeq = event.seq
+      if (event.seq > draft.contextUsageSeq) {
+        draft.contextUsage = event.context
+        draft.contextUsageSeq = event.seq
+      }
       return commitDraft(draft)
 
     case 'goal_run_updated':

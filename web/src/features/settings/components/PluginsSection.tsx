@@ -9,7 +9,6 @@
  */
 import { useEffect, useState } from 'react'
 import type {
-  CapabilitiesResponse,
   PluginHostReport,
   PluginProvisionView
 } from '../../../shared/contracts'
@@ -20,14 +19,14 @@ import {
   activatePlugin,
   deactivatePlugin,
   enablePlugin,
-  getCapabilities,
   getPluginsReport,
   getToolsReport,
   installPlugin,
   reloadPlugin,
   uninstallPlugin
 } from '../api/runtime-plugins-api'
-import { TextField } from './Field'
+import { refreshCapabilities, useCapabilities } from '../../runtime'
+import { TextField } from '../../../shared/ui/Field'
 import { Notice, SettingsSection, Skeleton } from './SectionShell'
 
 type Loadable<T> = { data: T | null; error: string | null }
@@ -154,7 +153,7 @@ export function PluginsSection(): JSX.Element {
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [pendingUninstall, setPendingUninstall] = useState<string | null>(null)
-  const capabilities = useDiagnostics<CapabilitiesResponse>(getCapabilities)
+  const capabilities = useCapabilities()
   const plugins = useDiagnostics<PluginHostReport>(getPluginsReport, [refreshKey])
   const tools = useDiagnostics<RuntimeToolsReport>(getToolsReport, [refreshKey])
 
@@ -176,6 +175,7 @@ export function PluginsSection(): JSX.Element {
       setActionError(error instanceof Error ? error.message : String(error))
     } finally {
       setBusy(null)
+      void refreshCapabilities()
     }
   }
 
@@ -305,7 +305,10 @@ export function PluginsSection(): JSX.Element {
                         <PluginProvisionBlock
                           pluginId={plugin.id}
                           initial={plugin.provision}
-                          onChanged={() => setRefreshKey((key) => key + 1)}
+                          onChanged={() => {
+                            setRefreshKey((key) => key + 1)
+                            void refreshCapabilities()
+                          }}
                         />
                       ) : null}
                     </div>

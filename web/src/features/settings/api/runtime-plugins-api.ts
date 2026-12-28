@@ -5,18 +5,12 @@
  * its own (design §7.10.2).
  */
 import type {
-  CapabilitiesResponse,
   PluginEnableRequest,
   PluginHostReport,
   PluginProvisionView
 } from '../../../shared/contracts'
 import type { RuntimeToolsReport } from '../../../shared/contracts'
 import { del, get, post } from '../../../shared/api/client'
-
-/** `GET /v1/runtime/capabilities`. */
-export function getCapabilities(signal?: AbortSignal): Promise<CapabilitiesResponse> {
-  return get<CapabilitiesResponse>('/v1/runtime/capabilities', signal ? { signal } : {})
-}
 
 /** `GET /v1/runtime/plugins`. */
 export function getPluginsReport(signal?: AbortSignal): Promise<PluginHostReport> {

@@ -15,7 +15,7 @@ import { Button, useToast } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import type { ImWeixinLoginStatus } from '../../../shared/contracts'
 import { useIm } from '../hooks/use-im'
-import { describeOutcome } from '../api/outcome'
+import { describeOutcome } from '../../../shared/api/outcome'
 import { Notice, Skeleton } from './SectionShell'
 
 const LOGIN_POLL_INTERVAL_MS = 2000

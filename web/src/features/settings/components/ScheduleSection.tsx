@@ -10,34 +10,32 @@
  * which is the same selection path the thread list uses. A row whose run left no
  * thread shows the absence instead of a dead button.
  */
+import { selectThread } from '../../code-session'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, EmptyState, useToast } from '../../../shared/ui'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
 import type { ApplyResult, ScheduleKind, ScheduledTask } from '../../../shared/contracts'
-import { useCodeSessionStore } from '../../code-session/state/store'
-import { useViewStore } from '../../workbench/state/view-slice'
+import { useViewStore } from '../../shell'
 import type { SettingsApi } from '../hooks/use-settings'
-import type { ProvidersApi } from '../hooks/use-providers'
+import { type ProvidersApi } from '../../providers'
 import { toModelProviderGroups } from '../../../shared/model-provider-menu'
-import { useSchedules } from '../hooks/use-schedules'
-import { describeOutcome, type Outcome } from '../api/outcome'
-import { CheckField } from './Field'
-import { LoadError, Notice, SettingsSection, Skeleton } from './SectionShell'
-import { ScheduleForm } from './ScheduleForm'
 import {
+  useSchedules,
+  ScheduleForm,
   SCHEDULE_KIND_LABEL_KEYS,
   describeNextRun,
   describeSchedule,
-  formatLocalStamp
-} from './schedule-cadence'
-import {
+  formatLocalStamp,
   buildCreateRequest,
   buildUpdateRequest,
   draftFromTask,
   emptyScheduleDraft,
   isUpdateEmpty,
   type ScheduleDraft
-} from './schedule-form'
+} from '../../schedules'
+import { describeOutcome, type Outcome } from '../../../shared/api/outcome'
+import { CheckField } from '../../../shared/ui/Field'
+import { LoadError, Notice, SettingsSection, Skeleton } from './SectionShell'
 
 /** Mirrors `MAX_SCHEDULED_TASKS`; the runtime is still the authority that rejects. */
 const SCHEDULE_LIMIT = 100
@@ -159,7 +157,6 @@ export function ScheduleSection({ settings, providers }: { settings: SettingsApi
       }
     : undefined
   // Same selection the thread list uses; the app view switch then shows it.
-  const selectThread = useCodeSessionStore((state) => state.setActiveThread)
   const setView = useViewStore((state) => state.setView)
 
   const [draft, setDraft] = useState<ScheduleDraft | null>(null)

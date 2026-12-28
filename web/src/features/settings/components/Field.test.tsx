@@ -10,7 +10,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { installBrowserStubs, mountWithProviders, type ReactHarness } from '../../../shared/testing/react-harness'
-import { TextField } from './Field'
+import { TextField } from '../../../shared/ui/Field'
 
 describe('TextField (revealable secret)', () => {
   let harness: ReactHarness | null = null

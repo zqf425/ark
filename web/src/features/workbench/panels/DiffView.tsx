@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useI18n } from '../../../shared/i18n'
-import { diffLineCounts, parseUnifiedDiff } from './diff-lines'
+import { diffLineCounts, parseUnifiedDiff } from '../../workspace'
 import './diff-view.css'
 
 /**

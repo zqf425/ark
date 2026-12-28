@@ -76,6 +76,19 @@ export const CONSOLE_MESSAGES = {
     'Describe the goal; ark reads code, edits files and runs tests. You can take over anytime.'
   ],
   'console.new.failed': ['创建任务失败', 'Could not create the task'],
+  'console.new.lost': ['连接中断，无法确认送达', 'Connection lost. Delivery is uncertain.'],
+  'console.new.conflict': ['启动请求发生冲突', 'The start request conflicted with another operation.'],
+  'console.new.serverError': ['服务器返回启动错误', 'The server reported a start error.'],
+  'console.new.check.unknown': ['暂时无法核对原会话。再次发送只会重新查询。', 'Could not verify the session. Send again to check it without resending.'],
+  'console.new.check.active': ['原会话仍在运行，已暂停重试。', 'The session is running. Retry is paused.'],
+  'console.new.check.recorded': ['原会话已有记录，请打开核对。', 'The session has activity. Open it to check what ran.'],
+  'console.new.check.empty': ['暂未查到执行记录，已保留原会话和草稿。', 'No activity found yet. Your session and draft are preserved.'],
+  'console.new.confirmRetry': [
+    '我已核对，允许再次发送时在原会话重试相同内容、附件和设置。服务重启或回执过期可能导致重复执行。',
+    'I checked the session. Allow Send to retry the same text, files and settings there. A server restart or expired receipt may cause duplicate execution.'
+  ],
+  'console.new.inspect': ['查看原会话', 'Open session'],
+  'console.new.detach': ['保留原会话，下次发送新建任务', 'Keep session and start fresh on next send'],
   'console.new.recentHint': ['发送后进入会话画布，可随时接管。', 'Sending opens the session canvas; you can take over anytime.'],
 
   /* changes review */

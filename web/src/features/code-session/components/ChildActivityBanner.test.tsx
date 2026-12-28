@@ -6,6 +6,7 @@
  * chatting. Both read the same per-thread child-runs list; clicking a banner
  * row opens the inspector's subagents panel.
  */
+import { useLayoutStore } from '../../shell'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChildRunListResponse, ChildRunSummary } from '../../../shared/contracts'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
@@ -101,14 +102,14 @@ describe('ChildActivityBanner', () => {
 
   it('opens the subagents panel on click', async () => {
     const thread = freshThread()
-    useCodeSessionStore.setState({ activePanel: 'changes', rightCollapsed: true })
+    useLayoutStore.setState({ activePanel: 'changes', rightCollapsed: true })
     listMock.mockResolvedValue(response([child('04', '调研竞品')]))
     const h = await mount(<ChildActivityBanner threadId={thread} />)
     await settle()
     const row = h.host.querySelector<HTMLButtonElement>('.ark-childbanner__row')!
     row.click()
     await settle()
-    const state = useCodeSessionStore.getState()
+    const state = useLayoutStore.getState()
     expect(state.activePanel).toBe('subagents')
     expect(state.rightCollapsed).toBe(false)
   })

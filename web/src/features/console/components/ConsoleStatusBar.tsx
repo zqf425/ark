@@ -4,17 +4,15 @@
  * no build constants, no invented telemetry. Context fill has a single home in
  * the composer's context ring, so the bar deliberately does not repeat it.
  */
+import { useRuntimeVersion, useRuntimeStatusLabels } from '../../code-session'
 import { useI18n } from '../../../shared/i18n'
-import { useCodeSessionStore } from '../../code-session/state/store'
-import { useRuntimeStatusLabels } from '../../code-session/hooks/use-runtime-status-labels'
-import { useViewStore } from '../../workbench/state/view-slice'
+import { useViewStore } from '../../shell'
 import type { ConsoleMeta } from '../hooks/use-console-meta'
 
 export function ConsoleStatusBar({ meta }: { meta: ConsoleMeta }): JSX.Element {
   const { t } = useI18n()
   const { online, refreshLabel, refresh } = useRuntimeStatusLabels()
-  const runtimeVersion = useCodeSessionStore((s) => s.runtimeVersion)
-  const healthVersion = useCodeSessionStore((s) => s.healthVersion)
+  const version = useRuntimeVersion()
   const setCommandOpen = useViewStore((s) => s.setCommandOpen)
 
   const onlineLabelText = online === 'online'
@@ -28,15 +26,13 @@ export function ConsoleStatusBar({ meta }: { meta: ConsoleMeta }): JSX.Element {
       ? 'console-dot--warn'
       : ''
 
-  const version = runtimeVersion ?? healthVersion
-
   return (
     <footer className="console-status">
       <div className="console-status__group">
         <button
           type="button"
           className="console-status__button console-status__ok"
-          onClick={() => void refresh()}
+          onClick={() => { void refresh(); meta.refresh() }}
           title={refreshLabel}
           aria-label={refreshLabel}
         >

@@ -6,9 +6,9 @@
  * same cached per-thread list (`useChildActivity`); a row click opens the
  * inspector's subagents panel, where abort/steer/resume already live.
  */
+import { useLayoutStore } from '../../shell'
 import type { ChildRunSummary } from '../../../shared/contracts'
 import { useI18n } from '../../../shared/i18n'
-import { useCodeSessionStore } from '../state/store'
 import { isActiveChildRun, useChildActivity } from '../hooks/use-child-activity'
 import { useClockTick } from './use-clock-tick'
 import { useDurationFormat } from '../hooks/use-duration-words'
@@ -49,7 +49,7 @@ export function ChildActivityBanner({ threadId }: { threadId: string }): JSX.Ele
   const active = (runs ?? []).filter(isActiveChildRun)
   // One tick per second, only while something is actually active.
   const nowMs = useClockTick(active.length > 0)
-  const openPanel = useCodeSessionStore((s) => s.openPanel)
+  const openPanel = useLayoutStore((s) => s.openPanel)
   if (active.length === 0) return null
   const open = (): void => openPanel('subagents')
   return (

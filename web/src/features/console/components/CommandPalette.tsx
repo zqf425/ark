@@ -5,11 +5,11 @@
  * open and the list uses listbox/option semantics. Every label is catalog copy;
  * every action only moves layout state or selects a thread (no hidden fetches).
  */
+import { useActiveThreadId, useSessionThreads, selectThread } from '../../code-session'
+import { useLayoutStore, useViewStore } from '../../shell'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../../shared/i18n'
 import { BrandMark, Icon } from '../../../shared/ui'
-import { useCodeSessionStore } from '../../code-session/state/store'
-import { useViewStore } from '../../workbench/state/view-slice'
 
 type Command = {
   id: string
@@ -24,10 +24,9 @@ export function CommandPalette(): JSX.Element | null {
   const open = useViewStore((s) => s.commandOpen)
   const setOpen = useViewStore((s) => s.setCommandOpen)
   const setView = useViewStore((s) => s.setView)
-  const threads = useCodeSessionStore((s) => s.threads)
-  const activeThreadId = useCodeSessionStore((s) => s.activeThreadId)
-  const setActiveThread = useCodeSessionStore((s) => s.setActiveThread)
-  const toggleRight = useCodeSessionStore((s) => s.toggleRight)
+  const threads = useSessionThreads()
+  const activeThreadId = useActiveThreadId()
+  const toggleRight = useLayoutStore((s) => s.toggleRight)
 
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
@@ -60,10 +59,10 @@ export function CommandPalette(): JSX.Element | null {
         ? t('console.top.running')
         : thread.updated_at.slice(0, 10),
       run: () => {
-        setActiveThread(thread.thread_id)
+        selectThread(thread.thread_id)
         setView('code')
       }
-    })), [threads, activeThreadId, t, setActiveThread, setView])
+    })), [threads, activeThreadId, t, setView])
 
   const trimmed = query.trim().toLowerCase()
   const matches = (command: Command): boolean =>

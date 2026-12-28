@@ -65,7 +65,7 @@ export type RoundWindow = {
 /** One owner ticket for an in-flight thread usage snapshot. */
 export type UsageRequest = {
   owner: ThreadId
-  /** Store watermark captured before the HTTP request started. */
+  /** Minimum acceptable coverage from the stream and the last usage snapshot. */
   seq: number
   /** Monotonic across thread switches and detail reloads. */
   generation: number
@@ -76,6 +76,8 @@ export type UsageRequest = {
 /** Live samples retained only while their snapshot owner is in flight. */
 export type UsageTailSample = {
   seq: number
+  turnId: TurnId
+  durationMs: number
   usage: Usage
   roundTokensPerSec: number | null
 }
@@ -175,7 +177,7 @@ export type ItemsSnapshot = {
   usageRequest: UsageRequest | null
   /** Samples received after `usageRequest.seq`, discarded when the owner settles. */
   usageTail: UsageTailNode | null
-  /** Highest request watermark incorporated by an HTTP usage seed. */
+  /** Log prefix covered by HTTP usage, independent of the transcript cursor. */
   usageSeedSeq: number
   /** Newest runtime-estimated request composition; never provider billing data. */
   contextUsage: ContextUsage | null

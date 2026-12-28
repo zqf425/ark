@@ -1,11 +1,17 @@
+import { useActiveThreadId, useWorkbenchRevision } from '../../code-session'
 import { useEffect, useRef, useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
 import type { GoalControlRequest, PlanView, TodoEntry, TodoStatus } from '../../../shared/contracts'
 import { Button, EmptyState, useToast } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
-import { useCodeSessionStore } from '../../code-session/state/store'
-import { clearGoal, controlGoal, getPlan, updateGoal, updateTodos } from '../api/workbench-api'
+import {
+  clearGoal,
+  controlGoal,
+  getPlan,
+  updateGoal,
+  updateTodos
+} from '../../plans'
 import { GoalControls } from './GoalControls'
 import { adoptServerGoal, beginPlanFetch, isLatestPlanRequest, isPlanOwner, resetPlanOwnership, shouldApplyPlanResponse, type PlanOwnership } from './plan-ownership'
 
@@ -27,8 +33,8 @@ const NO_OWNER: PlanOwnership = { owner: null, serverGoal: '', generation: 0 }
 
 export function PlanPanel({ active = true }: { active?: boolean }): JSX.Element {
   const { t } = useI18n()
-  const threadId = useCodeSessionStore((state) => state.activeThreadId)
-  const workbenchRevision = useCodeSessionStore((state) => state.workbenchRevision)
+  const threadId = useActiveThreadId()
+  const workbenchRevision = useWorkbenchRevision()
   const panelVisible = active
   const toast = useToast()
   const [plan, setPlan] = useState<PlanView | null>(null)

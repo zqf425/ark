@@ -10,10 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeConfigView, ScheduledTask } from '../../../shared/contracts'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import type { SettingsApi } from '../hooks/use-settings'
-import { listSchedules, updateSchedule } from '../api/schedules-api'
+import { listSchedules, updateSchedule } from '../../schedules/api/schedules-api'
 import { ScheduleSection } from './ScheduleSection'
 
-vi.mock('../api/schedules-api', () => ({
+vi.mock('../../schedules/api/schedules-api', () => ({
   listSchedules: vi.fn(),
   createSchedule: vi.fn(),
   updateSchedule: vi.fn(),

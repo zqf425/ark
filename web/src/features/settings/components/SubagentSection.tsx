@@ -10,8 +10,8 @@ import { Button, useToast } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import { SUBAGENT_MAX_CONCURRENCY, SUBAGENT_MIN_CONCURRENCY, type ApplyResult, type SubagentSettings } from '../../../shared/contracts'
 import type { SettingsApi } from '../hooks/use-settings'
-import { describeOutcome, type Outcome } from '../api/outcome'
-import { CheckField, Field } from './Field'
+import { describeOutcome, type Outcome } from '../../../shared/api/outcome'
+import { CheckField, Field } from '../../../shared/ui/Field'
 import { Notice, SettingsSection, Skeleton } from './SectionShell'
 
 function clampConcurrency(value: number): number {

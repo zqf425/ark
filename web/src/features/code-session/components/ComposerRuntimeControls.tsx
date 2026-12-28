@@ -21,12 +21,21 @@ import { useI18n } from '../../../shared/i18n'
 import type { MessageKey } from '../../../shared/i18n'
 import { translateNow } from '../../../shared/i18n/current'
 import { describeError } from '../../../shared/api/error-describe'
-import { AUTONOMY_DESCRIPTIONS as AUTONOMY_DESC, AUTONOMY_VALUES, type Autonomy as AutonomyValue, type ThreadRuntimeSettings, type WorkspaceView } from '../../../shared/contracts'
+import {
+  AUTONOMY_DESCRIPTIONS as AUTONOMY_DESC,
+  AUTONOMY_VALUES,
+  type Autonomy as AutonomyValue,
+  type ThreadRuntimeSettings
+} from '../../../shared/contracts'
 import { compactThread, updateThread } from '../api/threads-api'
-import { pickWorkspaceFolder } from '../api/workspace-api'
-import { getWorkspaceView, validateWorkspace } from '../../settings/api/workspace-api'
-import { getRuntimeConfig } from '../../settings/api/settings-api'
-import { useProviders } from '../../settings/hooks/use-providers'
+import {
+  pickWorkspaceFolder,
+  refreshWorkspaceView,
+  useWorkspaceView,
+  validateWorkspace
+} from '../../workspace'
+import { getRuntimeConfig } from '../../runtime'
+import { useProviders } from '../../providers'
 import { commandErrorKey } from '../state/runtime-slice'
 import { useCodeSessionStore } from '../state/store'
 import { useDismiss } from './use-composer-dismiss'
@@ -220,29 +229,16 @@ export const WorkspacePicker = memo(function WorkspacePicker({ threadId, stagedR
   const errorKey = commandErrorKey(threadId)
   const activeTurnId = useCodeSessionStore((s) => s.activeTurnId)
   const persisted = useThreadRuntime(threadId)
-  const [view, setView] = useState<WorkspaceView | null>(null)
+  const view = useWorkspaceView()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const rootRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
-    // The pill label falls back to the host's active workspace when this
-    // thread has no override (that is exactly what a turn resolves), so load
-    // the view as soon as a thread is selected — not only when the menu opens.
-    let active = true
-    void getWorkspaceView()
-      .then((value) => { if (active) setView(value) })
-      .catch(() => { /* the label then falls back to （未设置） */ })
-    return () => { active = false }
-  }, [threadId])
-
-  useEffect(() => {
     if (!open) return
     let active = true
-    void getWorkspaceView().then((value) => {
-      if (active) setView(value)
-    }).catch((error: unknown) => {
+    void refreshWorkspaceView().catch((error: unknown) => {
       if (active) toast.push('error', t('canvas.workspace.switchFailed'), describeError(error, translateNow))
     })
     return () => { active = false }
@@ -292,8 +288,7 @@ export const WorkspacePicker = memo(function WorkspacePicker({ threadId, stagedR
     // Reflect the switch in the rail right away so the project grouping moves
     // with it; the next list refresh stays authoritative.
     useCodeSessionStore.getState().setThreadWorkspaceRow(threadId, path)
-    const [nextView] = await Promise.all([getWorkspaceView(), persisted.reload()])
-    setView(nextView)
+    await Promise.all([refreshWorkspaceView(), persisted.reload()])
     toast.push('success', t(messageKey))
     setOpen(false)
     setQuery('')

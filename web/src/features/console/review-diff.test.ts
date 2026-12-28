@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { DiffLine } from '../workbench/panels/diff-lines'
+import type { DiffLine } from '../workspace/diff-lines'
 import { buildSplitRows, tokenize } from './review-diff'
 
 const line = (

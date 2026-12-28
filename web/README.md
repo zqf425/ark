@@ -35,13 +35,22 @@ src/
     code-session/
       components/   会话流、消息气泡、工具卡片、审批卡片、用户输入、Composer、状态条
       hooks/        use-thread-stream（SSE）、use-thread-list、use-turn、use-runtime-status
-      state/        zustand slices：threads / items / runtime / workbench + 纯 reducer + selectors
+      state/        zustand slices：threads / items / runtime + 纯 reducer + selectors
       api/          只有 HTTP + SSE 客户端，无业务逻辑
     workbench/
       layout/       三栏布局 + 面板 resizer
-      panels/       Changes / Plan / File / Terminal
+      panels/       按能力目录展示 Changes / Plan / Subagents / File / Terminal
+    shell/          导航、布局、面板和文件选择状态
+    console/        顶栏、状态栏、新任务与审查场景
+    settings/       设置页、编辑草稿与诊断
+    workspace/      全局工作区与同代 Git 差异、切换和验证
+    providers/      供应商脱敏列表及管理接口
+    plans/          会话目标与待办接口
+    schedules/      定时任务表单、校验和管理接口
+    runtime/        运行时配置与能力目录
+  generated/        Rust 生成的 wire 类型
   shared/
-    contracts/      wire 类型（grep 可见文件头：待由 ark-contract 生成）
+    contracts/      生成类型的公开入口与 web-only 定义
     ui/             Button / Tabs / Toast / EmptyState / ErrorBoundary
     api/            client.ts：唯一的 fetch 出口（get/post/patch/del/stream）
   styles/           设计 token 与基础样式
@@ -80,14 +89,15 @@ src/
 
 以下规则进 CI（`npm run check:rules` 是本地等价实现）：
 
-1. **单文件 ≤ 400 行**（对应 eslint `max-lines`）。
+1. **分级规模检查**，阈值见 [统一策略](../scripts/code-size-policy.json)。
 2. **`features/*/api` 与 `shared/api` 之外禁止裸 `fetch(`**。所有运行时访问经
    `shared/api/client.ts`，以统一鉴权、错误解析与降级。
 3. **运行时路径（`/v1/...`、`/health`）只能出现在 `api/` 层**，页面与组件不得直连。
 4. **不得自带主题/弹窗/Toast 实现**，只能用 `shared/ui`
    （等价于禁止 `new EventSource`、`createPortal` 等绕过基础组件的写法）。
-5. **`src/shared/contracts` 是生成目录**：文件头必须是
-   `待由 ark-contract 生成，CI 校验 diff 为空`，且 CI 校验 `git diff` 为空。
+5. **生成目录为 `src/generated`**，校验生成头与重复契约，契约生成后由 CI 检查差异。
+6. **生产代码跨域仅访问 `features/<域>/index.ts`**，禁止功能域循环值依赖及 `shared` 反向依赖功能域。
+   目录可见性与各层职责见 [Web 模块设计](../docs/modules/web.md)。
 
 ## 当前界面能力
 

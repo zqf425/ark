@@ -6,23 +6,27 @@
  * hook mounted across scene changes. No fetch, no event interpretation, no
  * styling decisions beyond choosing a scene.
  */
+import {
+  useActiveThreadId,
+  useActiveChildCount,
+  useThreadList,
+  useThreadStream,
+  ThreadListPanel,
+  ThreadStream
+} from './features/code-session'
+import { useLayoutStore, useViewStore } from './features/shell'
 import { useEffect, useRef } from 'react'
 import { EmptyState, ErrorBoundary } from './shared/ui'
 import { desktopRuntimeConflict } from './shared/desktop'
 import { useI18n } from './shared/i18n'
-import { useCodeSessionStore } from './features/code-session/state/store'
-import { useThreadList } from './features/code-session/hooks/use-thread-list'
-import { useThreadStream } from './features/code-session/hooks/use-thread-stream'
-import { ThreadListPanel } from './features/code-session/components/ThreadListPanel'
-import { ThreadStream } from './features/code-session/components/ThreadStream'
-import { PanelSlot } from './features/workbench/panels/PanelSlot'
-import { WorkbenchLayout } from './features/workbench/layout/WorkbenchLayout'
-import { useViewStore } from './features/workbench/state/view-slice'
-import { SettingsPage } from './features/settings/components/SettingsPage'
-import { ConsoleShell } from './features/console/ConsoleShell'
-import { NewTaskPage } from './features/console/components/NewTaskPage'
-import { ReviewPage } from './features/console/components/ReviewPage'
-import { useConsoleMeta } from './features/console/hooks/use-console-meta'
+import { PanelSlot, WorkbenchLayout } from './features/workbench'
+import { SettingsPage } from './features/settings'
+import {
+  ConsoleShell,
+  NewTaskPage,
+  ReviewPage,
+  useConsoleMeta
+} from './features/console'
 
 /**
  * Delegation becomes visible: the first live subagent opens the inspector on
@@ -31,9 +35,9 @@ import { useConsoleMeta } from './features/console/hooks/use-console-meta'
  * count that returns to zero never closes anything.
  */
 function useSubagentAutoReveal(): void {
-  const activeCount = useCodeSessionStore((s) => s.childRunActiveCount)
-  const openPanel = useCodeSessionStore((s) => s.openPanel)
-  const rightCollapsed = useCodeSessionStore((s) => s.rightCollapsed)
+  const activeCount = useActiveChildCount()
+  const openPanel = useLayoutStore((s) => s.openPanel)
+  const rightCollapsed = useLayoutStore((s) => s.rightCollapsed)
   const everActive = useRef(false)
 
   useEffect(() => {
@@ -68,7 +72,7 @@ export function App(): JSX.Element {
 function Workspace(): JSX.Element {
   const { t } = useI18n()
   const view = useViewStore((state) => state.view)
-  const activeThreadId = useCodeSessionStore((s) => s.activeThreadId)
+  const activeThreadId = useActiveThreadId()
   const { refresh, create } = useThreadList()
   const meta = useConsoleMeta()
   useSubagentAutoReveal()

@@ -9,7 +9,7 @@ import type {
   LoadStatus, McpServerListResponse, McpServerUpsertRequest, McpServerView, McpServerTestResponse } from '../../../shared/contracts'
 import { deleteMcpServer, listMcpServers, testMcpServer, upsertMcpServer } from '../api/mcp-api'
 import { useMounted } from '../../../shared/api/use-mounted'
-import { attempt, describeApiError, type Outcome } from '../api/outcome'
+import { attempt, describeApiError, type Outcome } from '../../../shared/api/outcome'
 
 export type McpApi = {
   servers: McpServerView[]

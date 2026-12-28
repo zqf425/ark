@@ -1,7 +1,7 @@
 import { useI18n, type MessageKey } from '../../../shared/i18n'
 import { useCodeSessionStore } from '../state/store'
 import { useRuntimeStatusLabels } from '../hooks/use-runtime-status-labels'
-import { ViewSwitch } from '../../workbench/components/ViewSwitch'
+import { ViewSwitch } from '../../shell'
 
 const STREAM_LABEL_KEYS: Record<string, MessageKey> = {
   connecting: 'status.stream.connecting',

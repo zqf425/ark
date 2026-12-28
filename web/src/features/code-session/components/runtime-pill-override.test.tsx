@@ -52,7 +52,7 @@ vi.mock('../api/threads-api', () => ({
 
 const providerState = { defaultModel: null as string | null }
 
-vi.mock('../../settings/hooks/use-providers', () => ({
+vi.mock('../../providers/hooks/use-providers', () => ({
   useProviders: () => ({
     providers: [DEFAULT_PROVIDER, PINNED_PROVIDER],
     defaultProviderId: DEFAULT_PROVIDER.id,

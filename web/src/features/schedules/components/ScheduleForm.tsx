@@ -10,16 +10,15 @@ import { useState } from 'react'
 import { Button } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import type { ScheduleKind } from '../../../shared/contracts'
-import { pickWorkspaceFolder } from '../../code-session/api/workspace-api'
-import { validateWorkspace } from '../api/workspace-api'
-import { describeApiError } from '../api/outcome'
-import { CheckField, Field, SelectField, TextField } from './Field'
+import { pickWorkspaceFolder, validateWorkspace } from '../../workspace'
+import { describeApiError } from '../../../shared/api/outcome'
+import { CheckField, Field, SelectField, TextField } from '../../../shared/ui/Field'
 import {
   ModelProviderMenu,
   type ModelProviderGroup,
   type ModelProviderSelection
 } from '../../../shared/model-provider-menu'
-import { Notice } from './SectionShell'
+import { Notice } from '../../../shared/ui/Notice'
 import {
   MONTH_DAYS,
   SCHEDULE_AUTONOMY_VALUES,

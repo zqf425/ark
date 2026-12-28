@@ -23,8 +23,8 @@ import {
   type UiLocale,
   type UiTheme
 } from '../../../shared/i18n'
-import { ChatBackdrop } from '../../code-session/components/ChatBackdrop'
-import { SelectField } from './Field'
+import { ChatBackdrop } from '../../code-session'
+import { SelectField } from '../../../shared/ui/Field'
 import { SettingsSection } from './SectionShell'
 import '../settings-appearance.css'
 

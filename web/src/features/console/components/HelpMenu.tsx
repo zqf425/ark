@@ -6,18 +6,17 @@
  * outside pointerdown / Escape is local state only; Escape is deliberately not
  * stopped from bubbling so ConsoleShell can also close its palette.
  */
+import { useRuntimeVersion } from '../../code-session'
 import { useEffect, useRef, useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { useI18n } from '../../../shared/i18n'
 import { Icon, useToast } from '../../../shared/ui'
-import { useCodeSessionStore } from '../../code-session/state/store'
 import { openLogDir } from '../api/help-api'
 
 export function HelpMenu(): JSX.Element {
   const { t } = useI18n()
   const { push } = useToast()
-  const runtimeVersion = useCodeSessionStore((s) => s.runtimeVersion)
-  const healthVersion = useCodeSessionStore((s) => s.healthVersion)
+  const version = useRuntimeVersion()
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -40,7 +39,6 @@ export function HelpMenu(): JSX.Element {
     }
   }, [open])
 
-  const version = runtimeVersion ?? healthVersion
 
   const onOpenLogs = async (): Promise<void> => {
     if (pending) return

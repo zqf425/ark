@@ -1,10 +1,10 @@
+import { useActiveThreadId, useWorkbenchRevision } from '../../code-session'
 import { useEffect, useRef, useState } from 'react'
 import { describeError } from '../../../shared/api/error-describe'
 import { translateNow } from '../../../shared/i18n/current'
 import type { ThreadId, TerminalEntriesResponse } from '../../../shared/contracts'
 import { EmptyState } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
-import { useCodeSessionStore } from '../../code-session/state/store'
 import { getTerminalEntries } from '../api/workbench-api'
 
 function describe(error: unknown): string {
@@ -13,8 +13,8 @@ function describe(error: unknown): string {
 
 export function TerminalPanel({ active = true }: { active?: boolean }): JSX.Element {
   const { t } = useI18n()
-  const threadId = useCodeSessionStore((state) => state.activeThreadId)
-  const workbenchRevision = useCodeSessionStore((state) => state.workbenchRevision)
+  const threadId = useActiveThreadId()
+  const workbenchRevision = useWorkbenchRevision()
   const panelVisible = active
   const [data, setData] = useState<TerminalEntriesResponse | null>(null)
   const [error, setError] = useState<string | null>(null)

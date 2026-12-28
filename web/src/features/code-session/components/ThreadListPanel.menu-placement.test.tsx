@@ -27,7 +27,7 @@ vi.mock('../hooks/use-thread-running', () => ({
   useThreadRunning: () => undefined
 }))
 
-vi.mock('../../settings/api/workspace-api', () => ({
+vi.mock('../../workspace/api/workspace-api', () => ({
   getWorkspaceView: vi.fn().mockResolvedValue({ active: null, roots: [] })
 }))
 

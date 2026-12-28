@@ -12,7 +12,7 @@
  */
 import { useI18n } from '../../../shared/i18n'
 import { BrandMark, Icon } from '../../../shared/ui'
-import { useViewStore } from '../../workbench/state/view-slice'
+import { useViewStore } from '../../shell'
 import type { ConsoleMeta } from '../hooks/use-console-meta'
 import { HelpMenu } from './HelpMenu'
 

@@ -1,6 +1,7 @@
 import type { StateCreator, StoreApi } from 'zustand'
+import type { ThreadRuntimeSettings, TurnRequest } from '../../../shared/contracts'
 import type { AttachmentPreview } from '../components/attachment-preview-model'
-import { loadPersistedDrafts, persistDrafts } from './draft-storage'
+import { loadFirstTarget, loadPersistedDrafts, persistDrafts, rememberFirstTarget, type FirstTarget } from './draft-storage'
 
 declare const queuedMessageBrand: unique symbol
 export type QueuedMessageId = string & { readonly [queuedMessageBrand]: true }
@@ -22,15 +23,23 @@ export function commandErrorKey(threadId: string | null): string {
   return threadId ?? NEW_TASK_DRAFT_KEY
 }
 
-function nextQueuedMessageId(): QueuedMessageId {
-  if (globalThis.crypto.randomUUID) return globalThis.crypto.randomUUID() as QueuedMessageId
+/** Generate a turn receipt key, including on LAN origins without randomUUID. */
+export function nextTurnRequestId(): string {
+  if (globalThis.crypto.randomUUID) return globalThis.crypto.randomUUID()
   // Non-secure LAN origins can expose getRandomValues but not randomUUID.
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
   bytes[6] = (bytes[6]! & 0x0f) | 0x40
   bytes[8] = (bytes[8]! & 0x3f) | 0x80
   return Array.from(bytes, (value, i) =>
     ([4, 6, 8, 10].includes(i) ? '-' : '') + value.toString(16).padStart(2, '0')
-  ).join('') as QueuedMessageId
+  ).join('')
+}
+
+/** Only a live ordinary start has the original TurnRequest available for a confirmed retry. */
+export type PendingFirstTurn = FirstTarget & {
+  request: TurnRequest | null
+  runtime: ThreadRuntimeSettings
+  status: 'unknown' | 'empty' | 'active' | 'recorded'
 }
 
 export type RuntimeSlice = {
@@ -52,6 +61,8 @@ export type RuntimeSlice = {
   updateAttachmentDraft: (threadId: string, update: (current: AttachmentPreview[]) => AttachmentPreview[]) => void
   /** ID-based delivery queues keyed by thread id; UI state, never wire state. */
   queuedMessages: Record<string, QueuedMessage[]>
+  pendingFirstTurn: PendingFirstTurn | null
+  setPendingFirstTurn: (pending: PendingFirstTurn | null) => void
   /** Restore the persisted draft mirror into the store (once at mount). */
   hydrateDrafts: () => void
   setHealth: (payload: { online: boolean; version?: string | null; error?: string | null }) => void
@@ -82,13 +93,24 @@ export const createRuntimeSlice: StateCreator<RuntimeSlice, [], [], RuntimeSlice
   drafts: {},
   attachmentDrafts: {},
   queuedMessages: {},
+  pendingFirstTurn: null,
+  setPendingFirstTurn: (pendingFirstTurn) => {
+    rememberFirstTarget(pendingFirstTurn)
+    set({ pendingFirstTurn })
+  },
 
   // The renderer reloads outside the app's control (arkd restart tears the
   // window's connections and the desktop shell reloads, a dev HMR swap does
   // the same, a renderer crash too). To the user that reads as "a session
   // finished and every other composer went empty", so drafts are hydrated
   // from localStorage once at mount and mirrored back on every change.
-  hydrateDrafts: () => set({ drafts: loadPersistedDrafts() }),
+  hydrateDrafts: () => {
+    const target = loadFirstTarget()
+    set({
+      drafts: loadPersistedDrafts(),
+      pendingFirstTurn: target ? { ...target, request: null, runtime: {}, status: 'unknown' } : null
+    })
+  },
 
   setHealth: ({ online, version = null, error = null }) =>
     set({
@@ -154,7 +176,7 @@ const createDeliveryActions = (
     set((state) => ({
       queuedMessages: {
         ...state.queuedMessages,
-        [threadId]: [...(state.queuedMessages[threadId] ?? []), { id: nextQueuedMessageId(), text }]
+        [threadId]: [...(state.queuedMessages[threadId] ?? []), { id: nextTurnRequestId() as QueuedMessageId, text }]
       }
     })),
   // The queue item, rather than the mounted composer, owns the in-flight

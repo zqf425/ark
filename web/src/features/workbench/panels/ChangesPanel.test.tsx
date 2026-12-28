@@ -10,7 +10,8 @@ import { act } from 'react'
 import type { WorkspaceChangesResponse, WorkspaceDiff, WorkspaceView } from '../../../shared/contracts'
 import { installBrowserStubs, mountWithProviders, settle, type ReactHarness } from '../../../shared/testing/react-harness'
 import { useCodeSessionStore } from '../../code-session/state/store'
-import { getWorkspaceDiff, getWorkspaceView } from '../../settings/api/workspace-api'
+import { getWorkspaceDiff, getWorkspaceView, switchWorkspace } from '../../workspace/api/workspace-api'
+import { useConsoleMeta } from '../../console/hooks/use-console-meta'
 import { getChanges } from '../api/workbench-api'
 import { ChangesPanel } from './ChangesPanel'
 
@@ -24,7 +25,7 @@ vi.mock('../api/workbench-api', () => ({
   updateTodos: vi.fn()
 }))
 
-vi.mock('../../settings/api/workspace-api', () => ({
+vi.mock('../../workspace/api/workspace-api', () => ({
   getWorkspaceView: vi.fn(),
   getWorkspaceDiff: vi.fn(),
   getWorkspaceStatus: vi.fn(),
@@ -35,6 +36,11 @@ vi.mock('../../settings/api/workspace-api', () => ({
 const changesMock = vi.mocked(getChanges)
 const viewMock = vi.mocked(getWorkspaceView)
 const diffMock = vi.mocked(getWorkspaceDiff)
+
+function WithStatus() {
+  const meta = useConsoleMeta()
+  return <><output>{meta.workspacePath} {meta.headSha}</output><ChangesPanel /></>
+}
 
 const THREAD_A = '00000000-0000-0000-0000-00000000000a'
 const THREAD_B = '00000000-0000-0000-0000-00000000000b'
@@ -86,6 +92,80 @@ describe('ChangesPanel thread ownership', () => {
   afterEach(async () => {
     await harness?.unmount()
     harness = null
+  })
+
+  it('shares a workspace read with the status bar and invalidates old responses on switch', async () => {
+    const slow = deferred<WorkspaceDiff>()
+    changesMock.mockResolvedValue(changes('before.ts'))
+    useCodeSessionStore.setState({ activeThreadId: THREAD_A })
+    viewMock.mockResolvedValue({ ...workspaceView, active: { path: '/old', generation: 1 } })
+    diffMock.mockReturnValueOnce(slow.promise)
+    const next = { generation: 2, active: { path: '/new', generation: 2 }, recent: [] }
+    vi.mocked(switchWorkspace).mockResolvedValue(next)
+    harness = await mountWithProviders(<WithStatus />)
+    await settle()
+    expect(viewMock).toHaveBeenCalledTimes(1)
+    expect(diffMock).toHaveBeenCalledTimes(1)
+    act(() => harness!.host.querySelector<HTMLButtonElement>('.ark-workspace-switch__toggle')!.click())
+    const input = harness.host.querySelector<HTMLInputElement>('#changes-workspace')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '/new')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    viewMock.mockResolvedValue(next)
+    diffMock.mockResolvedValue({ ...workspaceDiff, generation: 2, head_sha: 'new' })
+    await act(async () => { harness!.host.querySelector<HTMLButtonElement>('.ark-workspace-switch__controls button')!.click() })
+    await settle()
+    expect(harness.host.querySelector('output')?.textContent).toBe('/new new')
+    await act(async () => slow.resolve({ ...workspaceDiff, head_sha: 'old' }))
+    expect(harness.host.querySelector('output')?.textContent).toBe('/new new')
+  })
+
+  it('never pairs a different diff generation with the visible root', async () => {
+    changesMock.mockResolvedValue(changes('a.ts'))
+    useCodeSessionStore.setState({ activeThreadId: THREAD_A })
+    viewMock.mockResolvedValue({ ...workspaceView, active: { path: '/root', generation: 1 } })
+    diffMock.mockResolvedValueOnce({ ...workspaceDiff, generation: 2, head_sha: 'wrong' })
+      .mockResolvedValue({ ...workspaceDiff, head_sha: 'right' })
+    harness = await mountWithProviders(<WithStatus />)
+    await settle()
+    expect(harness.host.querySelector('output')?.textContent).toBe('/root right')
+  })
+
+  it('preserves the last root and diff if the host refuses to switch', async () => {
+    changesMock.mockResolvedValue(changes('a.ts'))
+    useCodeSessionStore.setState({ activeThreadId: THREAD_A })
+    viewMock.mockResolvedValue({ ...workspaceView, active: { path: '/kept', generation: 1 } })
+    diffMock.mockResolvedValue({ ...workspaceDiff, head_sha: 'old' })
+    vi.mocked(switchWorkspace).mockRejectedValueOnce(new Error('in use'))
+    harness = await mountWithProviders(<WithStatus />)
+    await settle()
+    act(() => harness!.host.querySelector<HTMLButtonElement>('.ark-workspace-switch__toggle')!.click())
+    await act(async () => { harness!.host.querySelector<HTMLButtonElement>('.ark-workspace-switch__controls button')!.click() })
+    await settle()
+    expect(harness.text()).toContain('in use')
+    expect(harness.host.querySelector('output')?.textContent).toBe('/kept old')
+  })
+
+  it('coalesces a burst of tool revisions and skips hidden panel reads', async () => {
+    vi.useFakeTimers()
+    try {
+      changesMock.mockResolvedValue(changes('a.ts'))
+      useCodeSessionStore.setState({ activeThreadId: THREAD_A })
+      harness = await mountWithProviders(<ChangesPanel active={false} />)
+      expect(diffMock).not.toHaveBeenCalled()
+      await harness.render(<ChangesPanel />)
+      expect(diffMock).toHaveBeenCalledTimes(1)
+      for (let i = 0; i < 3; i++) {
+        act(() => useCodeSessionStore.setState((state) => ({ workbenchRevision: state.workbenchRevision + 1 })))
+        act(() => { vi.advanceTimersByTime(150) })
+      }
+      expect(diffMock).toHaveBeenCalledTimes(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(250) })
+      expect(diffMock).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('clears the previous thread rows as soon as the thread changes', async () => {

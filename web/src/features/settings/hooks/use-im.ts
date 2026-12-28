@@ -24,7 +24,7 @@ import {
   waitWeixinLogin
 } from '../api/im-api'
 import { useMounted } from '../../../shared/api/use-mounted'
-import { attempt, describeApiError, type Outcome } from '../api/outcome'
+import { attempt, describeApiError, type Outcome } from '../../../shared/api/outcome'
 
 export type ImApi = {
   channels: ImChannelListItem[]

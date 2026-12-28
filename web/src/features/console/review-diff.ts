@@ -6,7 +6,7 @@
  * tokenizes one source line for lightweight syntax colouring. No DOM, no
  * runtime routes — both are easy to unit test.
  */
-import type { DiffLine } from '../workbench/panels/diff-lines'
+import { type DiffLine } from '../workspace'
 
 export type SplitRow =
   | { kind: 'meta'; text: string }

@@ -1,6 +1,7 @@
+import { useLayoutStore } from '../../shell'
 import type { GoalControlRequest } from '../../../shared/contracts'
 import { translateNow } from '../../../shared/i18n/current'
-import { clearGoal, controlGoal } from '../../workbench/api/workbench-api'
+import { clearGoal, controlGoal } from '../../plans'
 import { useCodeSessionStore } from '../state/store'
 import type { ComposerSubmit } from './Composer'
 import { composeWithSkills } from './skill-mention'
@@ -38,6 +39,6 @@ export async function submitGoalCommand(
   if (command === 'clear') await clearGoal(threadId)
   else if (command !== 'show') await controlGoal(threadId, command)
   const store = useCodeSessionStore.getState()
-  if (store.activeThreadId === threadId) store.openPanel('plan')
+  if (store.activeThreadId === threadId) useLayoutStore.getState().openPanel('plan')
   return true
 }

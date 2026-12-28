@@ -136,7 +136,7 @@ describe('seedUsage cache counters', () => {
       cache_miss_tokens: 4,
       last_valid_prompt_tokens: 10
     }
-    const seeded = seedUsage(pendingUsage(), response, SNAPSHOT_REQUEST)
+    const { state: seeded } = seedUsage(pendingUsage(), response, SNAPSHOT_REQUEST)
     expect(seeded.usage?.cacheHitTokens).toBe(6)
     expect(seeded.usage?.cacheMissTokens).toBe(4)
     expect(seeded.usage?.cacheCountersIncomplete).toBe(false)
@@ -149,7 +149,7 @@ describe('seedUsage cache counters', () => {
     const live = foldUsage(null, sample({ prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }))
     const request = { ...SNAPSHOT_REQUEST, generation: 2, baseSamples: 1 }
     const state = { ...emptyItemsState(), usage: live, usageRequest: request }
-    const seeded = seedUsage(state, {
+    const { state: seeded } = seedUsage(state, {
       thread_id: THREAD_ID,
       turns: 1,
       samples: 2,
@@ -163,7 +163,7 @@ describe('seedUsage cache counters', () => {
     expect(seeded.usage?.promptTokens).toBe(139_259)
     expect(seeded.usage?.lastPromptTokens).toBe(139_259)
 
-    const legacy = seedUsage(pendingUsage(), {
+    const { state: legacy } = seedUsage(pendingUsage(), {
       thread_id: THREAD_ID,
       turns: 1,
       samples: 1,
@@ -195,7 +195,7 @@ describe('seedUsage cache counters', () => {
       last_context_usage: context,
       last_context_usage_seq: 10
     }
-    const seeded = seedUsage(pendingUsage(), response, SNAPSHOT_REQUEST)
+    const { state: seeded } = seedUsage(pendingUsage(), response, SNAPSHOT_REQUEST)
     expect(seeded.contextUsage).toEqual(context)
     expect(seeded.contextUsageSeq).toBe(10)
 
@@ -205,13 +205,13 @@ describe('seedUsage cache counters', () => {
       contextUsage: { ...context, estimated_prompt_tokens: 120 },
       contextUsageSeq: 12
     }
-    const kept = seedUsage(newerLive, response, SNAPSHOT_REQUEST)
+    const { state: kept } = seedUsage(newerLive, response, SNAPSHOT_REQUEST)
     expect(kept.contextUsage?.estimated_prompt_tokens).toBe(120)
     expect(kept.contextUsageSeq).toBe(12)
   })
 
   it('marks a non-empty server aggregate incomplete when optional totals are absent', () => {
-    const seeded = seedUsage(pendingUsage(), {
+    const { state: seeded } = seedUsage(pendingUsage(), {
       thread_id: THREAD_ID,
       turns: 1,
       samples: 1,
@@ -243,7 +243,7 @@ describe('seedUsage snapshot ownership', () => {
       total_tokens: 60
     }
 
-    const seeded = seedUsage(live, response, request as never)
+    const { state: seeded } = seedUsage(live, response, request as never)
     expect(seeded.usage?.samples).toBe(2)
     expect(seeded.usage?.promptTokens).toBe(120)
     expect(seeded.usage?.lastPromptTokens).toBe(70)
@@ -266,7 +266,7 @@ describe('seedUsage snapshot ownership', () => {
       total_tokens: 60
     }
 
-    expect(seedUsage(live, response, request as never)).toBe(live)
+    expect(seedUsage(live, response, request as never).state).toBe(live)
   })
 
   it('rejects a response for a different thread than its request owner', () => {
@@ -283,9 +283,9 @@ describe('seedUsage snapshot ownership', () => {
     const live = {
       ...emptyItemsState(),
       usageRequest: request,
-      usageTail: retainedTail({ seq: 2, usage: sample({}), roundTokensPerSec: null })
+      usageTail: retainedTail({ seq: 2, turnId: TURN_ID, durationMs: 0, usage: sample({}), roundTokensPerSec: null })
     }
-    const rejected = seedUsage(live, response, request)
+    const { state: rejected } = seedUsage(live, response, request)
     expect(rejected.usage).toBe(live.usage)
     expect(rejected.usageRequest).toBeNull()
     expect(rejected.usageTail).toBeNull()
@@ -307,7 +307,7 @@ describe('seedUsage snapshot ownership', () => {
       total_tokens: 60
     }
 
-    const rejected = seedUsage(live, response, { ...request, seq: 4 })
+    const { state: rejected } = seedUsage(live, response, { ...request, seq: 4 })
     expect(rejected.usage).toBe(live.usage)
     expect(rejected.usageSeedSeq).toBe(5)
     expect(rejected.usageRequest).toBeNull()
@@ -330,7 +330,7 @@ describe('seedUsage snapshot ownership', () => {
       total_tokens: 60
     }
 
-    expect(seedUsage(live, response, { ...request, baseSamples: 2 }).usage).toBe(current)
+    expect(seedUsage(live, response, { ...request, baseSamples: 2 }).state.usage).toBe(current)
   })
 
   it('retains live samples only while a snapshot request is in flight', () => {
@@ -354,7 +354,7 @@ describe('seedUsage snapshot ownership', () => {
 
     expect(duplicate).toBe(live)
     expect(live.usage?.samples).toBe(2)
-    const seeded = seedUsage(live, {
+    const { state: seeded } = seedUsage(live, {
       thread_id: THREAD_ID,
       turns: 1,
       samples: 0,
@@ -410,7 +410,7 @@ describe('seedUsage SSE race', () => {
     const request = { owner: THREAD_ID, seq: 1, generation: 2, baseSamples: 8 }
     let live: ReturnType<typeof emptyItemsState> = { ...emptyItemsState(), usageRequest: request }
     live = applyEvent(live, usageEvent(2, '2026-10-28T00:00:01Z', sample({ prompt_tokens: 50 })))
-    const seeded = seedUsage(live, { ...response(), samples: 8 }, request)
+    const { state: seeded } = seedUsage(live, { ...response(), samples: 8 }, request)
 
     expect(seeded.usage?.samples).toBe(9)
     expect(seeded.usage?.promptTokens).toBe(9050)
@@ -426,7 +426,7 @@ describe('seedUsage SSE race', () => {
     live = applyEvent(live, usageEvent(2, '2026-10-28T00:00:01Z', sample({ prompt_tokens: 50 })))
     const responseWithWatermark = { ...response(), samples: 9, last_seq: 1 }
 
-    const seeded = seedUsage(live, responseWithWatermark, request)
+    const { state: seeded } = seedUsage(live, responseWithWatermark, request)
 
     expect(seeded.usage?.samples).toBe(10)
     expect(seeded.usage?.promptTokens).toBe(9050)
@@ -438,7 +438,7 @@ describe('seedUsage SSE race', () => {
     let live: ReturnType<typeof emptyItemsState> = { ...emptyItemsState(), usageRequest: request }
     live = applyEvent(live, usageEvent(2, '2026-10-28T00:00:01Z', sample({ prompt_tokens: 50 })))
     const responseWithWatermark = { ...response(), last_seq: 2 }
-    const seeded = seedUsage(live, responseWithWatermark, request)
+    const { state: seeded } = seedUsage(live, responseWithWatermark, request)
 
     expect(seeded.usage?.samples).toBe(9)
     expect(seeded.usage?.promptTokens).toBe(9000)
@@ -453,11 +453,11 @@ describe('seedUsage SSE race', () => {
       ...emptyItemsState(),
       usageRequest: request,
       usageTail: retainedTail(
-        { seq: 3, usage: sample({ prompt_tokens: 70 }), roundTokensPerSec: 70 },
-        { seq: 2, usage: sample({ prompt_tokens: 50 }), roundTokensPerSec: 50 }
+        { seq: 3, turnId: TURN_ID, durationMs: 0, usage: sample({ prompt_tokens: 70 }), roundTokensPerSec: 70 },
+        { seq: 2, turnId: TURN_ID, durationMs: 0, usage: sample({ prompt_tokens: 50 }), roundTokensPerSec: 50 }
       )
     }
-    const seeded = seedUsage(live, { ...response(), samples: 1, prompt_tokens: 50 }, request)
+    const { state: seeded } = seedUsage(live, { ...response(), samples: 1, prompt_tokens: 50 }, request)
 
     expect(seeded.usage?.samples).toBe(2)
     expect(seeded.usage?.promptTokens).toBe(120)
