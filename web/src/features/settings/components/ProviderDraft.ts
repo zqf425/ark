@@ -12,7 +12,8 @@ import {
   type EndpointFormat,
   type ProviderEntry,
   type ProviderModelInventoryItem,
-  type ProviderView
+  type ProviderView,
+  type SpeechProtocol
 } from '../../../shared/contracts'
 import { PROVIDER_DEFAULT_CONTEXT_WINDOW, PROVIDER_MODELS_MAX, type ProviderModelChecks } from '../../../shared/contracts/web-only'
 
@@ -29,6 +30,7 @@ export type ProviderDraft = ProviderModelChecks & {
   temperature: string
   context_window_tokens: string
   speechOnlyText: string
+  speech_protocol?: SpeechProtocol
   models: (ProviderModelInventoryItem & ProviderModelChecks)[]
 }
 
@@ -83,6 +85,7 @@ export function draftFromView(view: ProviderView | ProviderEntry, apiKey = ''): 
     speech: first?.speech,
     video: first?.video,
     speechOnlyText: speechOnly.join('\n'),
+    speech_protocol: full?.speech_protocol,
     api_key: full?.api_key ?? apiKey,
     enabled: view.enabled,
     headers_text: full ? JSON.stringify(full.headers ?? {}, null, 2) : '',
@@ -113,6 +116,8 @@ export function buildEntry(draft: ProviderDraft, editing: boolean): BuiltEntry {
     headers: {},
     ...models.fields
   }
+  // Omission keeps a legacy or partial edit distinct from an explicit reset to auto.
+  if (draft.speech_protocol !== undefined) entry.speech_protocol = draft.speech_protocol
   const label = draft.label.trim()
   if (label) entry.label = label
 

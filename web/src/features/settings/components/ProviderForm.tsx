@@ -21,9 +21,10 @@ import {
   type ProviderEntry,
   type ProviderModelCatalogRequest,
   type ProviderModelCatalogResponse,
-  type ProviderModelSummary
+  type ProviderModelSummary,
+  type SpeechProtocol
 } from '../../../shared/contracts'
-import { CheckField, Field, TextField } from '../../../shared/ui/Field'
+import { CheckField, Field, SelectField, TextField } from '../../../shared/ui/Field'
 import { FORMAT_NAMES, requestUrl } from './ProviderDetail'
 import {
   appendManualModel,
@@ -148,6 +149,36 @@ function ManualModelInput({ busy, onAdd }: {
           {t('settings.providerForm.error.alreadyAdded', { model: model.trim() })}
         </span>
       ) : null}
+    </>
+  )
+}
+
+function SpeechProtocolField({ value, busy, onChange }: {
+  value?: SpeechProtocol
+  busy: boolean
+  onChange: (protocol: SpeechProtocol) => void
+}): JSX.Element {
+  const { t } = useI18n()
+  const labels: Record<SpeechProtocol, string> = {
+    auto: t('settings.providerForm.speechProtocolAuto'),
+    audio_transcriptions: t('settings.providerForm.speechProtocolFile'),
+    chat_audio_url: t('settings.providerForm.speechProtocolUrl'),
+    chat_input_audio: t('settings.providerForm.speechProtocolInput')
+  }
+  return (
+    <>
+      <SelectField
+        id="provider-speech-protocol"
+        label={t('settings.providerForm.speechProtocol')}
+        value={value ?? 'auto'}
+        options={Object.keys(labels) as SpeechProtocol[]}
+        labels={labels}
+        disabled={busy}
+        onChange={onChange}
+      />
+      <p className="ark-settings__hint">
+        {t(!value || value === 'auto' ? 'settings.providerForm.speechProtocolAutoHint' : 'settings.providerForm.speechProtocolOverrideHint')}
+      </p>
     </>
   )
 }
@@ -369,6 +400,13 @@ export function ProviderForm({ editing, initial, busy, catalogBusy, onCancel, on
           <ManualModelInput busy={busy} onAdd={addModel} />
           {hasSpeech ? <p className="ark-settings__hint">{t('settings.providers.speechHint')}</p> : null}
         </Field>
+        {hasSpeech ? (
+          <SpeechProtocolField
+            value={draft.speech_protocol}
+            busy={busy}
+            onChange={(value) => patch('speech_protocol', value)}
+          />
+        ) : null}
       </div>
 
       <div className="ark-card__foot">
