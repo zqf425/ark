@@ -35,6 +35,23 @@ pub struct RuntimeInfo {
     pub started_at: DateTime<Utc>,
 }
 
+/// One catalog entry with an opaque, provider-compatible function description.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+pub struct RuntimeToolEntry {
+    pub name: String,
+    #[ts(type = "unknown")]
+    pub schema: serde_json::Value,
+}
+
+/// GET /v1/runtime/tools. All fields describe the same catalog revision.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+pub struct RuntimeToolsReport {
+    #[ts(as = "f64")]
+    pub version: u64,
+    pub names: Vec<String>,
+    pub tools: Vec<RuntimeToolEntry>,
+}
+
 /// Default page size of `GET /v1/threads`.
 pub const THREAD_PAGE_DEFAULT_LIMIT: u32 = 50;
 /// Maximum page size of `GET /v1/threads`; larger values are clamped.

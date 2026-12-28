@@ -23,19 +23,15 @@ export interface DictationProvider {
 }
 export type DictationPhase = 'hidden' | 'idle' | 'listening' | 'finishing'
 
-/**
- * Autonomy values the schedule form offers, sourced from the generated union
- * so a new Rust level surfaces here as a type error. The `Exclude` alias fails
- * to compile while any generated member is missing from the array.
- */
-export const SCHEDULE_AUTONOMY_VALUES = ['strict', 'workspace_write', 'unattended'] as const
-type AssertAllAutonomyLevels = Exclude<
-  Autonomy,
-  (typeof SCHEDULE_AUTONOMY_VALUES)[number]
-> extends never
-  ? true
-  : never
-export type AutonomyLevelsAllExported = AssertAllAutonomyLevels
+/** Exhaustive display order shared by all permission pickers. */
+export const AUTONOMY_DESCRIPTIONS = {
+  strict: 'session.runtime.strict',
+  workspace_write: 'session.runtime.workspaceWrite',
+  unattended: 'session.runtime.unattended'
+} as const satisfies Record<Autonomy, string>
+
+export const AUTONOMY_VALUES = Object.keys(AUTONOMY_DESCRIPTIONS) as Autonomy[]
+export const SCHEDULE_AUTONOMY_VALUES = AUTONOMY_VALUES
 
 /** `POST /v1/runtime/providers` adds an action flag to the generated entry. */
 export type ProviderUpsertRequest = ProviderEntry & { make_default?: boolean }
@@ -109,11 +105,3 @@ export const PROVIDER_MODELS_MAX = 64
  * 非 Rust 契约：纯 UI 兜底值，不进 wire 类型。
  */
 export const PROVIDER_DEFAULT_CONTEXT_WINDOW = 256_000
-
-/**
- * `GET /v1/runtime/tools` 的响应视图。非 Rust 契约：ark-server 对该路由仍返回
- * 未建模 JSON（`serde_json::Value`），这里只固化渲染所需的字段名；Rust 侧一旦
- * 建模应迁移到生成类型。
- */
-export type RuntimeToolEntry = { name: string; schema: unknown }
-export type RuntimeToolsReport = { version: number; names: string[]; tools: RuntimeToolEntry[] }

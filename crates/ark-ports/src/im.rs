@@ -19,9 +19,71 @@
 //! document differ from the response the client just received.
 
 use ark_common::Result;
-use ark_contract::{ImBinding, ImChannel, ImChannelId};
-use chrono::Utc;
+use ark_contract::{
+    ImBinding, ImChannelId, ImChannelKind, ImChannelPolicy, ImChannelView, ImCredentials,
+};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+
+/// One configured channel: credentials, policy and the session overrides every
+/// IM-triggered turn inherits.
+///
+/// Stored shape (`im.json`) and server-internal shape; it never appears in a
+/// request body (`CreateImChannelRequest`/`UpdateImChannelRequest` are the
+/// payloads) and never in a response (`ImChannelView` redacts credentials).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImChannel {
+    #[serde(default)]
+    pub id: ImChannelId,
+    #[serde(default)]
+    pub kind: ImChannelKind,
+    #[serde(default)]
+    pub title: String,
+    /// Missing flag reads as disabled: a damaged or older document must not
+    /// open a long connection nobody asked for.
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub credentials: Option<ImCredentials>,
+    #[serde(default)]
+    pub policy: ImChannelPolicy,
+    /// Empty/None means the runtime's default workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    /// Empty means the runtime's default provider/model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_id: Option<String>,
+    /// `strict` | `workspace_write` | `unattended`; empty falls back to
+    /// `DEFAULT_IM_AUTONOMY`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autonomy: Option<String>,
+    #[serde(default)]
+    pub created_at: DateTime<Utc>,
+    #[serde(default)]
+    pub updated_at: DateTime<Utc>,
+}
+
+impl ImChannel {
+    /// Convert a stored channel reference to the credential-redacted ImChannelView.
+    pub fn to_view(&self) -> ImChannelView {
+        ImChannelView {
+            id: self.id.clone(),
+            kind: self.kind,
+            title: self.title.clone(),
+            enabled: self.enabled,
+            credentials: self.credentials.as_ref().map(ImCredentials::to_view),
+            policy: self.policy.clone(),
+            workspace: self.workspace.clone(),
+            model: self.model.clone(),
+            provider_id: self.provider_id.clone(),
+            autonomy: self.autonomy.clone(),
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        }
+    }
+}
 
 /// Stored per-channel record: the channel plus the service-maintained inbound
 /// cursor.
@@ -188,5 +250,34 @@ pub fn binding_now(
         chat_id: chat_id.into(),
         thread_id,
         updated_at: Utc::now(),
+    }
+}
+
+#[cfg(test)]
+mod channel_tests {
+    use super::*;
+
+    #[test]
+    fn old_channel_records_round_trip_and_views_do_not_expose_secrets() {
+        let value = serde_json::json!({
+            "channel": {
+                "id":"old","kind":"telegram","title":"bot",
+                "credentials":{"kind":"telegram","bot_token":"sample-secret","bot_username":"bot"},
+                "created_at":"2026-12-01T00:00:00Z", "updated_at":"2026-12-01T00:00:00Z"
+            },
+            "cursor":"42"
+        });
+        let record: ImChannelRecord = serde_json::from_value(value).unwrap();
+        assert!(!record.channel.enabled);
+        assert_eq!(record.cursor.as_deref(), Some("42"));
+        let encoded = serde_json::to_string(&record).unwrap();
+        assert!(encoded.contains("sample-secret"));
+        assert_eq!(
+            serde_json::from_str::<ImChannelRecord>(&encoded).unwrap(),
+            record
+        );
+        assert!(!serde_json::to_string(&record.channel.to_view())
+            .unwrap()
+            .contains("sample-secret"));
     }
 }

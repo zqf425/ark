@@ -2,8 +2,7 @@
  * Plugin/capability/tool diagnostics surface (`/v1/runtime/*`).
  *
  * Only mapping: the paths live here so no component or hook carries a route of
- * its own (design §7.10.2). The tools report is intentionally the web-only
- * view type: the runtime route still answers unmodelled JSON.
+ * its own (design §7.10.2).
  */
 import type {
   CapabilitiesResponse,
@@ -11,7 +10,7 @@ import type {
   PluginHostReport,
   PluginProvisionView
 } from '../../../shared/contracts'
-import type { RuntimeToolsReport } from '../../../shared/contracts/web-only'
+import type { RuntimeToolsReport } from '../../../shared/contracts'
 import { del, get, post } from '../../../shared/api/client'
 
 /** `GET /v1/runtime/capabilities`. */

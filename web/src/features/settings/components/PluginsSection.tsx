@@ -13,7 +13,7 @@ import type {
   PluginHostReport,
   PluginProvisionView
 } from '../../../shared/contracts'
-import type { RuntimeToolsReport } from '../../../shared/contracts/web-only'
+import type { RuntimeToolsReport } from '../../../shared/contracts'
 import { useI18n } from '../../../shared/i18n'
 import { Button, ConfirmDialog } from '../../../shared/ui'
 import {

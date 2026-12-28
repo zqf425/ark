@@ -1,12 +1,11 @@
 //! Wire types for IM channel integration (docs/requirements/im-channels.md).
 //!
-//! These shapes are the single source for the persisted `im.json` channel
-//! entries, the HTTP payloads and the generated TypeScript. Policy decisions
+//! These shapes are the single source for the HTTP payloads and the generated TypeScript. Policy decisions
 //! (whitelist semantics, mention gating) and credential validation live in
 //! `ark-im`; this module deliberately carries only shapes and the constants
 //! both the UI and the runtime need to agree on.
 //!
-//! Write/read models are separate (design §6.1): `ImChannel` is the stored and
+//! Write/read models are separate (design §6.1): `ark_ports::ImChannel` is the stored and
 //! server-internal shape, `CreateImChannelRequest`/`UpdateImChannelRequest`
 //! are the payloads (mirroring the schedule trio), and `ImChannelView` is the
 //! redacted read model. Secrets never round-trip: the write model accepts them,
@@ -209,47 +208,6 @@ fn default_true() -> bool {
     true
 }
 
-/// One configured channel: credentials, policy and the session overrides every
-/// IM-triggered turn inherits.
-///
-/// Stored shape (`im.json`) and server-internal shape; it never appears in a
-/// request body (`CreateImChannelRequest`/`UpdateImChannelRequest` are the
-/// payloads) and never in a response (`ImChannelView` redacts credentials).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
-#[ts(optional_fields)]
-pub struct ImChannel {
-    #[serde(default)]
-    pub id: ImChannelId,
-    #[serde(default)]
-    pub kind: ImChannelKind,
-    #[serde(default)]
-    pub title: String,
-    /// Missing flag reads as disabled: a damaged or older document must not
-    /// open a long connection nobody asked for.
-    #[serde(default)]
-    pub enabled: bool,
-    #[serde(default)]
-    pub credentials: Option<ImCredentials>,
-    #[serde(default)]
-    pub policy: ImChannelPolicy,
-    /// Empty/None means the runtime's default workspace.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workspace: Option<String>,
-    /// Empty means the runtime's default provider/model.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_id: Option<String>,
-    /// `strict` | `workspace_write` | `unattended`; empty falls back to
-    /// `DEFAULT_IM_AUTONOMY`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub autonomy: Option<String>,
-    #[serde(default)]
-    pub created_at: DateTime<Utc>,
-    #[serde(default)]
-    pub updated_at: DateTime<Utc>,
-}
-
 /// `POST /v1/im/channels`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(optional_fields)]
@@ -323,25 +281,6 @@ pub struct ImChannelView {
     pub autonomy: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
-}
-
-impl ImChannel {
-    pub fn to_view(&self) -> ImChannelView {
-        ImChannelView {
-            id: self.id.clone(),
-            kind: self.kind,
-            title: self.title.clone(),
-            enabled: self.enabled,
-            credentials: self.credentials.as_ref().map(ImCredentials::to_view),
-            policy: self.policy.clone(),
-            workspace: self.workspace.clone(),
-            model: self.model.clone(),
-            provider_id: self.provider_id.clone(),
-            autonomy: self.autonomy.clone(),
-            created_at: self.created_at,
-            updated_at: self.updated_at,
-        }
-    }
 }
 
 /// Live connection state the orchestration maintains; never persisted.

@@ -180,7 +180,9 @@ output、凭据或原始 provider 错误体。旧事件保持可读，新增字�
   前端只导入 `web/src/generated/` 生成物。
 - 修改 wire 类型后运行 `cargo test -p ark-contract --lib ts_export`，再检查
   `git diff --exit-code web/src/generated`。
-- 新增根类型必须同时登记 `ts_export.rs` 的 `export_roots()` 与 `ROOT_NAMES`。
+- 新增根类型只在 `ts_export.rs` 的 `wire_roots!` 清单登记一次，生成导出和索引。
+- `RuntimeToolsReport` 和 `RuntimeToolEntry` 描述运行时工具目录，保持 version、names、tools 形状。
+  参数描述在 Web 视为 unknown，服务端保留原始 JSON。
 
 ## 注意事项
 
@@ -209,14 +211,14 @@ generation 均以 JSON number 输出。
 IM 渠道 wire 由 `im.rs` 提供（[IM 渠道接入需求](../requirements/im-channels.md)）：
 `ImChannelId`（newtype，序列化为字符串）、`ImChannelKind`、`FeishuDomain`、
 `ImCredentials`（写模型，按 kind 判别）、`ImCredentialsView`（脱敏读模型，参照
-`ProviderView`）、`ImChannelPolicy`、`ImChannel`（落盘与服务端内部形状）、
+`ProviderView`）、`ImChannelPolicy`、
 `CreateImChannelRequest`/`UpdateImChannelRequest`（载荷对，与 schedules 同构）、
 `ImChannelView`、`ImChannelState`/`ImChannelRuntime`/`ImChannelListItem`/
 `ImChannelListResponse`、`ImVerifyResponse`、`ImBinding`/`ImBindingListResponse`，以及
 `MAX_IM_CHANNELS`(20)、`IM_TITLE_MAX_BYTES`(200)、`DEFAULT_IM_AUTONOMY`("unattended")。
 关键形状约定：`UpdateImChannelRequest` 每字段合并语义，凭证密文字段为空/缺省视为保留原值
 （与 provider `api_key` 空值回填一致），否则不回显密文的编辑表单会在保存时清空密钥；
-`ImChannel.enabled` 缺省 `false`，损坏或旧文档不得自动开长连接；凭证必填校验与归一化在
+`ark_ports::ImChannel.enabled` 缺省 `false`，损坏或旧文档不得自动开长连接；凭证必填校验与归一化在
 `ark-im`，本 crate 只定义形状。落盘记录 `ImChannelRecord`（channel + 服务端游标）是端口
 类型，居 `ark-ports`，**不登记** ts_export——游标是服务端记账，任何客户端都不可读写。
 

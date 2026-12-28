@@ -104,6 +104,11 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
 - `SubagentRegistry::abort_turn_children` 按父线程、父回合取消当前执行。复用 child ID 的实现必须
   按执行句柄识别所属回合，防止查询和取消之间续跑替换了句柄。
 
+## IM 存储类型（当前实现）
+
+`ImChannel` 与 `ImChannelRecord` 同处 IM 存储端口，旧 JSON 形状和默认值不变。
+对外仅使用契约的请求和脱敏视图，生成目录不导出内部记录。
+
 ## 工具描述（当前实现）
 
 工具名称、用途与参数借用自工具实例。动态适配器无需提供进程级静态引用。

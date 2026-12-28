@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, useToast } from '../../../shared/ui'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
-import type { TuningSettings } from '../../../shared/contracts'
+import { AUTONOMY_DESCRIPTIONS, AUTONOMY_VALUES, type TuningSettings } from '../../../shared/contracts'
 import type { SettingsApi } from '../hooks/use-settings'
 import { describeOutcome } from '../api/outcome'
 import { Field } from './Field'
@@ -179,9 +179,9 @@ export function TuningSection({ settings }: { settings: SettingsApi }): JSX.Elem
         <h3 className="ark-settings__subhead">{t('settings.autonomy.group')}</h3>
         <Field label={t('settings.autonomy.label')} htmlFor="default-autonomy" hint={t('settings.autonomy.hint')}>
           <select id="default-autonomy" className="ark-field__input" value={defaultAutonomy} disabled={saving === 'default_autonomy'} onChange={(event) => setDefaultAutonomy(event.target.value)}>
-            <option value="strict">{t('session.runtime.strict')}</option>
-            <option value="workspace_write">{t('session.runtime.workspaceWrite')}</option>
-            <option value="unattended">{t('session.runtime.unattended')}</option>
+            {AUTONOMY_VALUES.map((value) => (
+              <option key={value} value={value}>{t(AUTONOMY_DESCRIPTIONS[value])}</option>
+            ))}
           </select>
         </Field>
       </div>

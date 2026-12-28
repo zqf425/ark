@@ -24,6 +24,7 @@ export const ARK_ERROR_CODES: ReadonlySet<string> = new Set<ArkErrorCode>([
 
 export type {
   ApplyResult,
+  Autonomy,
   ArkErrorCode,
   ArkErrorPayload,
   AttachmentAssociationRequest,
@@ -82,6 +83,8 @@ export type {
   RuntimeConfigView,
   RuntimeEvent,
   RuntimeInfo,
+  RuntimeToolEntry,
+  RuntimeToolsReport,
   ScheduleKind,
   ScheduledRunRecord,
   ScheduledTask,
@@ -141,7 +144,6 @@ export type {
   ImChannelId,
   ImCredentials,
   ImCredentialsView,
-  ImChannel,
   CreateImChannelRequest,
   UpdateImChannelRequest,
   ImChannelView,
@@ -169,6 +171,8 @@ export type {
   TurnState
 } from './web-only'
 export {
+  AUTONOMY_DESCRIPTIONS,
+  AUTONOMY_VALUES,
   ENDPOINT_FORMATS,
   SCHEDULE_AUTONOMY_VALUES,
   LOG_LEVELS,

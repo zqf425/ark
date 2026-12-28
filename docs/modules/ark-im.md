@@ -35,12 +35,8 @@ trait 及 Telegram/飞书/微信三个实现、去重/分块/命令解析等纯�
 ## 类型:不重复定义
 
 `ImChannelKind`、`ImChannelId`、`ImCredentials`(写模型)、`ImCredentialsView`(脱敏读
-模型)、`ImChannel`(落盘与服务端内部形状)、`CreateImChannelRequest`/`UpdateImChannelRequest`
-(载荷对)、`ImChannelView`(读模型)、`ImChannelListItem`、`ImChannelPolicy`、`ImBinding`
-等落盘与 wire 形状
-都在 `ark-contract::im` 定义,本 crate `pub use` 转出——`im.json`、HTTP 载荷和
-`web/src/generated` 三者由契约 crate 统一生成,这里再写一份同形状结构正是漂移的开始
-(同 ark-schedule 先例;契约只承载形状与上限常量,不承载持久化行为)。
+模型)、`CreateImChannelRequest`、`UpdateImChannelRequest`、`ImChannelView` 及相关公开类型
+由 `ark-contract` 定义。内部 `ImChannel` 与记录均由 `ark-ports` 持有，保持既有 JSON 格式。
 
 落盘运行态类型 `ImChannelRecord { channel, cursor: Option<String> }`、`ImInboxEntry`、
 `ImInboxId` 与归一化入站消息 `InboundMessage` 都居 **`ark-ports`**(与

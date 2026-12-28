@@ -14,6 +14,8 @@
 - 不手写 Rust 已拥有的 DTO、错误码 union 或类型别名；未建模的请求组合和纯 UI 状态仅放在
   `src/shared/contracts/web-only.ts`。
 - 运行时请求集中在 feature API/client 层；组件不直接裸 `fetch('/v1/...')`。
+- 已生成的 RuntimeEvent 由事件归并器逐项归类，新增类型漏处理时无法通过编译。
+  更高版本服务的未知帧仍只推进游标。权限入口共用由 Autonomy 约束的文案键和选项顺序。
 - SSE 消费保存最后 `seq`，断线后使用 `since_seq` 恢复；页面必须能处理压缩产生的显式空洞。
   会话列表对 `thread_updated`（手动改名与首轮启动时的自动命名共用同一事件）做行内折叠
   （`threads-slice.renameThreadRow`）：只改该行标题、保持行序，列表接口在下次刷新时仍是权威。
@@ -587,8 +589,7 @@
   `true`；中英文说明明确主会话默认后台委派并自动汇总，关闭 auto-continue 后只保留通知、等待用户再次
   输入，不在前端另算默认策略。设置页新增只读「插件与能力」section：`GET /v1/runtime/capabilities`（能力 pills 与
   页面/面板目录计数）、`GET /v1/runtime/plugins`（插件贡献与失败/跳过警示）、`GET /v1/runtime/tools`
-  （该路由在 Rust 侧仍是未建模 JSON，前端经 `web-only.ts` 的视图类型渲染，Rust 建模后应迁移到生成
-  类型）。`/v1/runtime/tuning` 与 `/v1/runtime/model-providers` 是运行时的 501 占位路由，不是缺口。
+  （消费生成的 `RuntimeToolsReport` 和 `RuntimeToolEntry`）。`/v1/runtime/tuning` 与 `/v1/runtime/model-providers` 是运行时的 501 占位路由，不是缺口。
 - **当前实现**：`Composer` 统一处理 Enter 与按钮提交，路由目标命令、排队、新建会话、普通发送及追加。
   `ComposerEditor` 管理光标、技能候选与草稿镜像，`ComposerAttachments` 复用同一上传管线处理文件选择、
   粘贴和拖放。`ComposerQueue` 按队首 ID 串行投递，`ComposerToolbar` 的插入和投递菜单与运行时选择器

@@ -14,12 +14,13 @@ use std::time::Duration;
 use ark_common::text::truncate_utf8;
 use ark_common::{ArkErrorCode, ThreadId};
 use ark_contract::{
-    ImChannel, ImChannelId, ImChannelKind, ImChannelRuntime, ImCredentials, ThreadRuntimeSettings,
+    ImChannelId, ImChannelKind, ImChannelRuntime, ImCredentials, ThreadRuntimeSettings,
 };
 use ark_im::{
     channel_autonomy, parse_command, truncate_inbound, Command, ImTransport, InboundDelivery,
     InboundMessage,
 };
+use ark_ports::ImChannel;
 use ark_ports::{binding_now, ImInboxId};
 use tokio::sync::mpsc;
 

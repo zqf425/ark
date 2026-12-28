@@ -26,12 +26,13 @@ use std::time::{Duration, Instant};
 
 use ark_common::{ArkError, ArkErrorCode};
 use ark_contract::{
-    ImChannel, ImChannelId, ImChannelRuntime, ImChannelState, ImWeixinLoginStartResponse,
-    ImWeixinLoginStatus, ImWeixinLoginWaitResponse,
+    ImChannelId, ImChannelRuntime, ImChannelState, ImWeixinLoginStartResponse, ImWeixinLoginStatus,
+    ImWeixinLoginWaitResponse,
 };
 use ark_im::{
     build_transport, DedupSet, ImLoginFlow, ImTransport, InboundDelivery, InboundSender, LoginPoll,
 };
+use ark_ports::ImChannel;
 use ark_ports::{CancelToken, ImChannelRecord, ImInboxId, ImStore};
 use tokio::sync::Notify;
 

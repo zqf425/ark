@@ -10,9 +10,10 @@
 use ark_common::text::truncate_utf8;
 use ark_common::{ArkError, Result};
 use ark_contract::{
-    CreateImChannelRequest, ImChannel, ImChannelId, ImChannelKind, ImChannelPolicy, ImCredentials,
+    CreateImChannelRequest, ImChannelId, ImChannelKind, ImChannelPolicy, ImCredentials,
     UpdateImChannelRequest, DEFAULT_IM_AUTONOMY, IM_TITLE_MAX_BYTES, MAX_IM_CHANNELS,
 };
+use ark_ports::ImChannel;
 use chrono::Utc;
 
 pub use ark_ports::InboundMessage;

@@ -38,7 +38,7 @@ export type ImChannelDraft = {
 
 export const IM_KINDS: readonly ImChannelKind[] = ['telegram', 'feishu', 'weixin']
 
-export const IM_AUTONOMY_VALUES = ['strict', 'workspace_write', 'unattended'] as const
+export { AUTONOMY_VALUES as IM_AUTONOMY_VALUES } from '../../../shared/contracts'
 
 /**
  * Runtime values the three override fields fall back to.

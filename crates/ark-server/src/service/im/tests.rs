@@ -7,11 +7,12 @@ use std::time::Duration;
 use ark_common::{ArkError, ArkErrorCode, ItemId};
 use ark_config::{ConfigStore, RuntimeConfig};
 use ark_contract::{
-    ImBinding, ImChannel, ImChannelId, ImChannelKind, ImChannelPolicy, ImChannelRuntime,
-    ImCredentials, ImSettings, ItemKind, ItemStatus, ThreadItem,
+    ImBinding, ImChannelId, ImChannelKind, ImChannelPolicy, ImChannelRuntime, ImCredentials,
+    ImSettings, ItemKind, ItemStatus, ThreadItem,
 };
 use ark_im::{ImTransport, InboundDelivery, InboundMessage, InboundSender};
 use ark_obs::UsageRecorder;
+use ark_ports::ImChannel;
 use ark_ports::{CancelToken, ImChannelRecord, ImInboxId, ImStore, SessionStore, ToolRegistryPort};
 use ark_store::{FileSessionStore, ImFileStore, StoreConfig};
 use async_trait::async_trait;

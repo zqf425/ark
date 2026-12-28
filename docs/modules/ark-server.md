@@ -200,7 +200,7 @@
   缺失或空白时返回 HTTP 400。MCP 发现目录明示续跑的路径、查询和请求体必填条件。执行交给
   `SubagentRunner`/`SubagentRegistry` 端口。行为语义（预算、终态收敛、resume 继承）以
   [ark-delegation 模块设计](ark-delegation.md) 与 [background-subagent-completion 需求](../requirements/background-subagent-completion.md) 为准，handler 不复制规则。
-- `GET /v1/runtime/tools` 从一次工具快照返回版本、名称和描述，避免并发发布时混合不同版本。
+- `GET /v1/runtime/tools` 从一次工具快照构建 `RuntimeToolsReport`，返回版本、名称和描述，避免并发发布时混合不同版本。
 - provider model catalog 路由只转发 `ProviderService::models`，不读取、记录或回显 api key/header；具体
   限时、限体积和元数据规范化留在 `ark-llm` / `ark-provider`。
 - `GET /v1/runtime/plugins` 只转发 `BaseServices::plugins`（`PluginHostService::report`）的

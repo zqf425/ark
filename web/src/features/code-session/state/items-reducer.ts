@@ -598,29 +598,43 @@ export function applyEvent(state: ItemsSnapshot, event: RuntimeEvent): ItemsSnap
     }
 
     case 'compaction_completed': {
-      const notice: CompactionNotice = {
-        removedItems: event.removed_items,
-        checkpointChars: event.checkpoint_chars,
-        promptTokensBefore: event.prompt_tokens_before ?? 0,
-        promptTokensAfter: event.prompt_tokens_after ?? 0,
-        actualPromptTokens: event.actual_prompt_tokens ?? null,
-        tokenScale: event.token_scale ?? 1,
-        microcompactedToolOutputs: event.microcompacted_tool_outputs ?? 0,
-        seq: event.seq
-      }
-      draft.lastCompaction = notice
+      draft.lastCompaction = compactionNotice(event)
       return commitDraft(draft)
     }
 
-    default: {
-      // The wire union is Rust-owned and may grow ahead of this renderer; an
-      // unrecognized event is dropped from the projection, but never silently:
-      // a version skew should be visible in the console during development.
-      if (import.meta.env.DEV) {
-        console.warn(`[ark] unhandled runtime event kind: ${String(event.kind)}`)
-      }
+    // Transport and acknowledgement frames have no transcript projection.
+    case 'heartbeat':
+    case 'sse_idle_timeout':
+    case 'child_completion_acknowledged':
+    case 'attachment_associated':
+    case 'turn_steered':
+    case 'tool_storm_suppressed':
+    case 'compaction_started':
       return commitDraft(draft)
-    }
+    default:
+      warnUnknownEvent(event)
+      return commitDraft(draft)
+  }
+}
+
+function compactionNotice(event: Extract<RuntimeEvent, { kind: 'compaction_completed' }>): CompactionNotice {
+  return {
+    removedItems: event.removed_items,
+    checkpointChars: event.checkpoint_chars,
+    promptTokensBefore: event.prompt_tokens_before ?? 0,
+    promptTokensAfter: event.prompt_tokens_after ?? 0,
+    actualPromptTokens: event.actual_prompt_tokens ?? null,
+    tokenScale: event.token_scale ?? 1,
+    microcompactedToolOutputs: event.microcompacted_tool_outputs ?? 0,
+    seq: event.seq
+  }
+}
+
+// A new generated variant must be classified above. A newer server can still
+// send an unknown frame at runtime, in which case we keep its watermark.
+function warnUnknownEvent(event: never): void {
+  if (import.meta.env.DEV) {
+    console.warn(`[ark] unhandled runtime event kind: ${String((event as RuntimeEvent).kind)}`)
   }
 }
 

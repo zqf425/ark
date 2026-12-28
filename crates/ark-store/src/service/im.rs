@@ -400,7 +400,8 @@ impl ImStore for ImFileStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ark_contract::{ImChannel, ImChannelKind, ImChannelPolicy, ImCredentials};
+    use ark_contract::{ImChannelKind, ImChannelPolicy, ImCredentials};
+    use ark_ports::ImChannel;
     use chrono::{TimeZone, Utc};
 
     fn channel(id: &str, title: &str) -> ImChannel {

@@ -21,7 +21,7 @@ import { useI18n } from '../../../shared/i18n'
 import type { MessageKey } from '../../../shared/i18n'
 import { translateNow } from '../../../shared/i18n/current'
 import { describeError } from '../../../shared/api/error-describe'
-import type { ThreadRuntimeSettings, WorkspaceView } from '../../../shared/contracts'
+import { AUTONOMY_DESCRIPTIONS as AUTONOMY_DESC, AUTONOMY_VALUES, type Autonomy as AutonomyValue, type ThreadRuntimeSettings, type WorkspaceView } from '../../../shared/contracts'
 import { compactThread, updateThread } from '../api/threads-api'
 import { pickWorkspaceFolder } from '../api/workspace-api'
 import { getWorkspaceView, validateWorkspace } from '../../settings/api/workspace-api'
@@ -41,8 +41,6 @@ import { ModelProviderMenu, toModelProviderGroups } from '../../../shared/model-
 /** Shown until the global default resolves; never persisted on its own. */
 const FALLBACK_AUTONOMY = 'workspace_write'
 
-type AutonomyValue = 'strict' | 'workspace_write' | 'unattended'
-
 const REASONING_LABEL: Record<'off' | 'low' | 'medium' | 'high', MessageKey> = {
   off: 'session.runtime.reasoning.off',
   low: 'session.runtime.reasoning.low',
@@ -60,14 +58,6 @@ const AUTONOMY_LABEL: Record<AutonomyValue, MessageKey> = {
   workspace_write: 'canvas.composer.runtime.autonomy.workspace',
   unattended: 'canvas.composer.runtime.autonomy.full'
 }
-
-const AUTONOMY_DESC: Record<AutonomyValue, MessageKey> = {
-  strict: 'session.runtime.strict',
-  workspace_write: 'session.runtime.workspaceWrite',
-  unattended: 'session.runtime.unattended'
-}
-
-const AUTONOMY_ORDER: AutonomyValue[] = ['strict', 'workspace_write', 'unattended']
 
 function CaretGlyph(): JSX.Element {
   return (
@@ -162,7 +152,8 @@ export const AutonomyPicker = memo(function AutonomyPicker({ threadId, stagedRun
     }
   }
 
-  const autonomyValue = ((stagedRuntime?.autonomy ?? persisted.runtime.autonomy) || defaultAutonomy) as AutonomyValue
+  const configured = (stagedRuntime?.autonomy ?? persisted.runtime.autonomy) || defaultAutonomy
+  const autonomyValue = AUTONOMY_VALUES.find((level) => level === configured) ?? 'strict'
   const disabled = Boolean(threadId) && busy
   // New-task page: no thread to PATCH, the pick lands in the staged overrides.
   const pick = (value: AutonomyValue): void => {
@@ -192,7 +183,7 @@ export const AutonomyPicker = memo(function AutonomyPicker({ threadId, stagedRun
       </button>
       {open ? (
         <div className="ark-composer__popover" role="menu" aria-label={t('canvas.composer.runtime.autonomyAria')}>
-          {AUTONOMY_ORDER.map((value) => (
+          {AUTONOMY_VALUES.map((value) => (
             <button
               key={value}
               type="button"

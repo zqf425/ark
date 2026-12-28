@@ -5,7 +5,10 @@ use axum::http::StatusCode;
 use axum::Json;
 use serde_json::json;
 
-use ark_contract::{CapabilitiesResponse, Capability, RuntimeInfo, UiCatalog, UsageResponse};
+use ark_contract::{
+    CapabilitiesResponse, Capability, RuntimeInfo, RuntimeToolEntry, RuntimeToolsReport, UiCatalog,
+    UsageResponse,
+};
 
 use crate::api::error::ApiError;
 use crate::state::AppState;
@@ -26,27 +29,29 @@ pub async fn info(State(state): State<AppState>) -> Result<Json<RuntimeInfo>, Ap
 ///
 /// The catalogue comes from the injected registry port, so this route cannot
 /// drift from what the model actually receives.
-pub async fn tools(State(state): State<AppState>) -> Json<serde_json::Value> {
+pub async fn tools(State(state): State<AppState>) -> Json<RuntimeToolsReport> {
     let ark_ports::ToolCatalog {
         names,
         schemas,
         version,
         ..
     } = state.tools.snapshot();
-    let entries: Vec<serde_json::Value> = schemas
-        .iter()
-        .map(|schema| {
-            json!({
-                "name": schema.get("name").and_then(|value| value.as_str()).unwrap_or_default(),
-                "schema": schema,
-            })
+    let tools = schemas
+        .into_iter()
+        .map(|schema| RuntimeToolEntry {
+            name: schema
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            schema,
         })
         .collect();
-    Json(json!({
-        "version": version,
-        "names": names,
-        "tools": entries,
-    }))
+    Json(RuntimeToolsReport {
+        version,
+        names,
+        tools,
+    })
 }
 
 /// `GET /v1/runtime/capabilities`.

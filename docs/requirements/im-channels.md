@@ -29,7 +29,7 @@ ark 会话线程并触发真实回合,助手回复推回 IM;渠道可启停、�
 
 ### 数据模型(wire 契约,ark-contract `im.rs`)
 
-类型形状沿用 schedules 先例:落盘与服务端内部形状 `ImChannel`、创建载荷
+`ark-ports` 持有内部落盘类型 `ImChannel`，沿用现有 JSON。公开契约包含创建载荷
 `CreateImChannelRequest`(服务端生成 `id`/`created_at`/`updated_at`)、合并语义更新载荷
 `UpdateImChannelRequest`(每字段"提供即覆盖,缺省即保留";**密文字段为空串/缺省视为
 保留原值**,与 provider 的 `api_key` 空值回填做法一致——否则只改标题的编辑表单会把
