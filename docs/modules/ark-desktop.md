@@ -183,7 +183,8 @@ scheme 策略的宿主在 Rust（渲染层不可信：`<a href>` 来自模型正
 - 采用供应商端已解析的 `protocol`。旧服务缺字段时保持 `audio_transcriptions`，
   以 multipart 上传 `file`、`model`，读取响应 `text`。`chat_audio_url` 与 `chat_input_audio` 走
   `/chat/completions`，分别使用内联 WAV 数据 URL 或标准 `input_audio` 块。前者关闭深度思考。
-  只接受正常结束的助手正文。工具调用、拒绝、截断和混入思考标记的输出不得写入草稿或自动发送。
+  两种 Chat 请求都要求逐字保留录音中的问题和指令。只接受正常结束、正文仅含字符串字段
+  `transcript` 的 JSON 对象。普通对话回答、工具调用、拒绝、截断和混入思考标记的输出不得写入草稿或自动发送。
 - 宿主仅接受明确授权的单个 `api-key` 或 `x-api-key` 自定义认证头，否则有密钥时
   沿用 Bearer。内容类型由传输协议设置。未知协议、端点冲突和不安全的认证设置在采集前拒绝。
   转写客户端不传运行时令牌，禁用重定向和重试，响应上限 256 KiB，等待上限 60 秒。

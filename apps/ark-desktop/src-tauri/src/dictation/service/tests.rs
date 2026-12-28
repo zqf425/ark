@@ -136,7 +136,7 @@ fn explicit_multipart_keeps_its_payload_and_honours_a_custom_credential() {
     assert!(!request.contains("authorization:") && !request.contains("unused"));
 }
 
-const CHAT_REPLY: &str = r#"{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"  请检查一下代码。  ","reasoning_content":"private","tool_calls":[]}}]}"#;
+const CHAT_REPLY: &str = r#"{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"transcript\":\"  请检查一下代码。  \"}","reasoning_content":"private","tool_calls":[]}}]}"#;
 
 #[test]
 fn chat_audio_url_posts_the_wav_inline_with_only_the_configured_auth_header() {
@@ -169,6 +169,8 @@ fn chat_audio_url_posts_the_wav_inline_with_only_the_configured_auth_header() {
             })
         );
         assert_eq!(input[1]["type"], "text");
+        assert!(input[1]["text"].as_str().unwrap().contains("transcript"));
+        assert_eq!(body["temperature"], 0);
         assert!(!data.contains("custom-key"));
         assert!(body.get("tools").is_none());
     }
@@ -192,8 +194,33 @@ fn chat_input_audio_uses_wav_format_raw_base64_and_bearer() {
 }
 
 #[test]
+fn valid_transcript_never_overrides_an_unsafe_chat_envelope() {
+    for (location, field, value) in [
+        ("response", "error", serde_json::json!({"code": 400})),
+        ("choice", "finish_reason", serde_json::json!("length")),
+        ("message", "role", serde_json::json!("tool")),
+        ("message", "tool_calls", serde_json::json!([{}])),
+        ("message", "function_call", serde_json::json!({})),
+        ("message", "refusal", serde_json::json!("blocked")),
+    ] {
+        let mut body: serde_json::Value = serde_json::from_str(CHAT_REPLY).unwrap();
+        let object = match location {
+            "response" => &mut body,
+            "choice" => &mut body["choices"][0],
+            _ => &mut body["choices"][0]["message"],
+        };
+        object[field] = value;
+        assert_eq!(chat_text(&body), None, "{field}");
+    }
+}
+
+#[test]
 fn chat_transcripts_do_not_leak_thoughts_errors_or_partial_output() {
     for bad in [
+        r#"{"choices":[{"finish_reason":"stop","message":{"content":"记住了。"}}]}"#,
+        r#"{"choices":[{"finish_reason":"stop","message":{"content":"{\"answer\":\"记住了。\"}"}}]}"#,
+        r#"{"choices":[{"finish_reason":"stop","message":{"content":"{\"transcript\":\"<think>private\"}"}}]}"#,
+        r#"{"choices":[{"finish_reason":"stop","message":{"content":"{\"transcript\":\"words\",\"extra\":1}"}}]}"#,
         r#"{"text":"multipart only"}"#,
         r#"{"choices":[{"message":{"content":"unknown finish"}}]}"#,
         r#"{"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}"#,
@@ -209,7 +236,8 @@ fn chat_transcripts_do_not_leak_thoughts_errors_or_partial_output() {
         let (result, _) = chat_exchange("chat_audio_url", serde_json::json!({}), 200, bad);
         assert_eq!(result, Err("service_response"));
     }
-    let empty = r#"{"choices":[{"finish_reason":"stop","message":{"content":" "}}]}"#;
+    let empty =
+        r#"{"choices":[{"finish_reason":"stop","message":{"content":"{\"transcript\":\" \"}"}}]}"#;
     for (code, body, expected) in [
         (200, empty, "no_speech"),
         (307, "redirect", "service_rejected"),
