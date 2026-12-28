@@ -39,6 +39,7 @@ describe('SessionStatsBar streaming clock', () => {
 
   beforeEach(() => {
     vi.useFakeTimers({ now: start })
+    vi.mocked(getThreadUsage).mockReset()
     store.getState().seedItems(thread, [], 0, runtime, start)
   })
 
@@ -46,6 +47,35 @@ describe('SessionStatsBar streaming clock', () => {
     await view?.unmount()
     store.getState().resetItems()
     vi.useRealTimers()
+  })
+
+  it('distinguishes missing history from a verified zero and keeps live usage after a failed load', async () => {
+    let rejectUsage!: (reason: Error) => void
+    vi.mocked(getThreadUsage).mockReturnValueOnce(new Promise((_, reject) => { rejectUsage = reject }))
+    view = await mountWithProviders(<SessionStatsBar threadId={thread} />)
+    expect.soft(view.text()).toContain('轮次—')
+    expect(view.text()).not.toContain('历史用量不可用')
+    await act(async () => rejectUsage(new Error('usage unavailable')))
+    expect.soft(view.text()).toContain('历史用量不可用')
+    act(() => store.getState().ingestEvent({
+      kind: 'usage', seq: 1, timestamp: at(25), thread_id: thread, turn_id: turn,
+      usage: { total_tokens: 110, prompt_tokens: 100, completion_tokens: 10 }
+    }))
+    expect.soft(view.text()).toContain('仅实时用量')
+    expect(store.getState().usage?.totalTokens).toBe(110)
+    expect.soft(view.text()).toContain('轮次—')
+
+    // A fresh snapshot after a rewind can legitimately report zero turns.
+    act(() => {
+      store.getState().seedItems(thread, [], 2, { pending_approvals: [], pending_user_inputs: [] })
+      const request = store.getState().beginThreadUsage(thread)
+      store.getState().noteThreadUsage({
+        thread_id: thread, turns: 0, samples: 0, prompt_tokens: 0, completion_tokens: 0,
+        total_tokens: 0, turn_usage: [], last_seq: 2
+      }, request)
+    })
+    expect(view.text()).toContain('轮次0')
+    expect(view.text()).not.toContain('仅实时用量')
   })
 
   it('applies the stats fallback through the same coverage boundary as the detail load', async () => {

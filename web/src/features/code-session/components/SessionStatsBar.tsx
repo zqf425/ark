@@ -58,6 +58,9 @@ function useSessionStats(threadId: string | null) {
 export const SessionStatsBar = memo(function SessionStatsBar({ threadId }: { threadId: string | null }): JSX.Element | null {
   const { t, locale } = useI18n()
   const { usage, turns, totalClock } = useSessionStats(threadId)
+  const historyUnavailable = useCodeSessionStore((s) =>
+    s.detailOwner?.threadId === threadId && s.detailStatus === 'ready' && s.usageTurns === null && !s.usageRequest
+  )
   const streamError = useCodeSessionStore((s) => s.streamError)
   const providerId = useCodeSessionStore((s) => (threadId ? s.threadRuntime[threadId]?.provider_id : undefined))
   const model = useCodeSessionStore((s) => (threadId ? s.threadRuntime[threadId]?.model : undefined))
@@ -92,7 +95,8 @@ export const SessionStatsBar = memo(function SessionStatsBar({ threadId }: { thr
     <div className="ark-chatmeta" role="group" aria-label={t('canvas.stats.aria')}>
       <span className="ark-chatmeta__item" title={t('canvas.stats.turnsTitle')}>
         <i>{t('canvas.meta.turns')}</i>
-        <b>{number(turns ?? 0)}</b>
+        <b>{turns === null ? '—' : number(turns)}</b>
+        {historyUnavailable ? <i>{t(usage ? 'canvas.stats.liveUsageOnly' : 'canvas.stats.historyUnavailable')}</i> : null}
       </span>
       <span className="ark-chatmeta__item" title={t('canvas.stats.durationTitle')}>
         <i>{t('canvas.meta.time')}</i>

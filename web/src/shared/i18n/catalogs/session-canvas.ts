@@ -285,6 +285,8 @@ export const SESSION_CANVAS_MESSAGES = {
   'canvas.stats.cacheRate': ['缓存命中 {percent}%', 'Cache hit {percent}%'],
   'canvas.stats.cost': ['费用 {cost}', 'Cost {cost}'],
   'canvas.stats.turnsTitle': ['产生用量的回合数', 'Turns that produced usage'],
+  'canvas.stats.historyUnavailable': ['历史用量不可用', 'Usage history unavailable'],
+  'canvas.stats.liveUsageOnly': ['仅实时用量', 'Live usage only'],
   'canvas.stats.roundsTitle': ['已完成模型调用次数', 'Completed model calls'],
   'canvas.stats.durationTitle': ['会话活跃时长：各回合挂钟时间之和，扣除等你审批/回答的间隔（工具执行、重试、恢复退避、子任务均计入）', "The session's active span: sum of per-turn wall clocks minus the waits on your approvals/answers (tool runs, retries, recovery backoff and child runs all count)"],
   'canvas.stats.cacheTitle': ['供应商报告的提示缓存命中率', 'Provider-reported prompt cache hit rate'],
