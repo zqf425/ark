@@ -166,7 +166,8 @@ describe('ProvidersSection default-provider semantics', () => {
     await setControl(host, '#provider-base-url', 'http://127.0.0.1:8000/v1')
     await clickButton(host, '展开高级选项')
     await setControl(host, '#provider-speech-only', 'audio\nchat-named-speech')
-    expect(host.querySelectorAll('select')).toHaveLength(0)
+    expect(host.querySelector<HTMLSelectElement>('#provider-speech-protocol')?.value).toBe('auto')
+    expect(host.querySelectorAll('#provider-models select')).toHaveLength(0)
     expect(host.textContent).not.toContain('测试连接')
     expect(host.textContent).not.toContain('已添加')
     upsertMock.mockResolvedValueOnce(listResponse([view()]))
@@ -188,7 +189,8 @@ describe('ProvidersSection default-provider semantics', () => {
     expect(host.querySelectorAll('.ark-provider-table tbody tr')).toHaveLength(1)
     expect(host.querySelector('.ark-provider-table tbody')?.textContent?.match(/✓/g)).toHaveLength(3)
     await clickButton(host, '编辑')
-    expect(host.querySelectorAll('select')).toHaveLength(0)
+    expect(host.querySelector<HTMLSelectElement>('#provider-speech-protocol')?.value).toBe('auto')
+    expect(host.querySelectorAll('#provider-models select')).toHaveLength(0)
     const labels = [...host.querySelectorAll('#provider-models .ark-check')].map((el) => el.textContent)
     expect(labels).toEqual(['识图', '语音', '视频'])
     expect(host.querySelectorAll('#provider-models input:checked')).toHaveLength(3)
@@ -197,6 +199,36 @@ describe('ProvidersSection default-provider semantics', () => {
     await clickButton(host, '保存')
     expect(upsertMock).toHaveBeenCalledWith(expect.objectContaining({
       model: 'alpha-model', supports_vision: true, speech_models: [], video_models: ['alpha-model']
+    }))
+  })
+
+  it('changes one shared transcription protocol independently of the chat endpoint', async () => {
+    const model = view({ speech_models: ['alpha-model'] })
+    const entry: ProviderEntry = { ...model, headers: {}, speech_protocol: 'chat_audio_url' }
+    const api = providersApi({
+      providers: [model],
+      get: vi.fn(async () => ({ ok: true as const, value: entry }))
+    })
+    harness = await mountWithProviders(<ProvidersSection providers={api} />)
+    const { host } = harness
+    expect(host.textContent).not.toContain('/audio/transcriptions')
+    await clickButton(host, '编辑')
+    const protocol = () => host.querySelector<HTMLSelectElement>('#provider-speech-protocol')
+    const toggle = () => act(async () => { host.querySelector<HTMLInputElement>('[aria-label="alpha-model 是否支持语音转写"]')!.click() })
+    expect(protocol()?.value).toBe('chat_audio_url')
+    expect([...protocol()!.options].map((item) => item.value)).toEqual([
+      'auto', 'audio_transcriptions', 'chat_audio_url', 'chat_input_audio'
+    ])
+    await setControl(host, '#provider-speech-protocol', 'chat_input_audio')
+    await toggle()
+    expect(protocol()).toBeNull()
+    await toggle()
+    expect(protocol()?.value).toBe('chat_input_audio')
+    upsertMock.mockResolvedValueOnce(listResponse([model]))
+    await clickButton(host, '保存')
+    expect(upsertMock).toHaveBeenCalledWith(expect.objectContaining({
+      speech_protocol: 'chat_input_audio', speech_models: ['alpha-model'],
+      endpoint_format: 'openai_chat', make_default: false
     }))
   })
 

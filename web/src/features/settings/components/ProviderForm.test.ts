@@ -19,6 +19,33 @@ describe('provider edit draft', () => {
     })
   })
 
+  it.each(['auto', 'audio_transcriptions', 'chat_audio_url', 'chat_input_audio'] as const)(
+    'preserves the provider transcription protocol %s while editing chat metadata', (speech_protocol) => {
+      const draft = draftFromView({
+        id: 'gateway', base_url: 'https://gateway.example/v1', endpoint_format: 'openai_chat',
+        model: 'multi', enabled: true, headers: {}, speech_models: ['multi', 'asr'], speech_protocol
+      })
+      expect(buildEntry({ ...draft, temperature: '0.5' }, true)).toMatchObject({
+        ok: true, entry: { speech_protocol, speech_models: ['multi', 'asr'], temperature: 0.5 }
+      })
+    }
+  )
+
+  it('keeps an absent protocol omitted for a legacy or redacted entry', () => {
+    const legacy = {
+      id: 'gateway', base_url: 'https://gateway.example/v1', endpoint_format: 'openai_chat',
+      model: 'multi', enabled: true, speech_models: ['multi']
+    }
+    for (const entry of [
+      { ...legacy, headers: {} },
+      { ...legacy, has_api_key: true, models: [], is_default: false }
+    ]) {
+      const result = buildEntry(draftFromView(entry), true)
+      expect(result.ok).toBe(true)
+      if (result.ok) expect(result.entry).not.toHaveProperty('speech_protocol')
+    }
+  })
+
   it('prefills the stored api key and keeps an existing label on save', () => {
     const draft = draftFromView({
       id: 'gateway',

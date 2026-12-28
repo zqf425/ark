@@ -21,8 +21,8 @@ export const SETTINGS_PROVIDERS_MESSAGES = {
   'settings.providers.speechOnly': ['仅语音转写', 'Transcription only'],
   'settings.providers.speech': ['语音转写', 'Transcription'],
   'settings.providers.speechHint': [
-    '在「通用」中选择语音转写模型后，听写结束时会将录音发给此供应商的 OpenAI 兼容接口 /audio/transcriptions。',
-    'After you select a transcription model in General, each finished recording is sent to this provider’s OpenAI-compatible /audio/transcriptions endpoint.'
+    '在「通用 → 默认语音模型」中选中这里的模型后，每段录音都会发给此供应商转写。',
+    'If you select this provider’s speech model in General, each recording is sent to this provider for transcription.'
   ],
   'settings.providers.noTestYet': ['暂无连接测试结果。', 'No connection test result yet.'],
   'settings.providers.add': ['新增供应商', 'Add provider'],
@@ -85,6 +85,19 @@ export const SETTINGS_PROVIDERS_MESSAGES = {
   'settings.providerForm.step.models': ['模型', 'Models'],
   'settings.providerForm.requestPreview': ['对话请求 {url}', 'Chat URL {url}'],
   'settings.providerForm.chatFormat': ['对话协议', 'Chat protocol'],
+  'settings.providerForm.speechProtocol': ['语音转写协议', 'Transcription protocol'],
+  'settings.providerForm.speechProtocolAuto': ['自动选择', 'Automatic'],
+  'settings.providerForm.speechProtocolFile': ['文件上传 · /audio/transcriptions', 'File upload · /audio/transcriptions'],
+  'settings.providerForm.speechProtocolUrl': ['对话 · audio_url', 'Chat · audio_url'],
+  'settings.providerForm.speechProtocolInput': ['对话 · input_audio', 'Chat · input_audio'],
+  'settings.providerForm.speechProtocolAutoHint': [
+    '优先使用完整接口地址。OpenAI Chat 的对话模型勾选语音后默认使用 audio_url，纯转写模型使用 /audio/transcriptions。',
+    'A full endpoint URL takes priority. OpenAI Chat models with speech use audio_url by default. Transcription-only models use /audio/transcriptions.'
+  ],
+  'settings.providerForm.speechProtocolOverrideHint': [
+    '此协议适用于该供应商的所有语音转写模型。',
+    'This protocol applies to all transcription models from this provider.'
+  ],
   'settings.providerForm.speechAddress': ['语音转写需使用 HTTPS 或本机回环 HTTP 地址。', 'Transcription requires HTTPS or a local loopback HTTP address.'],
   'settings.providerForm.editTitle': ['编辑供应商 {id}', 'Edit provider {id}'],
   'settings.providerForm.createTitle': ['新增供应商', 'Add provider'],
@@ -107,8 +120,8 @@ export const SETTINGS_PROVIDERS_MESSAGES = {
   'settings.providerForm.apiKeyHintEditing': ['已回填保存的密钥，留空可保留原密钥。', 'The saved key is prefilled. Leave blank to keep it.'],
   'settings.providerForm.apiKeyHintCreating': ['只配置纯转写模型时可留空。', 'Optional for transcription-only providers.'],
   'settings.providerForm.speechCredentials': [
-    '对话和语音转写共用地址和密钥。密钥以明文保存在本机供应商配置文件中，请勿分享此文件。',
-    'Chat and transcription share the address and key. The key is stored in plain text in your local provider configuration file. Keep this file private.'
+    '转写默认共用供应商密钥。若在高级选项中设置了 api-key 或 x-api-key，转写优先使用该请求头。密钥以明文保存在本机，请勿分享配置文件。',
+    'Transcription uses the provider key unless you set an api-key or x-api-key header in advanced options. Keys are stored locally in plain text. Keep the configuration file private.'
   ],
   'settings.providerForm.enabledLabel': ['启用（enabled）', 'Enabled (enabled)'],
   'settings.providerForm.advancedShow': ['展开高级选项', 'Show advanced options'],
