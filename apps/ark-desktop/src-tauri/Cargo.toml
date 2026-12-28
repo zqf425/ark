@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 anyhow = "1"
+base64 = "0.22"
 serde_json = { workspace = true }
 reqwest = { workspace = true, features = ["multipart"] }
 tauri = { version = "2", features = [] }
