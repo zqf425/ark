@@ -440,13 +440,13 @@ describe('items reducer usage and compaction', () => {
       total_tokens: 10000,
       active_ms: 442_467
     }
-    const seeded = seedUsage(live, response, request)
+    const { state: seeded } = seedUsage(live, response, request)
     expect(seeded.usage?.samples).toBe(9)
     expect(seeded.usage?.promptTokens).toBe(9000)
     expect(seeded.usage?.activeMs).toBe(442_467)
     expect(seeded.usage?.lastPromptTokens).toBeNull()
 
-    const fromServer = seedUsage({ ...emptyItemsState(), usageRequest: request }, response, request)
+    const { state: fromServer } = seedUsage({ ...emptyItemsState(), usageRequest: request }, response, request)
     expect(fromServer.usage).toEqual({
       samples: 9,
       promptTokens: 9000,
@@ -466,7 +466,7 @@ describe('items reducer usage and compaction', () => {
 
     // Re-seeding the same snapshot is idempotent; it must not append the live
     // sample a second time merely because another terminal refresh completed.
-    const backfilled = seedUsage(seeded, response, request)
+    const { state: backfilled } = seedUsage(seeded, response, request)
     expect(backfilled.usage?.samples).toBe(9)
     expect(backfilled.usage?.promptTokens).toBe(9000)
     expect(backfilled.usage?.activeMs).toBe(442_467)

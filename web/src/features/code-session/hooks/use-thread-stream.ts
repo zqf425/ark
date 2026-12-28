@@ -50,7 +50,6 @@ export function useThreadStream(threadId: ThreadId | null): void {
   const beginThreadUsage = useCodeSessionStore((s) => s.beginThreadUsage)
   const noteThreadUsage = useCodeSessionStore((s) => s.noteThreadUsage)
   const cancelThreadUsage = useCodeSessionStore((s) => s.cancelThreadUsage)
-  const noteThreadRounds = useCodeSessionStore((s) => s.noteThreadRounds)
   const noteThreadSeq = useCodeSessionStore((s) => s.noteThreadSeq)
   const noteThreadActivity = useCodeSessionStore((s) => s.noteThreadActivity)
   // A rewind physically truncates history; bumping this token re-runs the whole
@@ -119,7 +118,7 @@ export function useThreadStream(threadId: ThreadId | null): void {
         void getThreadUsage(threadId, controller.signal)
           .then((usage) => {
             if (cancelled) return
-            if (noteThreadUsage(usage, usageRequest)) noteThreadRounds(usage)
+            noteThreadUsage(usage, usageRequest)
           })
           .catch(() => {
             cancelThreadUsage(usageRequest)
@@ -242,5 +241,5 @@ export function useThreadStream(threadId: ThreadId | null): void {
       controller.abort()
       setStreamStatus('closed')
     }
-  }, [threadId, reloadToken, beginThreadRuntime, beginThreadUsage, cancelThreadUsage, ingestEvent, noteThreadActivity, noteThreadRounds, noteThreadSeq, noteThreadUsage, requestStreamReload, resetItems, seedItems, setDetailStatus, setStreamStatus, setThreadRuntime, pushToast])
+  }, [threadId, reloadToken, beginThreadRuntime, beginThreadUsage, cancelThreadUsage, ingestEvent, noteThreadActivity, noteThreadSeq, noteThreadUsage, requestStreamReload, resetItems, seedItems, setDetailStatus, setStreamStatus, setThreadRuntime, pushToast])
 }

@@ -4,7 +4,7 @@
  * merges are monotonic so a late response cannot roll either clock backwards.
  */
 import type { ThreadUsageResponse, TurnId } from '../../../shared/contracts'
-import type { RoundTiming } from './types'
+import type { RoundTiming, UsageTailSample } from './types'
 
 export type { RoundTiming } from './types'
 
@@ -14,8 +14,15 @@ const laterSpan = (current: number | null, incoming: number | null): number | nu
 /** Merge the complete server fold with newer live rows without regressing clocks. */
 export function roundsFromTurnUsage(
   response: ThreadUsageResponse,
-  previous: readonly RoundTiming[] = []
+  previous: readonly RoundTiming[] = [],
+  remaining: readonly UsageTailSample[] = []
 ): RoundTiming[] {
+  // The live row may contain just the suffix of an older turn. Add that suffix
+  // to the HTTP prefix before comparing with the already banked clock.
+  const suffix = new Map<TurnId, number>()
+  for (const sample of remaining) {
+    suffix.set(sample.turnId, (suffix.get(sample.turnId) ?? 0) + sample.durationMs)
+  }
   const prior = new Map(previous.map((row) => [row.turnId, row]))
   const seeded = (response.turn_usage ?? []).map((turn) => {
     const existing = prior.get(turn.turn_id)
@@ -27,7 +34,7 @@ export function roundsFromTurnUsage(
       typeof turn.active_ms === 'number' && Number.isFinite(turn.active_ms) ? turn.active_ms : null
     return {
       turnId: turn.turn_id,
-      durationMs: Math.max(existing?.durationMs ?? 0, durationMs),
+      durationMs: Math.max(existing?.durationMs ?? 0, durationMs + (suffix.get(turn.turn_id) ?? 0)),
       activeMs: laterSpan(existing?.activeMs ?? null, activeMs)
     }
   })

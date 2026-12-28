@@ -3,11 +3,13 @@ import { act, Profiler } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installBrowserStubs, mountWithProviders, type ReactHarness } from '../../../shared/testing/react-harness'
 import { applyEvent } from '../state/items-reducer'
+import { getThreadUsage } from '../api/threads-api'
 import { useCodeSessionStore as store } from '../state/store'
 import type { ItemsSnapshot } from '../state/types'
 import { SessionStatsBar } from './SessionStatsBar'
 
 installBrowserStubs()
+vi.mock('../api/threads-api', () => ({ getThreadUsage: vi.fn() }))
 vi.mock('../../settings/api/providers-api', () => ({ getProviderContextWindow: async () => ({}) }))
 
 const thread = 'thread'
@@ -28,9 +30,8 @@ function seedUsage(count: number, activeMs: number) {
       { ...counters, turn_id: turn, active_ms: activeMs }
     ]
   }
-  const { beginThreadUsage, noteThreadUsage, noteThreadRounds } = store.getState()
+  const { beginThreadUsage, noteThreadUsage } = store.getState()
   expect(noteThreadUsage(response, beginThreadUsage(thread))).toBe(true)
-  noteThreadRounds(response)
 }
 
 describe('SessionStatsBar streaming clock', () => {
@@ -45,6 +46,22 @@ describe('SessionStatsBar streaming clock', () => {
     await view?.unmount()
     store.getState().resetItems()
     vi.useRealTimers()
+  })
+
+  it('applies the stats fallback through the same coverage boundary as the detail load', async () => {
+    const sample = { total_tokens: 110, prompt_tokens: 100, completion_tokens: 10, duration_ms: 25 }
+    vi.mocked(getThreadUsage).mockResolvedValueOnce({
+      ...sample, thread_id: thread, turns: 1, samples: 1, last_seq: 11,
+      turn_usage: [{ ...sample, turn_id: turn, samples: 1 }]
+    })
+    store.getState().seedItems(thread, [], 10, runtime, start)
+    view = await mountWithProviders(<SessionStatsBar threadId={thread} />)
+    act(() => store.getState().ingestEvent({
+      kind: 'usage', seq: 11, timestamp: at(25), thread_id: thread, turn_id: turn, usage: sample
+    }))
+    expect(view.text()).toContain('110')
+    expect(store.getState().rounds[0]?.durationMs).toBe(25)
+    expect(getThreadUsage).toHaveBeenCalledTimes(1)
   })
 
   it('does not render or scan history for individual text deltas between ticks', async () => {
@@ -83,6 +100,20 @@ describe('SessionStatsBar streaming clock', () => {
     act(() => { vi.advanceTimersByTime(1000) })
     expect(view.text()).toContain('16分41秒')
     expect({ renders, iterated, historyReads }).toEqual({ renders: 1, iterated: 0, historyReads: 0 })
+  })
+
+  it('does not keep a private turn count after a later detail seed for the same thread', async () => {
+    vi.mocked(getThreadUsage).mockResolvedValueOnce({
+      thread_id: thread, turns: 3, samples: 3, total_tokens: 6, prompt_tokens: 3, completion_tokens: 3,
+      turn_usage: []
+    })
+    view = await mountWithProviders(<SessionStatsBar threadId={thread} />)
+    expect(view.text()).toContain('轮次3')
+    act(() => {
+      store.getState().seedItems(thread, [], 10, runtime, start)
+      seedUsage(1, 100)
+    })
+    expect(view.text()).toContain('轮次2')
   })
 
   it('freezes through local approval and resumes only at durable resolution', async () => {

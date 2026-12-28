@@ -10,7 +10,7 @@
  * the latest prompt-token total by the effective model's real window, and the
  * rate is the latest round's measured throughput. No value is invented.
  */
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import { useI18n } from '../../../shared/i18n'
 import { formatTokens } from '../../../shared/format'
 import { getThreadUsage } from '../api/threads-api'
@@ -20,39 +20,23 @@ import { useClockTick } from './use-clock-tick'
 import { useDurationFormat } from '../hooks/use-duration-words'
 import { useContextLimit } from '../hooks/use-context-limit'
 
-type Stats = {
-  owner: string | null
-  turns: number | null
-  roundsCount: number | null
-}
-
-const EMPTY_STATS: Stats = { owner: null, turns: null, roundsCount: null }
-
 function useSessionStats(threadId: string | null) {
   const usage = useCodeSessionStore((s) => s.usage)
-  const usageTurns = useCodeSessionStore((s) => s.usageTurns)
-  const [stats, setStats] = useState<Stats>(EMPTY_STATS)
+  const turns = useCodeSessionStore((s) => s.usageTurns)
   const beginThreadUsage = useCodeSessionStore((s) => s.beginThreadUsage)
   const noteThreadUsage = useCodeSessionStore((s) => s.noteThreadUsage)
   const cancelThreadUsage = useCodeSessionStore((s) => s.cancelThreadUsage)
-  const noteThreadRounds = useCodeSessionStore((s) => s.noteThreadRounds)
 
   useEffect(() => {
-    if (!threadId) {
-      setStats(EMPTY_STATS)
-      return
-    }
+    if (!threadId) return
     const current = useCodeSessionStore.getState()
     // A detail load may already have seeded the aggregate. Live samples extend
     // it in the store, so mounting the line must not replay the whole log.
     if (current.usage !== null && current.usageTurns !== null) return
     const request = beginThreadUsage(threadId)
     const controller = new AbortController()
-    setStats((current) => (current.owner === threadId ? current : { owner: threadId, turns: null, roundsCount: null }))
     void getThreadUsage(threadId, controller.signal).then((usage) => {
-      if (controller.signal.aborted || !noteThreadUsage(usage, request)) return
-      setStats({ owner: threadId, turns: usage.turns, roundsCount: usage.samples })
-      noteThreadRounds(usage)
+      if (!controller.signal.aborted) noteThreadUsage(usage, request)
     }).catch(() => {
       cancelThreadUsage(request)
       // Keep the last verified numbers: a diagnostics outage is not zero usage.
@@ -61,16 +45,13 @@ function useSessionStats(threadId: string | null) {
       controller.abort()
       cancelThreadUsage(request)
     }
-  }, [threadId, beginThreadUsage, cancelThreadUsage, noteThreadUsage, noteThreadRounds])
+  }, [threadId, beginThreadUsage, cancelThreadUsage, noteThreadUsage])
 
-  const visible = stats.owner === threadId ? stats : null
-  const turns = visible?.turns ?? usageTurns ?? null
-  const roundsCount = usage?.samples ?? visible?.roundsCount ?? null
   const running = useCodeSessionStore((s) => s.activeTurnId != null)
   const nowMs = useClockTick(running)
   const selectClock = useMemo(createSessionClockSelector, [])
   const totalMs = useCodeSessionStore((s) => selectClock(s, nowMs))
-  const totalClock = useDurationFormat(totalMs, roundsCount != null && totalMs > 0)
+  const totalClock = useDurationFormat(totalMs, usage !== null && totalMs > 0)
   return { usage, turns, totalClock }
 }
 
