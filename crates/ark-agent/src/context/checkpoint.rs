@@ -144,34 +144,36 @@ impl ContextCheckpoint {
         out
     }
 
-    /// Extract a chained checkpoint without recounting the prior retained tail.
-    ///
-    /// A checkpoint is persisted after the current tail, so that tail must be
-    /// represented in the checkpoint even though it remains verbatim in memory.
-    /// The rendered retained-tail count and fingerprint let the next boundary
-    /// skip those same raw rows only when they are actually present. A replayed
-    /// turn starts after the checkpoint, so its new rows must never be skipped.
+    /// Build a ContextCheckpoint from replayed &[ModelMessage]. Every row after
+    /// a durable boundary is new, even a verbatim repetition of its old tail.
     pub fn from_compaction_history(messages: &[ModelMessage]) -> Self {
+        Self::from_history(messages, None)
+    }
+
+    /// Extract a ContextCheckpoint from &[ModelMessage] and an optional live
+    /// (count, fingerprint). Only the reactor that kept those rows can supply it.
+    pub(crate) fn from_history(messages: &[ModelMessage], retained: Option<(usize, u64)>) -> Self {
         let Some(index) = messages.iter().rposition(is_generated_checkpoint) else {
             return Self::from_messages(messages);
         };
-        let retained = checkpoint_retained_tail(messages[index].content.as_str());
+        let Some((count, fingerprint)) = retained else {
+            return Self::from_messages(&messages[index..]);
+        };
         let suffix = &messages[index + 1..];
         let retained_rows: Vec<&ModelMessage> = suffix
             .iter()
             .filter(|message| message.role != ModelRole::System)
-            .take(retained.map_or(0, |(count, _)| count))
+            .take(count)
             .collect();
-        let skip = retained.filter(|(count, fingerprint)| {
-            retained_rows.len() == *count
-                && retained_tail_fingerprint(retained_rows.iter().copied()) == *fingerprint
-        });
+        if retained_rows.len() != count || retained_tail_fingerprint(retained_rows) != fingerprint {
+            return Self::from_messages(&messages[index..]);
+        }
         let mut source = vec![messages[index].clone()];
         let mut tail_rows = 0usize;
         for message in suffix {
             if message.role != ModelRole::System {
                 tail_rows += 1;
-                if skip.is_some_and(|(count, _)| tail_rows <= count) {
+                if tail_rows <= count {
                     continue;
                 }
             }
@@ -840,19 +842,6 @@ fn quoted_values(text: &str) -> Vec<String> {
 
 pub(crate) fn is_generated_checkpoint(message: &ModelMessage) -> bool {
     message.role == ModelRole::System && message.content.starts_with(CHECKPOINT_PREFIX)
-}
-
-fn checkpoint_retained_tail(text: &str) -> Option<(usize, u64)> {
-    text.lines().find_map(|line| {
-        let value = line
-            .strip_prefix("[retained tail already summarized: ")?
-            .strip_suffix(']')?;
-        let (count, fingerprint) = value.split_once("; fingerprint: ")?;
-        Some((
-            count.parse().ok()?,
-            u64::from_str_radix(fingerprint, 16).ok()?,
-        ))
-    })
 }
 
 pub(crate) fn retained_tail_fingerprint<'a>(

@@ -227,7 +227,8 @@ impl Reactor {
         // fingerprint it records must match what the next boundary sees, and its
         // typed evidence must describe the original tool output rather than a
         // truncation marker. Shortening stale output first breaks both.
-        let checkpoint = crate::context::ContextCheckpoint::from_compaction_history(&self.history);
+        let checkpoint =
+            crate::context::ContextCheckpoint::from_history(&self.history, self.retained_tail);
         let plan = checkpoint.plan_restate();
         let estimator = self.estimator();
         let Some((checkpoint_text, tail_budget)) =
@@ -254,14 +255,9 @@ impl Reactor {
             return (0, None, 0);
         };
         let removed = parts.foldable.len() - retained;
-        let rendered = format!(
-            "{checkpoint_text}\n{}",
-            checkpoint_bookkeeping(
-                removed,
-                retained,
-                retained_tail_fingerprint(&parts.foldable[parts.foldable.len() - retained..])
-            )
-        );
+        let fingerprint = retained_tail_fingerprint(&parts.foldable[removed..]);
+        let ledger = checkpoint_bookkeeping(removed, retained, fingerprint);
+        let rendered = format!("{checkpoint_text}\n{ledger}");
         if resize
             && previous.is_some_and(|old| {
                 estimator.estimate_text(&rendered) >= estimator.estimate_text(&old.content)
@@ -269,6 +265,7 @@ impl Reactor {
         {
             return (0, None, 0);
         }
+        self.retained_tail = Some((retained, fingerprint));
         self.history = parts.protected;
         self.history.push(ModelMessage::system(rendered.clone()));
         self.history

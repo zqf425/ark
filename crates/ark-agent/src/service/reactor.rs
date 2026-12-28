@@ -147,6 +147,8 @@ pub struct Reactor {
     concurrency: Option<ConcurrencyTable>,
     machine: TurnMachine,
     history: Vec<ModelMessage>,
+    /// Count and fingerprint of raw rows retained by a fold in this turn only.
+    retained_tail: Option<(usize, u64)>,
     /// Per-turn dynamic context appended after everything the turn appends, so
     /// the request keeps extending the previous turn's bytes.
     dynamic_tail: Vec<ModelMessage>,
@@ -281,6 +283,7 @@ impl Reactor {
             concurrency,
             machine,
             history: seed.messages,
+            retained_tail: None,
             dynamic_tail: seed.dynamic_tail,
             pending_user_message: None,
             assistant_message_item: None,
@@ -525,10 +528,7 @@ impl Reactor {
         }
     }
 
-    /// The model-visible messages: the history plus the corrections staged for
-    /// the in-flight round, then the per-turn dynamic tail. Split out so a
-    /// caller that already built the request can refresh only the messages
-    /// after the history changed.
+    /// Keep the staged corrections, child notices and dynamic tail outside the fold.
     fn request_messages(&self, history: &[ModelMessage]) -> Vec<ModelMessage> {
         let mut messages = history.to_vec();
         messages.extend(self.staged_messages());

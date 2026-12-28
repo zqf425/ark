@@ -342,6 +342,38 @@ fn retained_failure_tail_is_not_counted_again_at_the_next_boundary() {
 }
 
 #[test]
+fn replay_counts_a_new_failure_identical_to_the_previous_retained_tail() {
+    let mut live = reactor(Arc::new(MemoryWriter::new()));
+    let failure = "Error: build failed";
+    live.history = vec![ModelMessage::user("build it"), ModelMessage::user(failure)];
+    let (_, boundary, _) = live.compact_history(1);
+    let boundary = boundary.unwrap();
+    let turn = TurnId::new();
+    let replay = crate::context::model_history(&[
+        ThreadItem::new(turn, ItemKind::Notice)
+            .with_text(boundary.clone())
+            .with_marker(ark_contract::ItemMarker::ContextCheckpoint)
+            .completed(),
+        ThreadItem::new(TurnId::new(), ItemKind::UserMessage)
+            .with_text(failure)
+            .completed(),
+    ]);
+    assert_eq!(replay[0].content, boundary);
+
+    let manual = crate::context::ContextCheckpoint::from_compaction_history(&replay);
+    assert!(manual
+        .render()
+        .contains("Error: build failed (repeated x2)"));
+    let mut next = reactor(Arc::new(MemoryWriter::new()));
+    next.history = replay;
+    next.history.push(ModelMessage::assistant("trying again"));
+    let (_, checkpoint, _) = next.compact_history(1);
+    assert!(checkpoint
+        .unwrap()
+        .contains("Error: build failed (repeated x2)"));
+}
+
+#[test]
 fn replayed_suffix_is_not_skipped_by_the_previous_tail_fingerprint() {
     let mut reactor = reactor(Arc::new(MemoryWriter::new()));
     reactor.history = vec![
