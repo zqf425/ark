@@ -246,10 +246,14 @@ pub struct ProviderEntry {
     /// silently wipe an imported inventory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models: Option<Vec<ProviderModelInventoryItem>>,
-    /// Speech-only model ids. Omission preserves the inventory on partial updates.
-    /// An explicit empty array clears it. A speech-only provider has an empty chat model.
+    /// Dictation candidates. IDs absent from the chat inventory are transcription-only.
+    /// Omit to preserve the stored list or pass an empty array to clear it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speech_models: Option<Vec<String>>,
+    /// Chat model IDs explicitly marked as video-capable. Omit to retain
+    /// declarations for remaining chat models or pass an empty array to clear.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_models: Option<Vec<String>>,
 }
 
 /// One entry of a provider's imported model inventory.
@@ -332,6 +336,7 @@ impl ProviderEntry {
             supports_vision: None,
             models: None,
             speech_models: None,
+            video_models: None,
         }
     }
 }
@@ -364,9 +369,12 @@ pub struct ProviderView {
     /// Redacted inventory mirror of [`ProviderEntry::models`].
     #[serde(default)]
     pub models: Vec<ProviderModelInventoryItem>,
-    /// Transcription ids, excluded from every chat model picker.
+    /// Dictation candidates, including chat models that also transcribe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speech_models: Option<Vec<String>>,
+    /// Chat model IDs declared to support video.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_models: Option<Vec<String>>,
 }
 
 /// `GET /v1/runtime/model-providers`.

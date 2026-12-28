@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildEntry, draftFromView, emptyDraft } from './ProviderDraft'
+import { buildEntry, draftFromView, emptyDraft, removeFirstModel } from './ProviderDraft'
 import { appendManualModel, mergeImportedModels, updateInventoryItem } from './ProviderCatalog'
 
 describe('provider edit draft', () => {
@@ -135,12 +135,11 @@ describe('manual model append', () => {
   })
 })
 
-describe('provider model purposes', () => {
+describe('independent provider model capabilities', () => {
   const initial = { ...emptyDraft(), id: 'mix', base_url: 'https://gateway.test/v1' }
 
-  it('saves manual speech-only rows without chat metadata or a key', () => {
-    const first = appendManualModel(initial, 'one', true)
-    const draft = appendManualModel(first, 'two', true)
+  it('round-trips keyless transcription-only models separately from the chat rows', () => {
+    const draft = { ...initial, speechOnlyText: ' one \ntwo\none\n' }
     const result = buildEntry(draft, false)
     expect(result).toMatchObject({ ok: true, entry: { model: '', models: [], speech_models: ['one', 'two'] } })
     if (!result.ok) return
@@ -149,35 +148,42 @@ describe('provider model purposes', () => {
     expect(result.entry.api_key).toBeUndefined()
     expect(buildEntry(draftFromView(result.entry), true)).toEqual(result)
     expect(buildEntry(appendManualModel(draft, 'chat'), false)).toMatchObject({ ok: false })
+    expect(appendManualModel(draft, 'one')).toBe(draft)
   })
 
-  it('uses the first chat row with its own metadata even when the first import is speech', () => {
-    const merged = mergeImportedModels({ ...initial, api_key: 'key' }, [
-      { id: 'A', speech: true, alreadyPresent: false, label: null, supports_vision: true },
-      { id: 'voice-named-chat', alreadyPresent: false, label: null, context_window_tokens: 128000, supports_vision: false },
-      { id: 'chat-named-speech', speech: true, alreadyPresent: false, label: null },
-      { id: 'B', alreadyPresent: false, label: null, supports_vision: true }
+  it('keeps each chat model and its capabilities through import, reload, promotion and clearing', () => {
+    const merged = mergeImportedModels({ ...initial, api_key: 'key', speechOnlyText: 'only' }, [
+      { id: 'A', speech: true, video: true, alreadyPresent: false, label: null, supports_vision: true },
+      { id: 'B', video: true, alreadyPresent: false, label: null, context_window_tokens: 128000, supports_vision: false },
+      { id: 'C', speech: true, alreadyPresent: false, label: null }
     ])
     const saved = buildEntry(merged, false)
     expect(saved).toMatchObject({
       ok: true, entry: {
-        model: 'voice-named-chat', context_window_tokens: 128000, supports_vision: false,
-        models: [{ id: 'B', supports_vision: true }], speech_models: ['A', 'chat-named-speech']
+        model: 'A', supports_vision: true,
+        models: [{ id: 'B', supports_vision: false }, { id: 'C' }],
+        speech_models: ['A', 'C', 'only'], video_models: ['A', 'B']
       }
     })
     if (!saved.ok) return
     const reloaded = draftFromView(saved.entry)
+    expect(reloaded.speechOnlyText).toBe('only')
     expect(buildEntry(reloaded, true)).toEqual(saved)
-    expect(buildEntry({ ...reloaded, models: reloaded.models.filter((item) => !item.speech) }, true))
-      .toMatchObject({ ok: true, entry: { speech_models: [] } })
+    const promoted = removeFirstModel(reloaded)
+    expect(buildEntry(promoted, true)).toMatchObject({ ok: true, entry: {
+      model: 'B', supports_vision: false, context_window_tokens: 128000,
+      speech_models: ['C', 'only'], video_models: ['B']
+    } })
+    expect(buildEntry({ ...promoted, video: false, models: [], speechOnlyText: '' }, true))
+      .toMatchObject({ ok: true, entry: { speech_models: [], video_models: [] } })
   })
 
-  it('prevents conflicting model purposes and enforces the speech cap independently', () => {
-    const mixed = { ...initial, model: 'chat', api_key: 'key' }
-    expect(buildEntry({ ...mixed, models: [{ id: ' chat ', speech: true }] }, true).ok).toBe(false)
-    const speech = Array.from({ length: 64 }, (_, i) => ({ id: 's' + i, speech: true }))
-    const draft = { ...mixed, models: [...speech, { id: 'other' }] }
-    expect(buildEntry(draft, true).ok).toBe(true)
-    expect(buildEntry({ ...draft, models: [...speech, { id: 'excess', speech: true }] }, true).ok).toBe(false)
+  it('prevents duplicate model rows and counts all dictation candidates toward the speech cap', () => {
+    const mixed = { ...initial, model: 'chat', speech: true, api_key: 'key' }
+    expect(buildEntry({ ...mixed, models: [{ id: ' chat ' }] }, true).ok).toBe(false)
+    expect(buildEntry({ ...mixed, speechOnlyText: ' chat ' }, true).ok).toBe(false)
+    const speechOnlyText = Array.from({ length: 64 }, (_, i) => 's' + i).join('\n')
+    expect(buildEntry({ ...mixed, speechOnlyText, speech: false }, true).ok).toBe(true)
+    expect(buildEntry({ ...mixed, speechOnlyText }, true).ok).toBe(false)
   })
 })

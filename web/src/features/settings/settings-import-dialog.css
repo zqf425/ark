@@ -106,15 +106,27 @@
   cursor: pointer;
 }
 
-.ark-field__select.ark-provider-model__purpose {
-  width: auto;
-  flex: none;
+.ark-provider-model__capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.ark-provider-model__capabilities .ark-check {
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.ark-provider-model__capabilities input {
+  margin: 0;
 }
 
 .ark-importdialog__row .ark-settings__hint {
   margin-left: auto;
   max-width: 40%;
   text-align: right;
+  overflow-wrap: anywhere;
 }
 
 .ark-importdialog__chip-remove {
@@ -140,34 +152,29 @@
   border-top: 1px solid var(--ark-border-muted);
 }
 
-/* Reserve space for the purpose selector even with long model names. */
+/* Keep the capability checks together when the ID or context input wraps. */
 .ark-importdialog__row .ark-provider-model__id {
-  flex: 1 1 150px;
-  min-width: min(130px, 100%);
-  max-width: 320px;
+  flex: 1 1 128px;
+  min-width: min(118px, 100%);
   font-family: var(--ark-mono);
   font-size: var(--ark-fs-ui);
 }
 
 .ark-importdialog__row .ark-provider-model__context {
-  width: 118px;
+  width: 98px;
   margin-left: auto;
   flex: none;
 }
 
-.ark-importdialog__row .ark-check {
-  flex: none;
-}
-
-/* A provider-form model row needs id + default badge + context + vision. In a
-   half-width grid cell the vision checkbox spills over the adjacent field, so
-   the inventory owns a full grid row; narrow windows wrap instead of overflow. */
 .ark-provider-form__models {
   grid-column: 1 / -1;
+  min-width: 0;
 }
 
 .ark-provider-form__models .ark-importdialog__row {
+  gap: 8px;
   flex-wrap: wrap;
+  cursor: default;
 }
 
 /* Hand-entered model row under the inventory: full-width input with the
@@ -184,6 +191,11 @@
 }
 
 @media (max-width: 540px) {
+  .ark-importdialog__list .ark-importdialog__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
   .ark-importdialog__choice {
     flex-wrap: wrap;
   }

@@ -18,6 +18,10 @@ api_key_hint?: string, context_window_tokens?: number, supports_vision?: boolean
  */
 models: Array<ProviderModelInventoryItem>, 
 /**
- * Transcription ids, excluded from every chat model picker.
+ * Dictation candidates, including chat models that also transcribe.
  */
-speech_models?: Array<string>, };
+speech_models?: Array<string>, 
+/**
+ * Chat model IDs declared to support video.
+ */
+video_models?: Array<string>, };

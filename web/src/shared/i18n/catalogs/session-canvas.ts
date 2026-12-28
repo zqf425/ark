@@ -250,8 +250,8 @@ export const SESSION_CANVAS_MESSAGES = {
   'canvas.composer.attachmentRemove': ['移除附件 {name}', 'Remove attachment {name}'],
   'canvas.composer.attachmentsAria': ['已添加附件', 'Added attachments'],
   'canvas.composer.imageVisionHint': [
-    '图片仅在模型声明识图能力时才会真正发送（未声明时模型只看到占位）。可在设置→供应商→高级选项里声明「支持识图」。',
-    'Images reach the model only when it declares vision (placeholder otherwise). Declare it under Settings → Provider → Advanced.'
+    '若模型支持图片，请在「设置 → 供应商」中编辑对应模型，勾选「识图」。未勾选时模型只会收到图片占位符。',
+    'If the model supports images, edit the provider in Settings → Providers and check Vision on the model row. Otherwise the model receives a placeholder.'
   ],
   'canvas.composer.queuedChip': ['#{index} 排队', '#{index} queued'],
   'canvas.composer.queuedRemove': ['移除排队消息 #{index}', 'Remove queued message #{index}'],

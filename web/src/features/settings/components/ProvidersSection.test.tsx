@@ -134,11 +134,11 @@ describe('ProvidersSection default-provider semantics', () => {
     expect(host.textContent).not.toContain('设为默认')
     await clickButton(host, '编辑')
     await settle()
-    expect(host.querySelectorAll('#provider-models input[type=number]')).toHaveLength(0)
-    expect(host.querySelectorAll('#provider-models select')).toHaveLength(2)
+    expect(host.querySelector<HTMLTextAreaElement>('#provider-speech-only')?.value).toBe('one\ntwo')
+    expect(host.querySelectorAll('#provider-models select')).toHaveLength(0)
     expect(host.textContent).toContain('明文保存在本机')
     expect(host.textContent).toContain('录音')
-    await act(async () => { host.querySelector<HTMLButtonElement>('#provider-models .ark-importdialog__chip-remove')!.click() })
+    await setControl(host, '#provider-speech-only', 'two')
     upsertMock.mockResolvedValueOnce(listResponse([speech]))
     await clickButton(host, '保存')
     expect(upsertMock).toHaveBeenCalledWith(expect.objectContaining({
@@ -146,11 +146,11 @@ describe('ProvidersSection default-provider semantics', () => {
     }))
   })
 
-  it('shows speech and chat as distinct model purposes in a mixed provider', async () => {
+  it('distinguishes transcription-only rows in a mixed provider', async () => {
     const provider = view({ speech_models: ['secretary'], supports_vision: true })
     harness = await mountWithProviders(<ProvidersSection providers={providersApi({ providers: [provider] })} />)
     const rows = harness.host.querySelectorAll('.ark-provider-table tbody tr')
-    expect(rows[0]?.textContent).toContain('对话')
+    expect(rows[0]?.textContent).toContain('默认')
     expect(rows[0]?.textContent).toContain('✓')
     expect(rows[1]?.textContent).toContain('secretary')
     expect(rows[1]?.textContent).toContain('语音转写')
@@ -164,15 +164,9 @@ describe('ProvidersSection default-provider semantics', () => {
     await clickButton(host, '新增供应商')
     await setControl(host, '#provider-id', 'speech')
     await setControl(host, '#provider-base-url', 'http://127.0.0.1:8000/v1')
-    await setControl(host, '#provider-model', 'audio')
-    await setControl(host, '#provider-models select', 'speech')
-    await setControl(host, '#provider-model-manual', 'audio')
-    await clickButton(host, '新增模型')
-    expect(host.textContent).toContain('已添加')
-    await setControl(host, '#provider-model-manual', 'chat-named-speech')
-    await setControl(host, '.ark-provider-form__manual select', 'speech')
-    await clickButton(host, '新增模型')
-    expect(host.querySelectorAll('#provider-models select')).toHaveLength(2)
+    await clickButton(host, '展开高级选项')
+    await setControl(host, '#provider-speech-only', 'audio\nchat-named-speech')
+    expect(host.querySelectorAll('select')).toHaveLength(0)
     expect(host.textContent).not.toContain('测试连接')
     expect(host.textContent).not.toContain('已添加')
     upsertMock.mockResolvedValueOnce(listResponse([view()]))
@@ -183,7 +177,30 @@ describe('ProvidersSection default-provider semantics', () => {
     expect(upsertMock.mock.calls[0]![0].api_key).toBeUndefined()
   })
 
-  it('allows catalog and pasted rows to change purpose without reclassifying current models', async () => {
+  it('shows a single row for a multimodal model and restores all three checkboxes', async () => {
+    const model = view({ speech_models: ['alpha-model'], video_models: ['alpha-model'], supports_vision: true })
+    const api = providersApi({
+      providers: [model],
+      get: vi.fn(async () => ({ ok: true as const, value: { ...model, headers: {} } }))
+    })
+    harness = await mountWithProviders(<ProvidersSection providers={api} />)
+    const { host } = harness
+    expect(host.querySelectorAll('.ark-provider-table tbody tr')).toHaveLength(1)
+    expect(host.querySelector('.ark-provider-table tbody')?.textContent?.match(/✓/g)).toHaveLength(3)
+    await clickButton(host, '编辑')
+    expect(host.querySelectorAll('select')).toHaveLength(0)
+    const labels = [...host.querySelectorAll('#provider-models .ark-check')].map((el) => el.textContent)
+    expect(labels).toEqual(['识图', '语音', '视频'])
+    expect(host.querySelectorAll('#provider-models input:checked')).toHaveLength(3)
+    await act(async () => { host.querySelector<HTMLInputElement>('[aria-label="alpha-model 是否支持语音转写"]')!.click() })
+    upsertMock.mockResolvedValueOnce(listResponse([model]))
+    await clickButton(host, '保存')
+    expect(upsertMock).toHaveBeenCalledWith(expect.objectContaining({
+      model: 'alpha-model', supports_vision: true, speech_models: [], video_models: ['alpha-model']
+    }))
+  })
+
+  it('imports and edits capabilities per row without reclassifying current models', async () => {
     const model = view({ speech_models: ['known'] })
     const api = providersApi({
       providers: [model],
@@ -196,18 +213,25 @@ describe('ProvidersSection default-provider semantics', () => {
     const { host } = harness
     await clickButton(host, '编辑')
     await clickButton(host, '导入模型')
-    expect(host.querySelectorAll('.ark-importdialog__list select')).toHaveLength(2)
-    await setControl(host, '.ark-importdialog__list select', 'speech')
+    expect(host.querySelectorAll('.ark-importdialog__list select')).toHaveLength(0)
+    const toggle = async (label: string): Promise<void> => {
+      const field = host.querySelector<HTMLInputElement>('[aria-label="' + label + '"]')
+      expect(field, label).toBeTruthy()
+      await act(async () => { field!.click() })
+    }
+    await toggle('fresh 是否支持语音转写')
+    await toggle('fresh 是否支持视频')
     await setControl(host, '.ark-importdialog textarea', 'pasted')
-    await setControl(host, '.ark-importdialog__list li:last-child select', 'speech')
+    await toggle('pasted 是否支持语音转写')
     await clickButton(host, '导入 3 个')
-    await setControl(host, '#provider-models select', 'speech')
+    await toggle('alpha-model 是否支持语音转写')
     await setControl(host, '#provider-models .ark-importdialog__row:last-child .ark-provider-model__id', 'renamed')
     upsertMock.mockResolvedValueOnce(listResponse([model]))
     await clickButton(host, '保存')
     expect(upsertMock).toHaveBeenCalledWith(expect.objectContaining({
-      model: 'chat', context_window_tokens: 32000, supports_vision: true, models: [],
-      speech_models: ['alpha-model', 'known', 'fresh', 'renamed'], make_default: false
+      model: 'alpha-model', models: [expect.objectContaining({ id: 'fresh' }),
+        { id: 'chat', context_window_tokens: 32000, supports_vision: true }, expect.objectContaining({ id: 'renamed' })],
+      speech_models: ['alpha-model', 'fresh', 'renamed', 'known'], video_models: ['fresh'], make_default: false
     }))
   })
 

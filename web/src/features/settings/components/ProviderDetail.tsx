@@ -11,6 +11,7 @@ import { Button } from '../../../shared/ui'
 import { useI18n } from '../../../shared/i18n'
 import type { EndpointFormat, ProviderTestResponse, ProviderView } from '../../../shared/contracts'
 import { Notice } from './SectionShell'
+import { providerModels } from './ProviderDraft'
 import { useMenuFocus } from '../../../shared/ui/focus'
 
 export type TestState = { key: string; result?: ProviderTestResponse; error?: string }
@@ -58,18 +59,14 @@ function formatTokens(value: number | null | undefined): string {
   return value >= 1000 ? `${Math.round(value / 1000)}K` : String(value)
 }
 
-type ModelRowView = { id: string; context?: number | null; vision?: boolean | null; isDefault: boolean; speech?: boolean }
-
-function modelRows(provider: ProviderView): ModelRowView[] {
-  const rows: ModelRowView[] = [
-    { id: provider.model, context: provider.context_window_tokens, vision: provider.supports_vision, isDefault: true }
+function modelRows(provider: ProviderView) {
+  const { chat, speechOnly } = providerModels(provider)
+  return [
+    ...chat.map((row) => ({ ...row, speechOnly: false })),
+    ...speechOnly.map((id) => ({
+      id, speechOnly: true, context_window_tokens: undefined, supports_vision: undefined, speech: true, video: false
+    }))
   ]
-  for (const item of provider.models ?? []) {
-    if (item.id === provider.model) continue
-    rows.push({ id: item.id, context: item.context_window_tokens, vision: item.supports_vision, isDefault: false })
-  }
-  for (const id of provider.speech_models ?? []) rows.push({ id, isDefault: false, speech: true })
-  return rows.filter((row) => row.id)
 }
 
 function MoreMenu({ disabled, isDefault, onMakeDefault, onRemove }: {
@@ -148,9 +145,10 @@ function ModelTable({ provider }: { provider: ProviderView }): JSX.Element {
         <thead>
           <tr>
             <th>{t('settings.providers.col.modelId')}</th>
-            <th>{t('settings.providers.purpose')}</th>
             <th>{t('settings.providers.col.context')}</th>
-            <th>{t('settings.providers.col.vision')}</th>
+            <th>{t('settings.providerForm.inventoryVision')}</th>
+            <th>{t('settings.providerForm.inventorySpeech')}</th>
+            <th>{t('settings.providerForm.inventoryVideo')}</th>
             <th />
           </tr>
         </thead>
@@ -158,14 +156,15 @@ function ModelTable({ provider }: { provider: ProviderView }): JSX.Element {
           {modelRows(provider).map((row) => (
             <tr key={row.id}>
               <td className="is-mono">{row.id}</td>
-              <td>
-                {row.speech
-                  ? <span className="ark-chip ark-chip--live">{t('settings.providers.speech')}</span>
-                  : t('settings.providers.chat')}
-              </td>
-              <td>{formatTokens(row.context)}</td>
-              <td>{row.vision ? '✓' : '—'}</td>
-              <td>{row.isDefault ? <span className="ark-chip ark-chip--live">{t('settings.providerForm.defaultModelBadge')}</span> : null}</td>
+              <td>{formatTokens(row.context_window_tokens)}</td>
+              <td>{row.supports_vision ? '✓' : '—'}</td>
+              <td>{row.speech ? '✓' : '—'}</td>
+              <td>{row.video ? '✓' : '—'}</td>
+              <td>{row.speechOnly ? (
+                <span className="ark-chip ark-chip--muted">{t('settings.providers.speechOnly')}</span>
+              ) : row.id === provider.model ? (
+                <span className="ark-chip ark-chip--live">{t('settings.providerForm.defaultModelBadge')}</span>
+              ) : null}</td>
             </tr>
           ))}
         </tbody>

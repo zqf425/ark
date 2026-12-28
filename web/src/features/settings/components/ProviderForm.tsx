@@ -34,7 +34,8 @@ import {
 import { ProviderModelImportDialog } from './ProviderModelImportDialog'
 import { Notice } from './SectionShell'
 import { buildEntry, removeFirstModel, type ProviderDraft } from './ProviderDraft'
-import { ProviderModelPurpose } from './ProviderModelPurpose'
+import { ProviderModelCapabilities } from './ProviderModelCapabilities'
+import type { ProviderModelChecks } from '../../../shared/contracts/web-only'
 
 /** Normalize a context-window input to a positive integer or "unknown". */
 function parseContextInput(raw: string): number | undefined {
@@ -47,21 +48,19 @@ function parseContextInput(raw: string): number | undefined {
 type ModelRowProps = {
   id: string
   contextValue: string
-  vision: boolean | null
+  checks: ProviderModelChecks
   isDefault?: boolean
   busy: boolean
   first?: boolean
-  speech?: boolean
   onIdChange: (value: string) => void
-  onPurposeChange: (speech: boolean) => void
   onContextChange: (raw: string) => void
-  onVisionChange: (value: boolean) => void
+  onChecksChange: (change: ProviderModelChecks) => void
   onRemove?: () => void
 }
 
 function ModelRow({
-  id, contextValue, vision, isDefault, first, speech, busy,
-  onIdChange, onPurposeChange, onContextChange, onVisionChange, onRemove
+  id, contextValue, checks, isDefault, first, busy,
+  onIdChange, onContextChange, onChecksChange, onRemove
 }: ModelRowProps): JSX.Element {
   const { t } = useI18n()
   return (
@@ -73,38 +72,24 @@ function ModelRow({
         disabled={busy}
         spellCheck={false}
         autoComplete="off"
-        placeholder={speech ? t('settings.providers.col.modelId') : t('settings.providerForm.modelPlaceholder')}
+        placeholder={t('settings.providerForm.modelPlaceholder')}
         aria-label={t('settings.providerForm.defaultModelLabel')}
         onChange={(event) => onIdChange(event.target.value)}
       />
-      <ProviderModelPurpose model={id} speech={speech} disabled={busy} onChange={onPurposeChange} />
       {isDefault ? (
         <span className="ark-chip ark-chip--muted">{t('settings.providerForm.defaultModelBadge')}</span>
       ) : null}
-      {!speech ? (
-        <>
-          <input
-            className="ark-field__input ark-provider-model__context"
-            type="number"
-            min={1}
-            placeholder={t('settings.providerForm.inventoryContextPlaceholder')}
-            aria-label={t('settings.providerForm.inventoryContextLabel', { model: id })}
-            value={contextValue}
-            disabled={busy}
-            onChange={(event) => onContextChange(event.target.value)}
-          />
-          <label className="ark-check">
-            <input
-              type="checkbox"
-              checked={vision === true}
-              disabled={busy}
-              aria-label={t('settings.providerForm.inventoryVisionLabel', { model: id })}
-              onChange={(event) => onVisionChange(event.target.checked)}
-            />
-            {t('settings.providerForm.inventoryVision')}
-          </label>
-        </>
-      ) : null}
+      <input
+        className="ark-field__input ark-provider-model__context"
+        type="number"
+        min={1}
+        placeholder={t('settings.providerForm.inventoryContextPlaceholder')}
+        aria-label={t('settings.providerForm.inventoryContextLabel', { model: id })}
+        value={contextValue}
+        disabled={busy}
+        onChange={(event) => onContextChange(event.target.value)}
+      />
+      <ProviderModelCapabilities model={id} checks={checks} disabled={busy} onChange={onChecksChange} />
       {onRemove ? (
         <button
           type="button"
@@ -122,16 +107,15 @@ function ModelRow({
 
 function ManualModelInput({ busy, onAdd }: {
   busy: boolean
-  onAdd: (id: string, speech: boolean) => boolean
+  onAdd: (id: string) => boolean
 }): JSX.Element {
   const { t } = useI18n()
   const [model, setModel] = useState('')
-  const [speech, setSpeech] = useState(false)
   const [duplicate, setDuplicate] = useState(false)
   const commit = (): void => {
     const id = model.trim()
     if (!id) return
-    const added = onAdd(id, speech)
+    const added = onAdd(id)
     setDuplicate(!added)
     if (added) setModel('')
   }
@@ -154,12 +138,6 @@ function ManualModelInput({ busy, onAdd }: {
               commit()
             }
           }}
-        />
-        <ProviderModelPurpose
-          model={model || t('settings.providerForm.addModel')}
-          speech={speech}
-          disabled={busy}
-          onChange={setSpeech}
         />
         <button type="button" className="ark-linkbtn" disabled={busy} onClick={commit}>
           {t('settings.providerForm.addModel')}
@@ -236,20 +214,20 @@ function useCatalogImport(draft: ProviderDraft, editing: boolean, onDiscover: Pr
 export function ProviderForm({ editing, initial, busy, catalogBusy, onCancel, onSubmit, onTest, onDiscover }: ProviderFormProps): JSX.Element {
   const { t } = useI18n()
   const [draft, setDraft] = useState<ProviderDraft>(initial)
-  const [advanced, setAdvanced] = useState(false)
+  const [advanced, setAdvanced] = useState(!!initial.speechOnlyText)
   const [error, setError] = useState<string | null>(null)
   const { catalog, catalogError, dismiss, invalidate, openImport, accept } = useCatalogImport(draft, editing, onDiscover)
-  const primaryChat = !draft.speech && !!draft.model.trim()
-  const otherChatIndex = primaryChat ? -1 : draft.models.findIndex((item) => !item.speech && item.id.trim())
-  const hasSpeech = draft.speech || draft.models.some((item) => item.speech)
-  const speechOnly = hasSpeech && !primaryChat && otherChatIndex === -1
+  const primaryChat = !!draft.model.trim()
+  const otherChatIndex = primaryChat ? -1 : draft.models.findIndex((item) => item.id.trim())
+  const hasSpeech = !!draft.speechOnlyText.trim() || draft.speech || draft.models.some((item) => item.speech)
+  const speechOnly = !!draft.speechOnlyText.trim() && !primaryChat && otherChatIndex === -1
   const patch = <K extends keyof ProviderDraft>(key: K, value: ProviderDraft[K]): void => {
     if (['id', 'base_url', 'api_key', 'endpoint_format', 'headers_text'].includes(key)) invalidate()
     setDraft((current) => ({ ...current, [key]: value }))
   }
 
-  const addModel = (id: string, speech: boolean): boolean => {
-    const next = appendManualModel(draft, id, speech)
+  const addModel = (id: string): boolean => {
+    const next = appendManualModel(draft, id)
     if (next === draft) return false
     setDraft(next)
     return true
@@ -355,16 +333,14 @@ export function ProviderForm({ editing, initial, busy, catalogBusy, onCancel, on
             <ModelRow
               id={draft.model}
               contextValue={draft.context_window_tokens}
-              vision={draft.supports_vision}
+              checks={draft}
               first
-              speech={draft.speech}
               isDefault={primaryChat}
               busy={busy}
-              onPurposeChange={(speech) => patch('speech', speech)}
+              onChecksChange={(change) => setDraft((current) => ({ ...current, ...change }))}
               onIdChange={(value) => patch('model', value)}
               onRemove={draft.model || draft.models.length ? () => setDraft(removeFirstModel) : undefined}
               onContextChange={(raw) => patch('context_window_tokens', raw)}
-              onVisionChange={(value) => patch('supports_vision', value)}
             />
             {draft.models.map((item, index) => {
               const update = (change: Partial<typeof item>): void => {
@@ -374,19 +350,17 @@ export function ProviderForm({ editing, initial, busy, catalogBusy, onCancel, on
                 <ModelRow
                   key={index}
                   id={item.id}
-                  speech={item.speech}
+                  checks={item}
                   isDefault={index === otherChatIndex}
                   contextValue={item.context_window_tokens?.toString() ?? ''}
-                  vision={item.supports_vision ?? null}
                   busy={busy}
-                  onPurposeChange={(speech) => update({ speech })}
+                  onChecksChange={update}
                   onIdChange={(id) => update({ id })}
                   onContextChange={(raw) => {
                     const parsed = parseContextInput(raw)
                     if (raw.trim() !== '' && parsed === undefined) return
                     update({ context_window_tokens: parsed })
                   }}
-                  onVisionChange={(value) => update({ supports_vision: value })}
                   onRemove={() => patch('models', draft.models.filter((_, i) => i !== index))}
                 />
               )
@@ -408,6 +382,22 @@ export function ProviderForm({ editing, initial, busy, catalogBusy, onCancel, on
 
       {advanced ? (
         <div className="ark-settings__grid">
+          <Field
+            label={t('settings.providerForm.speechOnlyLabel')}
+            htmlFor="provider-speech-only"
+            hint={t('settings.providerForm.speechOnlyHint')}
+            className="ark-provider-form__models"
+          >
+            <textarea
+              id="provider-speech-only"
+              className="ark-field__area"
+              value={draft.speechOnlyText}
+              rows={2}
+              spellCheck={false}
+              disabled={busy}
+              onChange={(event) => patch('speechOnlyText', event.target.value)}
+            />
+          </Field>
           <Field
             label={t('settings.providerForm.headersLabel')}
             htmlFor="provider-headers"

@@ -36,6 +36,12 @@ export const SCHEDULE_AUTONOMY_VALUES = AUTONOMY_VALUES
 /** `POST /v1/runtime/providers` adds an action flag to the generated entry. */
 export type ProviderUpsertRequest = ProviderEntry & { make_default?: boolean }
 
+/** 非 Rust 契约。The editor groups capability checks by model before saving the ID lists. */
+export type ProviderModelChecks = Pick<ProviderEntry, 'supports_vision'> & {
+  speech?: boolean
+  video?: boolean
+}
+
 /** `POST /v1/mcp/servers` uses the generated server shape unchanged. */
 export type McpServerUpsertRequest = McpServerEntry
 

@@ -6,7 +6,7 @@
  */
 export const SETTINGS_PROVIDERS_MESSAGES = {
   'settings.providers.title': ['供应商 / 模型', 'Providers / models'],
-  'settings.providers.desc': ['选择供应商，查看连接信息和模型用途。列表只显示密钥掩码。', 'Select a provider to view its connection and model purposes. Only a masked key is shown here.'],
+  'settings.providers.desc': ['选择供应商，查看连接信息和模型能力。列表只显示密钥掩码。', 'Select a provider to view its connection and model capabilities. Only a masked key is shown here.'],
   'settings.providers.listAria': ['供应商列表', 'Provider list'],
   'settings.providers.detailHint': ['已配置供应商', 'Configured provider'],
   'settings.providers.detailEmptyTitle': ['未选择供应商', 'No provider selected'],
@@ -18,8 +18,7 @@ export const SETTINGS_PROVIDERS_MESSAGES = {
   'settings.providers.section.lastTest': ['最近连接测试', 'Last connection test'],
   'settings.providers.detailScope': ['生效范围', 'Scope'],
   'settings.providers.editModelsHint': ['编辑时可导入或手动添加模型。第一个对话模型是此供应商的默认对话模型。', 'Edit to import or add models. The first chat model is the provider’s default for chat.'],
-  'settings.providers.purpose': ['用途', 'Purpose'],
-  'settings.providers.chat': ['对话', 'Chat'],
+  'settings.providers.speechOnly': ['仅语音转写', 'Transcription only'],
   'settings.providers.speech': ['语音转写', 'Transcription'],
   'settings.providers.speechHint': [
     '在「通用」中选择语音转写模型后，听写结束时会将录音发给此供应商的 OpenAI 兼容接口 /audio/transcriptions。',
@@ -71,7 +70,6 @@ export const SETTINGS_PROVIDERS_MESSAGES = {
   'settings.providers.kv.requestUrl': ['对话请求', 'Chat URL'],
   'settings.providers.col.modelId': ['模型 ID', 'Model ID'],
   'settings.providers.col.context': ['上下文', 'Context'],
-  'settings.providers.col.vision': ['视觉', 'Vision'],
   'settings.providers.active': ['运行中', 'Active'],
   'settings.providers.deleteTitle': ['删除供应商 {id}？', 'Delete provider {id}?'],
   'settings.providers.deleteBody': ['删除后无法恢复，固定使用它的会话将无法再走该通道。', 'This cannot be undone; sessions pinned to it can no longer use this channel.'],
@@ -95,11 +93,10 @@ export const SETTINGS_PROVIDERS_MESSAGES = {
   'settings.providerForm.idHintEditing': ['id 是主键，编辑时不可修改。', 'id is the primary key and cannot be changed while editing.'],
   'settings.providerForm.idHintCreating': ['供应商的唯一标识，保存后不可修改。', 'Unique provider ID. This cannot be changed after saving.'],
   'settings.providerForm.defaultModelLabel': ['模型 ID', 'Model ID'],
-  'settings.providerForm.purposeLabel': ['{model} 的用途', 'Purpose of {model}'],
-  'settings.providerForm.modelsLabel': ['模型 ID 与用途', 'Model ID and purpose'],
+  'settings.providerForm.modelsLabel': ['模型 ID 与能力', 'Model ID and capabilities'],
   'settings.providerForm.modelsHint': [
-    '每个模型选择一种用途。首个对话模型为默认模型，其他对话模型可在会话中切换。',
-    'Choose one purpose per model. The first chat model is the provider default. Other chat models are available in the conversation picker.'
+    '首个模型默认用于对话。能力可多选，勾选语音后也可用于听写。视频仅记录能力。纯转写模型请在高级选项中添加。',
+    'The first model is the chat default. Select all supported capabilities. Speech also enables dictation. Video is for reference only. Add transcription-only models in advanced options.'
   ],
   'settings.providerForm.defaultModelBadge': ['默认', 'Default'],
   'settings.providerForm.modelPlaceholder': ['deepseek-chat', 'deepseek-chat'],
@@ -108,13 +105,13 @@ export const SETTINGS_PROVIDERS_MESSAGES = {
   'settings.providerForm.apiKeyPlaceholderKeep': ['留空 = 保留原 key', 'Leave blank to keep the stored key'],
   'settings.providerForm.apiKeyPlaceholderNew': ['sk-…', 'sk-…'],
   'settings.providerForm.apiKeyHintEditing': ['已回填保存的密钥，留空可保留原密钥。', 'The saved key is prefilled. Leave blank to keep it.'],
-  'settings.providerForm.apiKeyHintCreating': ['仅手动添加语音转写模型时可留空。', 'Optional when adding only transcription models manually.'],
+  'settings.providerForm.apiKeyHintCreating': ['只配置纯转写模型时可留空。', 'Optional for transcription-only providers.'],
   'settings.providerForm.speechCredentials': [
     '对话和语音转写共用地址和密钥。密钥以明文保存在本机供应商配置文件中，请勿分享此文件。',
     'Chat and transcription share the address and key. The key is stored in plain text in your local provider configuration file. Keep this file private.'
   ],
   'settings.providerForm.enabledLabel': ['启用（enabled）', 'Enabled (enabled)'],
-  'settings.providerForm.advancedShow': ['展开高级选项（headers / max_tokens / temperature）', 'Show advanced options (headers / max_tokens / temperature)'],
+  'settings.providerForm.advancedShow': ['展开高级选项', 'Show advanced options'],
   'settings.providerForm.advancedHide': ['收起高级选项', 'Hide advanced options'],
   'settings.providerForm.querying': ['查询中…', 'Querying…'],
   'settings.providerForm.importModels': ['导入模型', 'Import models'],
@@ -123,12 +120,20 @@ export const SETTINGS_PROVIDERS_MESSAGES = {
   'settings.providerForm.inventoryContextLabel': ['{model} 的上下文窗口（tokens）', 'Context window for {model} (tokens)'],
   'settings.providerForm.inventoryVision': ['识图', 'Vision'],
   'settings.providerForm.inventoryVisionLabel': ['{model} 是否支持识图', 'Whether {model} supports vision'],
+  'settings.providerForm.inventorySpeech': ['语音', 'Speech'],
+  'settings.providerForm.inventorySpeechLabel': ['{model} 是否支持语音转写', 'Whether {model} supports transcription'],
+  'settings.providerForm.inventoryVideo': ['视频', 'Video'],
+  'settings.providerForm.inventoryVideoLabel': ['{model} 是否支持视频', 'Whether {model} supports video'],
+  'settings.providerForm.speechOnlyLabel': ['纯转写模型 ID（可选）', 'Transcription-only model IDs (optional)'],
+  'settings.providerForm.speechOnlyHint': [
+    '每行一个 ID，仅供听写使用。兼用对话和听写的模型，请在上方勾选「语音」。',
+    'One ID per line for dictation only. For models that also support chat, check Speech above.'
+  ],
   'settings.providerForm.error.tooManyModels': [
     '语音转写模型和默认以外的对话模型各限 {max} 个，请移除超出的模型。',
     'Transcription models and additional chat models each have a limit of {max}. Remove the excess models.'
   ],
-  'settings.providerForm.error.conflictingPurpose': ['{model} 只能选择一种用途。', 'Choose a single purpose for {model}.'],
-  'settings.providerForm.error.alreadyAdded': ['已添加 {model}，请直接修改该行的用途。', '{model} is already listed. Change its purpose on that row.'],
+  'settings.providerForm.error.alreadyAdded': ['已添加 {model}，请检查模型列表和高级选项中的纯转写模型。', '{model} is already listed. Check both the model list and transcription-only IDs in advanced options.'],
   'settings.providerForm.headersLabel': ['headers（JSON 对象，可选）', 'headers (JSON object, optional)'],
   'settings.providerForm.headersHint': ['例如 {"X-Request-Source":"ark"}；留空则不发送额外头。', 'For example {"X-Request-Source":"ark"}; leave blank to send no extra headers.'],
   'settings.providerForm.headersPlaceholder': ['{\n  "X-Request-Source": "ark"\n}', '{\n  "X-Request-Source": "ark"\n}'],
@@ -156,8 +161,8 @@ export const SETTINGS_PROVIDERS_MESSAGES = {
 
   'settings.providerImport.title': ['批量导入模型', 'Batch import models'],
   'settings.providerImport.subtitle': [
-    '共 {total} 个模型，已添加 {present} 个。请为要导入的模型选择用途。',
-    '{total} models, {present} already added. Choose a purpose for each model to import.'
+    '共 {total} 个模型，已添加 {present} 个。勾选要导入的模型及其支持的能力。',
+    '{total} models, {present} already added. Select models and their supported capabilities.'
   ],
   'settings.providerImport.searchPlaceholder': ['搜索模型 id', 'Search model id'],
   'settings.providerImport.hideExisting': ['隐藏已存在（{count}）', 'Hide existing ({count})'],
@@ -172,6 +177,6 @@ export const SETTINGS_PROVIDERS_MESSAGES = {
   'settings.providerImport.selectAllVisible': ['全选可见（{count}）', 'Select visible ({count})'],
   'settings.providerImport.clearVisible': ['取消可见项', 'Clear visible'],
   'settings.providerImport.confirm': ['导入 {count} 个', 'Import {count}'],
-  'settings.providerImport.overCap': ['每种用途一次最多导入 {max} 个', 'Import up to {max} models per purpose at a time'],
+  'settings.providerImport.overCap': ['一次最多导入 {max} 个模型', 'Import up to {max} models at a time'],
   'settings.providerImport.fallbackContext': ['目录未声明上下文，按 256K 兜底', 'no published window, 256K fallback']
 } as const

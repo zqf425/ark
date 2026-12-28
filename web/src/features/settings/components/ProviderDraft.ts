@@ -6,7 +6,7 @@
  * unit-testable without a renderer.
  */
 import { translateNow } from '../../../shared/i18n/current'
-import { parseProviderHeaders } from './ProviderCatalog'
+import { parsePastedModelIds, parseProviderHeaders } from './ProviderCatalog'
 import {
   ENDPOINT_FORMATS,
   type EndpointFormat,
@@ -14,9 +14,9 @@ import {
   type ProviderModelInventoryItem,
   type ProviderView
 } from '../../../shared/contracts'
-import { PROVIDER_DEFAULT_CONTEXT_WINDOW, PROVIDER_MODELS_MAX } from '../../../shared/contracts/web-only'
+import { PROVIDER_DEFAULT_CONTEXT_WINDOW, PROVIDER_MODELS_MAX, type ProviderModelChecks } from '../../../shared/contracts/web-only'
 
-export type ProviderDraft = {
+export type ProviderDraft = ProviderModelChecks & {
   id: string
   label: string
   base_url: string
@@ -28,10 +28,8 @@ export type ProviderDraft = {
   max_tokens: string
   temperature: string
   context_window_tokens: string
-  supports_vision: boolean | null
-  /** The first editable row can be speech-only. The first chat row becomes the chat default. */
-  speech?: boolean
-  models: (ProviderModelInventoryItem & { speech?: boolean })[]
+  speechOnlyText: string
+  models: (ProviderModelInventoryItem & ProviderModelChecks)[]
 }
 
 export function emptyDraft(): ProviderDraft {
@@ -47,9 +45,23 @@ export function emptyDraft(): ProviderDraft {
     max_tokens: '',
     temperature: '',
     context_window_tokens: String(PROVIDER_DEFAULT_CONTEXT_WINDOW),
-    supports_vision: null,
+    speechOnlyText: '',
     models: []
   }
+}
+
+/** Group a ProviderEntry or ProviderView by model ID for both the detail table and edit draft. */
+export function providerModels(view: ProviderView | ProviderEntry) {
+  const speech = new Set(view.speech_models)
+  const video = new Set(view.video_models)
+  const chat = [
+    { id: view.model, context_window_tokens: view.context_window_tokens, supports_vision: view.supports_vision },
+    ...(view.models ?? []).filter((row) => row.id !== view.model)
+  ].filter((row) => row.id).map((row) => ({
+    ...row, speech: speech.has(row.id), video: video.has(row.id)
+  }))
+  const chatIds = new Set(chat.map((row) => row.id))
+  return { chat, speechOnly: [...speech].filter((id) => !chatIds.has(id)) }
 }
 
 /** Seed from the explicit full edit read. The union keeps the redacted-list
@@ -59,8 +71,7 @@ export function draftFromView(view: ProviderView | ProviderEntry, apiKey = ''): 
     ? (view.endpoint_format as EndpointFormat)
     : 'openai_chat'
   const full = 'headers' in view ? view : null
-  const speech = view.speech_models ?? []
-  const speechFirst = !view.model && speech.length > 0
+  const { chat: [first, ...models], speechOnly } = providerModels(view)
   return {
     id: view.id,
     // The label input is gone, but an already-saved label must round-trip so
@@ -68,19 +79,18 @@ export function draftFromView(view: ProviderView | ProviderEntry, apiKey = ''): 
     label: view.label ?? '',
     base_url: view.base_url,
     endpoint_format: format,
-    model: speechFirst ? speech[0]! : view.model,
-    speech: speechFirst,
+    model: first?.id ?? '',
+    speech: first?.speech,
+    video: first?.video,
+    speechOnlyText: speechOnly.join('\n'),
     api_key: full?.api_key ?? apiKey,
     enabled: view.enabled,
     headers_text: full ? JSON.stringify(full.headers ?? {}, null, 2) : '',
     max_tokens: full?.max_tokens != null ? String(full.max_tokens) : '',
     temperature: full?.temperature != null ? String(full.temperature) : '',
-    context_window_tokens: String(view.context_window_tokens ?? PROVIDER_DEFAULT_CONTEXT_WINDOW),
-    supports_vision: view.supports_vision ?? null,
-    models: [
-      ...(view.models ?? []),
-      ...speech.slice(speechFirst ? 1 : 0).map((id) => ({ id, speech: true }))
-    ]
+    context_window_tokens: String(first?.context_window_tokens ?? PROVIDER_DEFAULT_CONTEXT_WINDOW),
+    supports_vision: first?.supports_vision ?? undefined,
+    models
   }
 }
 
@@ -133,29 +143,29 @@ export function buildEntry(draft: ProviderDraft, editing: boolean): BuiltEntry {
   return { ok: true, entry }
 }
 
-type ModelFields = Pick<ProviderEntry, 'model' | 'models' | 'speech_models' | 'context_window_tokens' | 'supports_vision'>
+type ModelFields = Pick<ProviderEntry, 'model' | 'models' | 'speech_models' | 'video_models' | 'context_window_tokens' | 'supports_vision'>
 
-/** Keep chat metadata on its own row even if an earlier row changes purpose. */
+/** Each non-empty chat row owns its metadata and may also be selected for dictation. */
 function buildModels(draft: ProviderDraft): { ok: true; fields: ModelFields } | { ok: false; error: string } {
   const chat = new Map<string, ProviderModelInventoryItem>()
-  const speech = new Set<string>()
+  const speechOnly = new Set(parsePastedModelIds(draft.speechOnlyText))
+  const speech: string[] = []
+  const video: string[] = []
   const first = {
     id: draft.model,
     speech: draft.speech,
+    video: draft.video,
     context_window_tokens: draft.context_window_tokens.trim() ? Number(draft.context_window_tokens) : undefined,
     supports_vision: draft.supports_vision ?? undefined
   }
   for (const row of [first, ...draft.models]) {
     const id = row.id.trim()
     if (!id) continue
-    if (row.speech ? chat.has(id) : speech.has(id)) {
-      return { ok: false, error: translateNow('settings.providerForm.error.conflictingPurpose', { model: id }) }
+    if (chat.has(id) || speechOnly.has(id)) {
+      return { ok: false, error: translateNow('settings.providerForm.error.alreadyAdded', { model: id }) }
     }
-    if (row.speech) {
-      speech.add(id)
-      continue
-    }
-    if (chat.has(id)) continue
+    if (row.speech) speech.push(id)
+    if (row.video) video.push(id)
     const { context_window_tokens, supports_vision } = row
     if (context_window_tokens !== undefined && (!Number.isSafeInteger(context_window_tokens) || context_window_tokens <= 0)) {
       return { ok: false, error: translateNow('settings.providerForm.error.contextWindowPositive') }
@@ -163,11 +173,11 @@ function buildModels(draft: ProviderDraft): { ok: true; fields: ModelFields } | 
     chat.set(id, { id, context_window_tokens, supports_vision })
   }
   const [primary, ...models] = chat.values()
-  if (!primary && speech.size === 0) return { ok: false, error: translateNow('settings.providerForm.error.modelRequired') }
-  if (models.length > PROVIDER_MODELS_MAX || speech.size > PROVIDER_MODELS_MAX) {
+  if (!primary && speechOnly.size === 0) return { ok: false, error: translateNow('settings.providerForm.error.modelRequired') }
+  if (models.length > PROVIDER_MODELS_MAX || speech.length + speechOnly.size > PROVIDER_MODELS_MAX) {
     return { ok: false, error: translateNow('settings.providerForm.error.tooManyModels', { max: PROVIDER_MODELS_MAX }) }
   }
-  const fields: ModelFields = { model: primary?.id ?? '', models, speech_models: [...speech] }
+  const fields: ModelFields = { model: primary?.id ?? '', models, speech_models: [...speech, ...speechOnly], video_models: video }
   if (primary?.context_window_tokens !== undefined) fields.context_window_tokens = primary.context_window_tokens
   if (primary?.supports_vision !== undefined) fields.supports_vision = primary.supports_vision
   return { ok: true, fields }
@@ -180,8 +190,9 @@ export function removeFirstModel(draft: ProviderDraft): ProviderDraft {
     ...draft,
     model: first?.id ?? '',
     speech: first?.speech,
+    video: first?.video,
     context_window_tokens: String(first?.context_window_tokens ?? PROVIDER_DEFAULT_CONTEXT_WINDOW),
-    supports_vision: first?.supports_vision ?? null,
+    supports_vision: first?.supports_vision,
     models
   }
 }

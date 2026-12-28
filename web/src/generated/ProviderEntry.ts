@@ -45,7 +45,12 @@ supports_vision?: boolean,
  */
 models?: Array<ProviderModelInventoryItem>, 
 /**
- * Speech-only model ids. Omission preserves the inventory on partial updates.
- * An explicit empty array clears it. A speech-only provider has an empty chat model.
+ * Dictation candidates. IDs absent from the chat inventory are transcription-only.
+ * Omit to preserve the stored list or pass an empty array to clear it.
  */
-speech_models?: Array<string>, };
+speech_models?: Array<string>, 
+/**
+ * Chat model IDs explicitly marked as video-capable. Omit to retain
+ * declarations for remaining chat models or pass an empty array to clear.
+ */
+video_models?: Array<string>, };

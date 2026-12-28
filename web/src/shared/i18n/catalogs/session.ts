@@ -40,7 +40,7 @@ export const SESSION_MESSAGES = {
   'session.runtime.reasoning.medium': ['中', 'Medium'],
   'session.runtime.reasoning.high': ['高', 'High'],
   'session.runtime.visionUnsupported': [
-    '当前模型未声明识图能力：图片附件不会发送给模型。若模型确支持图片，可在供应商高级选项里勾选「支持识图」。',
-    'The selected model does not declare vision, so image attachments will not reach it. If it truly supports images, enable "supports vision" in the provider form.'
+    '当前模型未声明识图能力，图片附件不会发送给模型。若模型支持图片，请在「设置 → 供应商」中编辑对应模型，勾选「识图」。',
+    'Image attachments will not reach this model. If it supports images, edit the provider in Settings → Providers and check Vision on the model row.'
   ]
 } as const

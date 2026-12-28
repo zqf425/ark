@@ -8,7 +8,7 @@ import type {
   ProviderModelCatalogRequest,
   ProviderModelSummary
 } from '../../../shared/contracts'
-import { PROVIDER_DEFAULT_CONTEXT_WINDOW, PROVIDER_MODELS_MAX } from '../../../shared/contracts/web-only'
+import { PROVIDER_DEFAULT_CONTEXT_WINDOW, PROVIDER_MODELS_MAX, type ProviderModelChecks } from '../../../shared/contracts/web-only'
 import { translateNow } from '../../../shared/i18n/current'
 import type { ProviderDraft } from './ProviderDraft'
 
@@ -81,15 +81,13 @@ export function catalogLabel(model: ProviderModelSummary): string {
  * confirming an import records the context window / vision flag together with
  * the id instead of losing it between dialog and form.
  */
-export type ImportCandidate = {
+export type ImportCandidate = ProviderModelChecks & {
   id: string
   /** Catalog metadata label, when the row came from the fetched catalog. */
   label: string | null
   /** Already the default model or inside the saved inventory. */
   alreadyPresent: boolean
-  speech?: boolean
   context_window_tokens?: number
-  supports_vision?: boolean
 }
 
 /** Parse a paste box: one id per line, trimmed, empties and duplicates dropped. */
@@ -112,11 +110,13 @@ export function parsePastedModelIds(text: string): string[] {
 export function buildImportCandidates(
   catalog: ProviderModelSummary[],
   pastedText: string,
-  draft: Pick<ProviderDraft, 'model' | 'models' | 'speech'>
+  draft: ProviderDraft
 ): ImportCandidate[] {
-  const present = new Map<string, boolean>()
-  if (draft.model.trim()) present.set(draft.model.trim(), !!draft.speech)
-  for (const item of draft.models) present.set(item.id.trim(), !!item.speech)
+  const present = new Set([
+    draft.model.trim(),
+    ...draft.models.map((item) => item.id.trim()),
+    ...parsePastedModelIds(draft.speechOnlyText)
+  ])
   const rows: ImportCandidate[] = []
   const seen = new Set<string>()
   for (const model of catalog) {
@@ -131,7 +131,6 @@ export function buildImportCandidates(
       id: model.id,
       label,
       alreadyPresent: present.has(model.id),
-      ...(present.get(model.id) ? { speech: true } : {}),
       context_window_tokens: model.context_window_tokens ?? PROVIDER_DEFAULT_CONTEXT_WINDOW,
       ...(model.supports_vision !== undefined
         ? { supports_vision: model.supports_vision }
@@ -147,7 +146,6 @@ export function buildImportCandidates(
       id,
       label: translateNow('settings.providerImport.fallbackContext'),
       alreadyPresent: present.has(id),
-      ...(present.get(id) ? { speech: true } : {}),
       context_window_tokens: PROVIDER_DEFAULT_CONTEXT_WINDOW
     })
   }
@@ -172,37 +170,34 @@ export function defaultImportSelection(rows: ImportCandidate[]): Set<string> {
   )
 }
 
-/**
- * Keep the dialog order and explicit purpose. The wire builder selects the
- * first chat row and strips context and vision from speech rows on save.
- */
+/** Merge selected ImportCandidate rows into a ProviderDraft without changing existing capabilities. */
 export function mergeImportedModels(
   draft: ProviderDraft,
   selected: readonly ImportCandidate[]
 ): ProviderDraft {
-  const firstId = draft.model.trim() || selected.find((row) => row.id.trim())?.id.trim() || ''
+  const fresh = selected.filter((row) => !row.alreadyPresent && row.id.trim())
+  const firstId = draft.model.trim() || fresh[0]?.id.trim() || ''
   const models = [...draft.models]
-  let context_window_tokens = draft.context_window_tokens
-  let supports_vision = draft.supports_vision
-  for (const row of selected) {
+  for (const row of fresh) {
     const id = row.id.trim()
     if (!id || id === firstId || models.some((seen) => seen.id.trim() === id)) continue
     models.push({
       id,
       ...(row.speech ? { speech: true } : {}),
+      ...(row.video ? { video: true } : {}),
       context_window_tokens: row.context_window_tokens ?? PROVIDER_DEFAULT_CONTEXT_WINDOW,
       ...(row.supports_vision !== undefined
         ? { supports_vision: row.supports_vision }
         : {})
     })
   }
-  const first = selected.find((row) => row.id.trim() === firstId)
-  if (first) {
-    context_window_tokens = String(first.context_window_tokens ?? PROVIDER_DEFAULT_CONTEXT_WINDOW)
-    if (first.supports_vision !== undefined) supports_vision = first.supports_vision
+  const first = fresh.find((row) => row.id.trim() === firstId)
+  if (!first) return { ...draft, models }
+  return {
+    ...draft, models, model: firstId, speech: first.speech, video: first.video,
+    context_window_tokens: String(first.context_window_tokens ?? PROVIDER_DEFAULT_CONTEXT_WINDOW),
+    supports_vision: first.supports_vision
   }
-  const speech = draft.model.trim() ? draft.speech : first?.speech
-  return { ...draft, models, model: firstId, speech, context_window_tokens, supports_vision }
 }
 
 /**
@@ -216,16 +211,17 @@ export function mergeImportedModels(
  * unknown — a manual row starts with no window/vision values instead of the
  * 256K import fallback, because nothing remote was probed here.
  */
-export function appendManualModel(draft: ProviderDraft, rawId: string, speech = false): ProviderDraft {
+export function appendManualModel(draft: ProviderDraft, rawId: string): ProviderDraft {
   const id = rawId.trim()
   const defaultModel = draft.model.trim()
-  if (!id || id === defaultModel || draft.models.some((item) => item.id.trim() === id)) {
+  if (!id || id === defaultModel || draft.models.some((item) => item.id.trim() === id)
+      || parsePastedModelIds(draft.speechOnlyText).includes(id)) {
     return draft
   }
   if (!defaultModel) {
-    return { ...draft, model: id, speech }
+    return { ...draft, model: id }
   }
-  return { ...draft, models: [...draft.models, speech ? { id, speech } : { id }] }
+  return { ...draft, models: [...draft.models, { id }] }
 }
 
 /**

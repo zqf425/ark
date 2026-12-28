@@ -1,4 +1,4 @@
-//! Distinct chat and transcription inventories on one provider.
+//! Chat and dictation can use the same registered model.
 
 use ark_common::{ArkError, Result};
 use ark_contract::{ProviderEntry, SpeechProvider};
@@ -15,8 +15,11 @@ pub(crate) fn is_speech_model(entry: &ProviderEntry, model: &str) -> bool {
 }
 
 pub(crate) fn has_chat_model(entry: &ProviderEntry) -> bool {
-    let model = entry.model.trim();
-    !model.is_empty() && !is_speech_model(entry, model)
+    !entry.model.trim().is_empty()
+}
+
+pub(crate) fn is_speech_only(entry: &ProviderEntry, model: &str) -> bool {
+    is_speech_model(entry, model) && !in_chat_inventory(entry, model)
 }
 
 pub(crate) fn in_chat_inventory(entry: &ProviderEntry, model: &str) -> bool {
@@ -35,11 +38,6 @@ pub(crate) fn normalize_inventory(entry: &ProviderEntry) -> Result<Option<Vec<St
     let mut normalized = Vec::new();
     for raw in ids {
         let model = speech_model(raw)?;
-        if in_chat_inventory(entry, &model) {
-            return Err(ArkError::validation(
-                "a model cannot be both speech and chat",
-            ));
-        }
         if !normalized.contains(&model) {
             normalized.push(model);
             if normalized.len() > ProviderEntry::MODELS_MAX {

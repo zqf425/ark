@@ -75,16 +75,12 @@ impl ProvidersDocument {
         if model.is_empty() {
             return None;
         }
-        (in_chat_inventory(entry, model) && !is_speech_model(entry, model))
-            .then(|| model.to_string())
+        in_chat_inventory(entry, model).then(|| model.to_string())
     }
 
     pub(crate) fn speech_entry(&self, selection: &SpeechModelSelection) -> Option<&ProviderEntry> {
         let entry = self.get(&selection.provider_id)?;
-        (entry.enabled
-            && is_speech_model(entry, &selection.model)
-            && !in_chat_inventory(entry, &selection.model))
-        .then_some(entry)
+        (entry.enabled && is_speech_model(entry, &selection.model)).then_some(entry)
     }
 
     pub(crate) fn effective_speech_selection(&self) -> Option<&SpeechModelSelection> {
@@ -118,14 +114,9 @@ impl ProvidersDocument {
             api_key_hint: api_key_hint(entry.api_key.as_deref()),
             context_window_tokens: entry.context_window_tokens,
             supports_vision: entry.supports_vision,
-            models: entry
-                .models
-                .iter()
-                .flatten()
-                .filter(|item| !is_speech_model(entry, &item.id))
-                .cloned()
-                .collect(),
+            models: entry.models.clone().unwrap_or_default(),
             speech_models: entry.speech_models.clone(),
+            video_models: entry.video_models.clone(),
         }
     }
 

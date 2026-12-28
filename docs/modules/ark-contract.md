@@ -11,7 +11,10 @@ skill 视图，以及插件宿主的只读报告（`PluginHostReport`、`PluginE
 平行清单。wire 字段全量使用 snake_case 命名（生成的 TypeScript 同名，如 `thread_id`、`prompt_tokens`），
 child-runs 系列曾有的 camelCase 例外已随生成类型管线移除；子代理路由的查询参数名同为 `parent_thread_id`/`thread_id`/`since_seq`（无 camelCase 别名）。新增字段不得引入其他命名风格。
 
-供应商条目的 `speech_models` 只存语音模型 ID，缺席表示保留，显式空数组表示清空。
+供应商完整条目 `ProviderEntry` 和脱敏视图 `ProviderView` 使用两个可选的模型 ID 数组。
+`speech_models` 列出听写候选，其中同时登记在 `model` 或 `models` 的 ID 也可对话，其余仅用于转写。
+`video_models` 只记录已登记对话模型的视频能力声明。编辑时省略语音清单保留原值，省略视频清单
+保留仍在对话清单中的 ID。任一清单显式传 `[]` 即清空该项。识图仍使用各模型的 `supports_vision`。
 `ProviderListResponse.default_speech_model` 是独立的 `SpeechModelSelection`（供应商 ID 和模型 ID），
 缺席时使用系统听写。普通模型字段与供应商列表保持向后兼容。
 

@@ -145,24 +145,109 @@ fn mutating_a_provider_prunes_only_invalid_selections() {
 }
 
 #[test]
-fn speech_models_must_not_overlap_even_when_an_inventory_is_omitted() {
+fn chat_models_can_also_transcribe_without_losing_their_chat_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    let mut entry = provider("main", "https://voice.example");
+    entry.api_key = Some("test-key".into());
+    entry.supports_vision = Some(true);
+    entry.models = Some(
+        serde_json::from_str(
+            r#"[{"id":"other","supports_vision":true,"context_window_tokens":32000}]"#,
+        )
+        .unwrap(),
+    );
+    store.upsert(entry.clone(), true).unwrap();
+    store.set_default("p", Some("other")).unwrap();
+    entry.models = None;
+    entry.speech_models = Some(vec!["main".into(), "other".into(), "dictation".into()]);
+    let list = store.upsert(entry.clone(), false).unwrap();
+    assert_eq!(list.providers[0].model, "main");
+    assert_eq!(list.providers[0].models[0].id, "other");
+    assert_eq!(list.default_model.as_deref(), Some("other"));
+    assert!(store
+        .resolve_for_model(None, Some("dictation".into()))
+        .is_err());
+    assert_eq!(store.resolve_vision(None, None), Some(true));
+    assert_eq!(
+        store
+            .context_window_for(None, None)
+            .unwrap()
+            .context_window_tokens,
+        Some(32000)
+    );
+    for id in ["main", "other"] {
+        store.set_default("p", Some(id)).unwrap();
+        store.set_default_speech_model(select("p", id)).unwrap();
+        assert_eq!(store.resolve_turn(None, None).unwrap().0.model, id);
+        assert_eq!(store.speech_provider().unwrap().unwrap().model, id);
+    }
+    entry.speech_models = None;
+    let reopened = ProviderStore::new(dir.path().to_owned());
+    let list = reopened.upsert(entry.clone(), false).unwrap();
+    assert_eq!(list.default_speech_model, select("p", "other"));
+    entry.base_url = "http://unsafe.example".into();
+    assert!(reopened.upsert(entry.clone(), false).is_err());
+    entry.base_url = "https://voice.example".into();
+    entry.speech_models = Some(vec!["main".into()]);
+    let list = reopened.upsert(entry.clone(), false).unwrap();
+    assert_eq!(list.default_speech_model, None);
+    assert_eq!(list.default_model.as_deref(), Some("other"));
+    entry.model.clear();
+    assert!(reopened.upsert(entry, false).is_err());
+}
+
+#[test]
+fn removing_a_dual_use_model_does_not_transfer_flags_or_restore_its_pin() {
     let dir = tempfile::tempdir().unwrap();
     let store = ProviderStore::new(dir.path().to_owned());
     let mut entry = provider("dictation", "https://voice.example");
-    assert!(store.upsert(entry.clone(), false).is_err());
-    entry.model = "text".into();
-    entry.models = Some(serde_json::from_str(r#"["dictation"]"#).unwrap());
-    assert!(store.upsert(entry.clone(), false).is_err());
-    entry.models = Some(serde_json::from_str(r#"["other"]"#).unwrap());
-    store.upsert(entry.clone(), false).unwrap();
-    entry.models = None;
-    entry.speech_models = Some(vec!["other".into()]);
-    assert!(store.upsert(entry.clone(), false).is_err());
-    entry.speech_models = None;
-    entry.model = "dictation".into();
-    assert!(store.upsert(entry.clone(), false).is_err());
-    entry.model.clear();
-    assert!(store.upsert(entry, false).is_err());
+    entry.api_key = Some("test-key".into());
+    entry.context_window_tokens = Some(32000);
+    entry.supports_vision = Some(true);
+    entry.models = Some(serde_json::from_str(r#"["plain"]"#).unwrap());
+    store.upsert(entry.clone(), true).unwrap();
+    store.set_default("p", Some("dictation")).unwrap();
+    let replacement = ProviderEntry::new("p", "plain");
+    let mut replacement = replacement;
+    replacement.models = Some(vec![]);
+    replacement.speech_models = Some(vec![]);
+    let saved = store.upsert(replacement, false).unwrap();
+    assert_eq!(saved.providers[0].supports_vision, None);
+    assert_eq!(saved.providers[0].context_window_tokens, None);
+    assert_eq!(store.upsert(entry, false).unwrap().default_model, None);
+}
+
+#[test]
+fn video_declarations_follow_registered_chat_ids_across_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ProviderStore::new(dir.path().to_owned());
+    let mut input = serde_json::json!({
+        "id": "p", "model": "main", "models": ["other"],
+        "video_models": [" main ", "other", "main"]
+    });
+    let entry = |value: &serde_json::Value| serde_json::from_value(value.clone()).unwrap();
+    let saved = store.upsert(entry(&input), false).unwrap();
+    let view = serde_json::to_value(saved.providers.first().unwrap()).unwrap();
+    assert_eq!(view["video_models"], serde_json::json!(["main", "other"]));
+    let reopened = ProviderStore::new(dir.path().to_owned());
+    let loaded = serde_json::to_value(reopened.get("p").unwrap()).unwrap();
+    assert_eq!(loaded["video_models"], view["video_models"]);
+    input["video_models"] = serde_json::json!(["absent"]);
+    assert!(reopened.upsert(entry(&input), false).is_err());
+    input.as_object_mut().unwrap().remove("video_models");
+    input["model"] = "changed".into();
+    let partial = reopened.upsert(entry(&input), false).unwrap();
+    assert_eq!(
+        serde_json::to_value(partial).unwrap()["providers"][0]["video_models"],
+        serde_json::json!(["other"])
+    );
+    input["video_models"] = serde_json::json!([]);
+    let cleared = reopened.upsert(entry(&input), false).unwrap();
+    assert_eq!(
+        serde_json::to_value(cleared).unwrap()["providers"][0]["video_models"],
+        serde_json::json!([])
+    );
 }
 
 #[test]

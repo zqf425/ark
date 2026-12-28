@@ -31,7 +31,7 @@ use tracing::warn;
 use ark_contract::ProviderContextWindow;
 
 use crate::config::providers_path;
-use crate::domain::speech::{has_chat_model, in_chat_inventory, is_speech_model};
+use crate::domain::speech::{has_chat_model, in_chat_inventory, is_speech_only};
 use crate::domain::validate::normalize_edit;
 use crate::domain::{
     context_window_for_model, normalize_entry, resolve_from_document, validate_base_url,
@@ -143,7 +143,7 @@ impl ProviderStore {
             .map(str::to_string)
             .or(pinned)
             .unwrap_or_else(|| config.model.clone());
-        if is_speech_model(target, &effective) {
+        if is_speech_only(target, &effective) {
             return None;
         }
         // Same selection as `resolve_for_model`: the stored model reads the
@@ -206,7 +206,7 @@ impl ProviderStore {
             } else if next
                 .default_model
                 .as_deref()
-                .is_some_and(|id| is_speech_model(&entry, id))
+                .is_some_and(|id| !in_chat_inventory(&entry, id))
             {
                 next.default_model = None;
             }
@@ -278,8 +278,7 @@ impl ProviderStore {
         }
         let model = model.map(str::trim).filter(|value| !value.is_empty());
         if let Some(model) = model {
-            let known = in_chat_inventory(entry, model) && !is_speech_model(entry, model);
-            if !known {
+            if !in_chat_inventory(entry, model) {
                 return Err(ArkError::validation(format!(
                     "provider `{id}` does not serve model `{model}`; import it into the inventory first"
                 )));
@@ -577,9 +576,6 @@ fn list_from_document(document: &Document) -> ProviderListResponse {
 }
 
 fn vision_for_model(target: &ProviderEntry, model: &str) -> Option<bool> {
-    if is_speech_model(target, model) {
-        return None;
-    }
     if model == target.model {
         return target.supports_vision;
     }
@@ -600,9 +596,9 @@ fn unavailable_provider_error(id: Option<&str>) -> ArkError {
 }
 
 fn validate_served_model(entry: &ProviderEntry, model: &str) -> Result<()> {
-    if is_speech_model(entry, model) {
+    if is_speech_only(entry, model) {
         return Err(ArkError::validation(
-            "a speech model cannot serve chat requests",
+            "a transcription-only model cannot serve chat requests",
         ));
     }
     let Some(served) = entry.models.as_deref() else {
@@ -681,11 +677,14 @@ fn keep_omitted_edit_fields(
     if candidate.temperature.is_none() {
         candidate.temperature = previous.temperature;
     }
-    if candidate.context_window_tokens.is_none() {
-        candidate.context_window_tokens = previous.context_window_tokens;
-    }
-    if candidate.supports_vision.is_none() {
-        candidate.supports_vision = previous.supports_vision;
+    // When the first row is removed, only the promoted model's own metadata applies.
+    if has_chat_model(&candidate) {
+        candidate.context_window_tokens = candidate
+            .context_window_tokens
+            .or_else(|| context_window_for_model(previous, &candidate.model));
+        candidate.supports_vision = candidate
+            .supports_vision
+            .or_else(|| vision_for_model(previous, &candidate.model));
     }
     candidate
 }

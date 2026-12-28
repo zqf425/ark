@@ -9,7 +9,7 @@ use ark_contract::{ProviderEntry, ProviderModelInventoryItem};
 use ark_llm::EndpointFormat;
 
 use crate::config::ID_MAX_LEN;
-use crate::domain::speech::{has_chat_model, normalize_inventory};
+use crate::domain::speech::{has_chat_model, in_chat_inventory, normalize_inventory};
 use crate::domain::ProvidersDocument;
 
 /// Select one entry and its effective default-model pin from one document.
@@ -204,6 +204,7 @@ pub(crate) fn normalize_edit(
     }
     let id = validate_id(&entry.id)?;
     let speech_models = normalize_inventory(&entry)?;
+    let video_models = normalize_video_models(&entry, previous)?;
     let speech_only =
         entry.model.trim().is_empty() && speech_models.as_ref().is_some_and(|ids| !ids.is_empty());
     let model = if speech_only {
@@ -249,7 +250,36 @@ pub(crate) fn normalize_edit(
         supports_vision: entry.supports_vision,
         models,
         speech_models,
+        video_models,
     })
+}
+
+/// Video is a declaration on registered chat IDs. A partial edit may remove
+/// a model without knowing about its flags, so prune stale inherited IDs.
+fn normalize_video_models(
+    entry: &ProviderEntry,
+    previous: Option<&ProviderEntry>,
+) -> Result<Option<Vec<String>>> {
+    let stored = previous.and_then(|old| old.video_models.as_ref());
+    let Some(ids) = entry.video_models.as_ref().or(stored) else {
+        return Ok(None);
+    };
+    let mut normalized = Vec::new();
+    for raw in ids {
+        let id = raw.trim();
+        if id.is_empty() || !in_chat_inventory(entry, id) {
+            if entry.video_models.is_some() {
+                return Err(ArkError::validation(
+                    "video_models requires a registered chat model",
+                ));
+            }
+            continue;
+        }
+        if !normalized.iter().any(|seen| seen == id) {
+            normalized.push(id.to_owned());
+        }
+    }
+    Ok(Some(normalized))
 }
 
 /// Canonicalize the model inventory: trim, drop empties and duplicates
