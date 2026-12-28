@@ -92,34 +92,36 @@ export function useDictation(
     return true
   }, [])
 
-  const toggle = async (): Promise<void> => {
+  const finish = async (): Promise<void> => {
     const previous = sessionRef.current
-    if (previous) {
-      if (!markFinishing(previous.id)) return
-      try {
-        // A successful stop only requests finalization. The original start
-        // promise is the sole source of the transcript.
-        await provider.stop(previous.id, false)
-      } catch (reason) {
-        if (sessionRef.current !== previous) return
-        cancel()
-        fail(reason)
-      }
-      return
+    if (!previous || !markFinishing(previous.id)) return
+    try {
+      // Only the original start promise owns the final text.
+      await provider.stop(previous.id, false)
+    } catch (reason) {
+      if (sessionRef.current !== previous) return
+      cancel()
+      fail(reason)
     }
+  }
+
+  // A silent interval may rearm a conversation. Null always ends the session.
+  const capture = async (continuous: boolean): Promise<string | null> => {
+    if (sessionRef.current || phase === 'hidden') return null
     const session = { id: newSessionId(), stopping: false }
     sessionRef.current = session
     setPhase('listening')
     reportError(null)
     try {
       const text = (await provider.start(session.id)).trim()
-      if (sessionRef.current !== session) return
-      if (text) {
-        append(text)
-        push('success', translateNow('canvas.dictation.inserted'))
-      } else fail('no_speech')
+      if (sessionRef.current !== session) return null
+      if (!continuous && !text) fail('no_speech')
+      return text
     } catch (reason) {
-      if (sessionRef.current === session) fail(reason)
+      if (sessionRef.current !== session) return null
+      if (continuous && (reason instanceof Error ? reason.message : reason) === 'no_speech') return ''
+      fail(reason)
+      return null
     } finally {
       if (sessionRef.current === session) {
         sessionRef.current = null
@@ -128,29 +130,43 @@ export function useDictation(
     }
   }
 
-  return { active, phase, toggle, cancel, provider, markFinishing, sessionId: sessionRef.current?.id }
+  const toggle = async (): Promise<void> => {
+    if (sessionRef.current) return finish()
+    const text = await capture(false)
+    if (text) {
+      append(text)
+      push('success', translateNow('canvas.dictation.inserted'))
+    }
+  }
+
+  return { active, phase, toggle, cancel, capture, finish, provider, markFinishing, sessionId: sessionRef.current?.id }
 }
 
-type Voice = ReturnType<typeof useDictation>
+export type Voice = ReturnType<typeof useDictation>
 
-export function DictationButton({ voice, disabled }: { voice: Voice; disabled: boolean }): JSX.Element | null {
+export function DictationButton({ voice, disabled, inConversation }: {
+  voice: Voice
+  disabled: boolean
+  inConversation?: boolean
+}): JSX.Element | null {
   const { t } = useI18n()
   if (voice.phase === 'hidden') return null
+  const active = voice.active && !inConversation
   const finishing = voice.phase === 'finishing'
-  const label = t(finishing ? 'canvas.dictation.finishing' : voice.active ? 'canvas.dictation.stop' : 'canvas.dictation.start')
+  const label = t(finishing && !inConversation ? 'canvas.dictation.finishing' : active ? 'canvas.dictation.stop' : 'canvas.dictation.start')
   return (
     <button
       type="button"
       className="ark-composer__round ark-composer__dictation"
       aria-label={label}
       title={label}
-      aria-pressed={voice.active}
-      disabled={finishing || (!voice.active && disabled)}
+      aria-pressed={active}
+      disabled={inConversation || finishing || (!active && disabled)}
       onClick={() => void voice.toggle()}
     >
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
         strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" focusable="false">
-        {voice.active ? <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" /> : (
+        {active ? <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" /> : (
           <>
             <rect x="9" y="2.5" width="6" height="12" rx="3" />
             <path d="M5.5 10v1.5a6.5 6.5 0 0 0 13 0V10M12 18v3.5m-3 0h6" />
@@ -226,13 +242,13 @@ function Waveform({ levels }: { levels: number[] }): JSX.Element {
   )
 }
 
-function LiveDictation({ voice, id }: { voice: Voice; id: string }): JSX.Element {
+function LiveDictation({ voice, id, endChat, silent }: { voice: Voice; id: string; endChat?: () => void; silent?: boolean }): JSX.Element {
   const { t } = useI18n()
   const { sample, levels, legacy } = useProgress(voice, id)
   const finishing = voice.phase === 'finishing'
   const preparing = !legacy && !sample
   const label = finishing ? 'canvas.dictation.finishing'
-    : preparing ? 'canvas.dictation.preparing' : 'canvas.dictation.listening'
+    : preparing ? 'canvas.dictation.preparing' : endChat ? 'canvas.voice.listening' : 'canvas.dictation.listening'
   const hint = sample?.service
     ? (finishing ? 'canvas.dictation.serviceFinishing' : 'canvas.dictation.serviceHint')
     : finishing ? 'canvas.dictation.finalHint'
@@ -247,12 +263,12 @@ function LiveDictation({ voice, id }: { voice: Voice; id: string }): JSX.Element
         </div>
         {!legacy ? <Waveform levels={levels} /> : null}
         <div className="ark-dictation__actions">
-          <Button size="sm" variant="ghost" className="ark-dictation__cancel" onClick={voice.cancel}
-            aria-keyshortcuts="Escape">{t('canvas.dictation.cancel')}</Button>
+          <Button size="sm" variant="ghost" className="ark-dictation__cancel" onClick={endChat ?? voice.cancel}
+            aria-keyshortcuts="Escape">{t(endChat ? 'canvas.voice.exit' : 'canvas.dictation.cancel')}</Button>
           <Button size="sm" variant="danger" className="ark-dictation__finish" disabled={finishing}
-            title={t('canvas.dictation.stop')} onClick={() => void voice.toggle()}>
+            title={t(endChat ? 'canvas.voice.finish' : 'canvas.dictation.stop')} onClick={() => void voice.finish()}>
             <span aria-hidden="true" />
-            {t('canvas.dictation.finish')}
+            {t(endChat ? 'canvas.voice.finish' : 'canvas.dictation.finish')}
           </Button>
         </div>
       </div>
@@ -262,12 +278,16 @@ function LiveDictation({ voice, id }: { voice: Voice; id: string }): JSX.Element
           <div><span>{sample.preview}</span></div>
         </div>
       ) : null}
-      <span className="ark-dictation__hint">{t(hint)}</span>
+      <span className="ark-dictation__hint">
+        {endChat ? t('canvas.voice.auto') : t(hint)}
+        {silent ? ' ' + t('canvas.voice.silent') : null}
+        {endChat && sample?.service ? ' ' + t(hint) : null}
+      </span>
     </div>
   )
 }
 
-export function DictationStatus({ voice }: { voice: Voice }): JSX.Element | null {
+export function DictationStatus({ voice, endChat, silent }: { voice: Voice; endChat?: () => void; silent?: boolean }): JSX.Element | null {
   if (!voice.active || !voice.sessionId) return null
-  return <LiveDictation key={voice.sessionId} voice={voice} id={voice.sessionId} />
+  return <LiveDictation key={voice.sessionId} voice={voice} id={voice.sessionId} endChat={endChat} silent={silent} />
 }

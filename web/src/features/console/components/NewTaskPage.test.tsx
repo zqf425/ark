@@ -278,6 +278,27 @@ describe('NewTaskPage composer delivery', () => {
     return node
   }
 
+  it('ends voice before the first POST when thread preparation is still in flight', async () => {
+    let complete!: (thread: typeof created) => void
+    vi.mocked(createThread).mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke: async (cmd: string) =>
+      cmd === 'dictation_supported' ? true : cmd === 'dictation_start' ? '这句先不发' : null })
+    try {
+      harness = await mountWithProviders(<NewTaskPage />)
+      const button = harness.host.querySelector<HTMLButtonElement>('.ark-composer__voice')!
+      await act(async () => { button.click() })
+      expect(createThread).toHaveBeenCalledTimes(1)
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+      await act(async () => { complete(created) })
+      expect(startTurn).not.toHaveBeenCalled()
+      expect(deleteThread).not.toHaveBeenCalled()
+      expect(input(harness.host).value).toBe('这句先不发')
+      expect(useViewStore.getState().view).toBe('new')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('does not navigate away from a later scene when a delayed start succeeds', async () => {
     let complete!: (turn: Awaited<ReturnType<typeof startTurn>>) => void
     vi.mocked(startTurn).mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))

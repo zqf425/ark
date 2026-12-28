@@ -46,13 +46,13 @@ export function NewTaskPage(_props: { meta?: ConsoleMeta }): JSX.Element {
     setView('code')
   }
 
-  const start: ComposerSubmit = async (text, attachmentIds, goal) => {
+  const start: ComposerSubmit = async (text, attachmentIds, goal, voice) => {
     if (busy || inFlightRef.current) return false
     inFlightRef.current = true
     setConfirmed(false)
     try {
       const id = await startFirstTurn({
-        title: t('thread.list.defaultTitle'), runtime: staged, text, attachmentIds, goal
+        title: t('thread.list.defaultTitle'), runtime: staged, text, attachmentIds, goal, voice
       }, confirmed)
       if (!id) return false
       // Acknowledged delivery still consumes its original draft. A late

@@ -7,12 +7,19 @@ import { rememberFirstTarget } from './state/draft-storage'
 import { nextTurnRequestId, type PendingFirstTurn } from './state/runtime-slice'
 import { useCodeSessionStore } from './state/store'
 
+/** One front-end capture authorizes a single ordinary first turn, never a goal or retry. */
+export type VoiceStart = {
+  signal: AbortSignal
+  onStarted: (threadId: string, turnId: string) => void
+}
+
 type FirstTurn = {
   title: string
   runtime: ThreadRuntimeSettings
   text: string
   attachmentIds: string[]
   goal?: GoalControlRequest
+  voice?: VoiceStart
 }
 
 async function prepare(input: FirstTurn): Promise<PendingFirstTurn> {
@@ -61,6 +68,7 @@ function sameRequest(pending: PendingFirstTurn, input: FirstTurn): boolean {
 /** A second submit is a read-only check unless the user confirmed this exact ordinary start. */
 export async function startFirstTurn(input: FirstTurn, confirmed: boolean): Promise<string | null> {
   const { pendingFirstTurn, setPendingFirstTurn } = useCodeSessionStore.getState()
+  if (input.voice && (input.voice.signal.aborted || input.goal || pendingFirstTurn)) return null
   if (pendingFirstTurn) {
     const status = await inspect(pendingFirstTurn)
     if (status !== 'empty' || !confirmed || !sameRequest(pendingFirstTurn, input)) {
@@ -69,10 +77,17 @@ export async function startFirstTurn(input: FirstTurn, confirmed: boolean): Prom
     }
   }
   const pending = pendingFirstTurn ?? await prepare(input)
+  // A user can leave voice chat while create/PATCH is pending. After submission
+  // the existing uncertain-delivery protocol still owns the result.
+  if (input.voice?.signal.aborted) return null
   rememberFirstTarget(pending)
   try {
-    if (pending.request) await startTurn(pending.threadId, pending.request)
-    else if (input.goal) await controlGoal(pending.threadId, input.goal)
+    if (pending.request) {
+      const turn = await startTurn(pending.threadId, pending.request)
+      if (turn?.thread_id === pending.threadId && !input.voice?.signal.aborted) {
+        input.voice?.onStarted(pending.threadId, turn.turn_id)
+      }
+    } else if (input.goal) await controlGoal(pending.threadId, input.goal)
     setPendingFirstTurn(null)
     return pending.threadId
   } catch (error) {

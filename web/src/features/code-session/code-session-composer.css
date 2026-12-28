@@ -258,6 +258,41 @@
   color: var(--ark-bg-raised);
 }
 
+/* The waveform uses the same ink and background pair as the stop control. */
+.ark-composer .ark-composer__voice {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--ark-bg-raised);
+  background: var(--ark-text);
+  cursor: pointer;
+}
+
+.ark-composer .ark-composer__voice[aria-pressed='true'] {
+  color: var(--ark-error-strong);
+  background: var(--ark-error-wash);
+  border: 1px solid var(--ark-error-line);
+}
+
+.ark-composer .ark-composer__voice:hover:not(:disabled) {
+  opacity: .86;
+}
+
+.ark-composer .ark-composer__voice:disabled {
+  cursor: not-allowed;
+  opacity: .48;
+}
+
+.ark-composer .ark-composer__voice:focus-visible {
+  outline: 2px solid var(--ark-accent);
+  outline-offset: 2px;
+}
+
 /* ---------- send: the one chamfered control in this view ---------- */
 
 /* clip-path cuts the outer shadow and the focus outline, so the primary state

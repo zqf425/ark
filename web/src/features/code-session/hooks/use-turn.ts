@@ -29,7 +29,7 @@ function failureResult(error: unknown): TurnSendResult {
 }
 
 export type TurnApi = {
-  send: (text: string, attachmentIds?: string[], requestId?: string) => Promise<TurnSendResult>
+  send: (text: string, attachmentIds?: string[], requestId?: string, onStarted?: (turnId: string) => void) => Promise<TurnSendResult>
   steer: (text: string, attachmentIds?: string[]) => Promise<TurnSendResult>
   interrupt: () => Promise<void>
   canSend: boolean
@@ -48,7 +48,7 @@ export function useTurn(threadId: string | null): TurnApi {
   const activeTurnId = useCodeSessionStore((s) => s.activeTurnId)
 
   const send = useCallback(
-    async (text: string, attachmentIds: string[] = [], requestId?: string): Promise<TurnSendResult> => {
+    async (text: string, attachmentIds: string[] = [], requestId?: string, onStarted?: (turnId: string) => void): Promise<TurnSendResult> => {
       const trimmed = text.trim()
       if (!threadId || !trimmed) return 'permanent'
       const alreadySending = Boolean(useCodeSessionStore.getState().sendingByThread[threadId])
@@ -57,9 +57,10 @@ export function useTurn(threadId: string | null): TurnApi {
       if (!alreadySending) setThreadSending(threadId, true)
       setThreadCommandError(threadId, null)
       try {
-        await startTurn(threadId, {
+        const receipt = await startTurn(threadId, {
           text: trimmed, attachment_ids: attachmentIds, ...(requestId ? { request_id: requestId } : {})
         })
+        if (receipt?.thread_id === threadId) onStarted?.(receipt.turn_id)
         return 'accepted'
       } catch (error) {
         setThreadCommandError(threadId, describe(error))

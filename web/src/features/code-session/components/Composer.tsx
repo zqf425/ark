@@ -9,12 +9,15 @@ import type { GoalControlRequest } from '../../../shared/contracts'
 import { useI18n } from '../../../shared/i18n'
 import { translateNow } from '../../../shared/i18n/current'
 import { associateAttachment } from '../api/attachments-api'
+import type { VoiceStart } from '../first-turn'
 import { useTurn } from '../hooks/use-turn'
 import { commandErrorKey } from '../state/runtime-slice'
 import { useCodeSessionStore } from '../state/store'
 import { canEditComposer, canSendToThread, threadReady } from './composer-availability'
 import { ComposerAttachments, useComposerAttachments } from './ComposerAttachments'
 import { DictationButton, DictationStatus, useDictation } from './ComposerDictation'
+import { VoiceButton, VoiceStatus } from './ComposerVoice'
+import { useVoiceChat } from './use-voice-chat'
 import { ComposerEditor, useComposerDraft } from './ComposerEditor'
 import { ComposerQueue } from './ComposerQueue'
 import { AutonomyPicker, WorkspacePicker, ContextRing, ModelPicker, type RuntimePickerProps } from './ComposerRuntimeControls'
@@ -29,7 +32,10 @@ export { NEW_TASK_DRAFT_KEY } from '../state/runtime-slice'
  * steer path; on the new-task page (`threadId = null` + `onPendingStart`) it
  * creates the thread first and then starts its first turn.
  */
-export type ComposerSubmit = (text: string, attachmentIds: string[], goal?: GoalControlRequest) => Promise<boolean>
+export type ComposerSubmit = (
+  text: string, attachmentIds: string[], goal?: GoalControlRequest,
+  voice?: VoiceStart
+) => Promise<boolean>
 
 type ComposerProps = RuntimePickerProps & { onPendingStart?: ComposerSubmit }
 
@@ -57,6 +63,13 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
   const { draftText, selectedSkills, goalCommand } = draft
   const files = useComposerAttachments(threadId, inputDisabled, reportError)
   const sendDisabled = !canSendToThread(threadId, sending, streamStatus, pendingStart, files.uploading)
+  const hasText = !!draftText.trim()
+  const hasInput = hasText || files.attachments.length > 0 || selectedSkills.length > 0
+  const chat = useVoiceChat({
+    threadId, turnId: targetTurn, send, steer, first: onPendingStart,
+    mic: voice, occupied: hasInput || files.uploading,
+    ready: pendingStart || streamStatus === 'open'
+  })
   const submitting = useRef(false)
   const [deliveryMode, setDeliveryMode] = useState<RunningDeliveryMode>('steer')
   const queueMessage = useCodeSessionStore((s) => s.queueMessage)
@@ -73,7 +86,9 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
       }
       return submitGoalCommand(goalCommand, threadId, selectedSkills, onPendingStart)
     }
-    const text = composeWithSkills(selectedSkills, draftText)
+    // The runtime requires non-empty text, even for a message with only files.
+    const body = !hasText && ids.length ? t('canvas.composer.attachmentOnly') : draftText
+    const text = composeWithSkills(selectedSkills, body)
     if (!threadId) return onPendingStart ? onPendingStart(text, ids) : false
 
     // Never reinterpret a steer as a new task (or the reverse) while linking files.
@@ -95,8 +110,8 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
   }
 
   const submit = async (): Promise<void> => {
-    if (voice.active || sendDisabled || submitting.current || !draftText.trim()) return
-    if (!goalCommand && threadId && live && deliveryMode === 'queue') {
+    if (voice.active || chat.active || sendDisabled || submitting.current || !hasInput) return
+    if (hasText && !goalCommand && threadId && live && deliveryMode === 'queue') {
       queueMessage(threadId, composeWithSkills(selectedSkills, draftText.trim()))
       draft.consume()
       return
@@ -117,7 +132,8 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
     }
   }
 
-  const showInterrupt = live && (sendDisabled || !draftText.trim())
+  const showVoice = voice.phase !== 'hidden' && !hasInput && !files.uploading && (!voice.active || chat.active)
+  const showInterrupt = live && !hasInput
   const actionLabel = showInterrupt
     ? t('canvas.composer.interrupt')
     : goalCommand
@@ -125,7 +141,7 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
       : pendingStart
         ? t('canvas.composer.newTaskSend')
         : live
-          ? t(deliveryMode === 'steer' ? 'canvas.composer.steer' : 'canvas.composer.queueSend')
+          ? t(!hasText || deliveryMode === 'steer' ? 'canvas.composer.steer' : 'canvas.composer.queueSend')
           : t('canvas.composer.send')
 
   return (
@@ -141,7 +157,7 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
 
       <ComposerQueue
         threadId={threadId} send={send} submitting={submitting}
-        ready={!voice.active && !live && !sending && streamStatus === 'open'}
+        ready={!voice.active && !chat.active && !live && !sending && streamStatus === 'open'}
       />
       <div
         className={files.dragOver ? 'ark-composer__box is-dragover' : 'ark-composer__box'}
@@ -152,27 +168,31 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
           draft={draft} threadId={threadId} live={live} pendingStart={pendingStart}
           inputDisabled={inputDisabled} onPaste={files.onPaste} onSubmit={submit}
         />
-        <DictationStatus voice={voice} />
+        <DictationStatus voice={voice} endChat={chat.active ? chat.exit : undefined} silent={chat.active && chat.silent} />
+        <VoiceStatus chat={chat} live={live} />
         <div className="ark-composer__actions">
           <div className="ark-composer__tools">
             <InsertMenu disabled={inputDisabled} files={files} menu={draft.menu} />
-            <DictationButton voice={voice} disabled={inputDisabled || sending} />
+            <DictationButton voice={voice} disabled={inputDisabled || sending} inConversation={chat.active} />
             <AutonomyPicker {...runtime} />
           </div>
           <div className="ark-composer__send">
             <WorkspacePicker {...runtime} />
             <ModelPicker {...runtime} />
             <ContextRing threadId={threadId} stagedRuntime={runtime.stagedRuntime} />
-            {live && !showInterrupt && !goalCommand ? (
+            {live && hasText && !goalCommand ? (
               <DeliveryChooser mode={deliveryMode} onModeChange={setDeliveryMode} />
             ) : null}
-            <ComposerAction
-              interrupt={showInterrupt}
-              busy={sending}
-              disabled={showInterrupt ? !canInterrupt || interrupting : voice.active || sendDisabled}
-              label={actionLabel}
-              onClick={showInterrupt ? interrupt : submit}
-            />
+            {showInterrupt ? (
+              <ComposerAction interrupt busy={false} disabled={!canInterrupt || interrupting}
+                label={actionLabel} onClick={() => { chat.exit(); void interrupt() }} />
+            ) : null}
+            {showVoice ? (
+              <VoiceButton chat={chat} disabled={sending || interrupting} />
+            ) : !showInterrupt ? (
+              <ComposerAction interrupt={false} busy={sending} disabled={voice.active || sendDisabled || !hasInput}
+                label={actionLabel} onClick={submit} />
+            ) : null}
           </div>
         </div>
       </div>
