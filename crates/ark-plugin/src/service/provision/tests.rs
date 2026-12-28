@@ -1,5 +1,7 @@
 use super::*;
-use ark_contract::{McpServerListResponse, McpServerTestResponse};
+use ark_contract::{
+    McpServerEntry, McpServerListResponse, McpServerTestResponse, McpTransportKind,
+};
 use async_trait::async_trait;
 use std::collections::VecDeque;
 
@@ -39,16 +41,20 @@ impl CommandRunner for FakeRunner {
     }
 }
 
-struct FakeMcp {
+pub(crate) struct FakeMcp {
     upserts: Mutex<Vec<McpServerEntry>>,
-    deletes: Mutex<Vec<String>>,
+    pub(crate) deletes: Mutex<Vec<String>>,
+    owners: Mutex<Vec<String>>,
+    refuse_delete: Mutex<bool>,
 }
 
 impl FakeMcp {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             upserts: Mutex::new(Vec::new()),
             deletes: Mutex::new(Vec::new()),
+            owners: Mutex::new(Vec::new()),
+            refuse_delete: Mutex::new(false),
         }
     }
 }
@@ -61,7 +67,20 @@ impl McpServerService for FakeMcp {
         }
     }
 
-    async fn upsert(&self, entry: McpServerEntry) -> Result<McpServerListResponse> {
+    async fn upsert(&self, _: McpServerEntry) -> Result<McpServerListResponse> {
+        panic!("plugin must not edit an unscoped server")
+    }
+
+    async fn delete(&self, _: &str) -> Result<McpServerListResponse> {
+        panic!("plugin must not delete an unscoped server")
+    }
+
+    async fn upsert_for_plugin(
+        &self,
+        plugin_id: &str,
+        entry: McpServerEntry,
+    ) -> Result<McpServerListResponse> {
+        self.owners.lock().unwrap().push(plugin_id.to_owned());
         self.upserts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -71,7 +90,11 @@ impl McpServerService for FakeMcp {
         })
     }
 
-    async fn delete(&self, id: &str) -> Result<McpServerListResponse> {
+    async fn delete_for_plugin(&self, plugin_id: &str, id: &str) -> Result<McpServerListResponse> {
+        if *self.refuse_delete.lock().unwrap() {
+            return Err(ArkError::store("temporary write failure"));
+        }
+        self.owners.lock().unwrap().push(plugin_id.to_owned());
         self.deletes
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -254,13 +277,106 @@ async fn teardown_withdraws_the_registered_server_and_the_spec() {
 }
 
 #[tokio::test]
+async fn ownership_recheck_withdraws_a_missing_installation() {
+    let dir = tempfile::tempdir().unwrap();
+    let mcp = Arc::new(FakeMcp::new());
+    let flow = flow(dir.path(), vec![true, false], false, Arc::clone(&mcp));
+    flow.enable("ark.plugins.test", PluginEnableRequest { install: false })
+        .await
+        .unwrap();
+    flow.revalidate().await;
+    assert_eq!(mcp.deletes.lock().unwrap().as_slice(), ["test-tool"]);
+    assert_eq!(
+        flow.status("ark.plugins.test").unwrap().state,
+        "needs_install"
+    );
+}
+
+#[tokio::test]
+async fn ownership_teardown_does_not_restore_a_stale_enabled_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let mcp = Arc::new(FakeMcp::new());
+    let registry = flow(dir.path(), vec![true], false, Arc::clone(&mcp));
+    registry
+        .enable("ark.plugins.test", PluginEnableRequest { install: false })
+        .await
+        .unwrap();
+    registry.teardown("ark.plugins.test").await.unwrap();
+    let reloaded = flow(dir.path(), vec![], false, mcp);
+    assert_eq!(
+        reloaded.status("ark.plugins.test").unwrap().state,
+        "disabled"
+    );
+}
+
+#[tokio::test]
+async fn ownership_teardown_is_retryable_after_storage_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let mcp = Arc::new(FakeMcp::new());
+    let flow = flow(dir.path(), vec![true], false, mcp.clone());
+    let id = "ark.plugins.test";
+    flow.enable(id, PluginEnableRequest { install: false })
+        .await
+        .unwrap();
+    *mcp.refuse_delete.lock().unwrap() = true;
+    assert!(flow.teardown(id).await.is_err());
+    assert!(flow.status(id).is_some());
+    *mcp.refuse_delete.lock().unwrap() = false;
+    flow.teardown(id).await.unwrap();
+    assert!(flow.status(id).is_none());
+    assert_eq!(mcp.owners.lock().unwrap().as_slice(), [id, id]);
+}
+
+#[tokio::test]
+async fn ownership_repeat_detection_failure_retracts_a_previously_enabled_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let mcp = Arc::new(FakeMcp::new());
+    let flow = flow(dir.path(), vec![true, false], false, mcp.clone());
+    let id = "ark.plugins.test";
+    flow.enable(id, PluginEnableRequest { install: false })
+        .await
+        .unwrap();
+    let view = flow
+        .enable(id, PluginEnableRequest { install: false })
+        .await
+        .unwrap();
+    assert_eq!(view.state, "needs_install");
+    assert_eq!(mcp.deletes.lock().unwrap().as_slice(), ["test-tool"]);
+}
+
+#[tokio::test]
+async fn ownership_changed_manifest_keeps_a_failed_withdrawal_inert_until_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let mcp = Arc::new(FakeMcp::new());
+    let flow = flow(dir.path(), vec![true], false, mcp.clone());
+    let id = "ark.plugins.test";
+    flow.enable(id, PluginEnableRequest { install: false })
+        .await
+        .unwrap();
+    let mut next = spec(dir.path());
+    next.section.mcp_server.id = "different".into();
+    *mcp.refuse_delete.lock().unwrap() = true;
+    assert!(flow.sync(vec![next.clone()]).await.is_err());
+    assert!(flow.enabled_servers().is_empty());
+    assert!(flow
+        .enable(id, PluginEnableRequest { install: false })
+        .await
+        .is_err());
+    *mcp.refuse_delete.lock().unwrap() = false;
+    flow.sync(vec![next]).await.unwrap();
+    assert_eq!(flow.status(id).unwrap().state, "disabled");
+    assert_eq!(flow.status(id).unwrap().mcp_server_id, "different");
+    assert_eq!(mcp.deletes.lock().unwrap().as_slice(), ["test-tool"]);
+}
+
+#[tokio::test]
 async fn sync_forgets_a_plugin_that_is_no_longer_served() {
     let dir = tempfile::tempdir().unwrap();
     let mcp = Arc::new(FakeMcp::new());
     let flow = flow(dir.path(), vec![true], false, Arc::clone(&mcp));
     assert_eq!(flow.ids(), vec!["ark.plugins.test".to_string()]);
 
-    flow.sync(Vec::new());
+    flow.sync(Vec::new()).await.unwrap();
 
     assert!(flow.ids().is_empty());
     assert!(flow.status("ark.plugins.test").is_none());
@@ -280,7 +396,7 @@ async fn a_plugin_that_appears_later_is_enableable() {
     flow.attach_mcp_servers(Arc::clone(&mcp) as Arc<dyn McpServerService>);
     assert!(flow.status("ark.plugins.test").is_none());
 
-    flow.sync(vec![spec(dir.path())]);
+    flow.sync(vec![spec(dir.path())]).await.unwrap();
 
     let view = flow
         .enable("ark.plugins.test", PluginEnableRequest { install: false })

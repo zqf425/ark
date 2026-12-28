@@ -32,6 +32,7 @@
 //! [`store`] for the note kept next to the write path.
 
 mod egress;
+mod ownership;
 mod session;
 mod store;
 mod tool;
@@ -72,6 +73,9 @@ struct Runtime {
 struct State {
     /// Sorted by id, matching the order returned to the GUI.
     entries: Vec<McpServerEntry>,
+    owners: BTreeMap<String, String>,
+    /// Restored registrations are inert until the host verifies the plugin.
+    pending: std::collections::BTreeSet<String>,
     /// Keyed by server id. A missing key means "never connected".
     runtime: BTreeMap<String, Runtime>,
 }
@@ -103,11 +107,11 @@ impl McpServerRegistry {
             bus: build_bus(),
             state: Mutex::new(State::default()),
         };
-        let entries = registry.store.load();
-        let mut sorted = entries;
-        sorted.sort_by(|a, b| a.id.cmp(&b.id));
-        if let Ok(mut state) = registry.state.lock() {
-            state.entries = sorted;
+        if let Ok(snapshot) = registry.store.load() {
+            let mut state = registry.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.entries = snapshot.entries;
+            state.pending = snapshot.owners.keys().cloned().collect();
+            state.owners = snapshot.owners;
         }
         registry
     }
@@ -133,18 +137,27 @@ impl McpServerRegistry {
     /// in-memory list ahead of the file. A replaced entry loses its session,
     /// because the old transport was built from the old configuration.
     pub fn upsert(&self, entry: McpServerEntry) -> Result<McpServerListResponse> {
+        self.upsert_as(None, entry)
+    }
+
+    fn upsert_as(
+        &self,
+        owner: Option<&str>,
+        entry: McpServerEntry,
+    ) -> Result<McpServerListResponse> {
         let mut entry = server_entry::normalize(entry)?;
         let mut state = self.lock()?;
         let mut next = state.entries.clone();
         match next.iter_mut().find(|existing| existing.id == entry.id) {
             Some(slot) => {
+                state.require_owner(&entry.id, owner)?;
                 // The read model never exposes env/header values. An edit that
                 // omits them must keep the stored secrets rather than erase
                 // credentials the form intentionally could not prefill.
-                if entry.env.is_empty() {
+                if owner.is_none() && entry.env.is_empty() {
                     entry.env = slot.env.clone();
                 }
-                if entry.headers.is_empty() {
+                if owner.is_none() && entry.headers.is_empty() {
                     entry.headers = slot.headers.clone();
                 }
                 *slot = entry.clone();
@@ -153,8 +166,14 @@ impl McpServerRegistry {
         }
         next.sort_by(|a, b| a.id.cmp(&b.id));
         ensure_distinct_egress(&next)?;
-        self.store.save(&next)?;
+        let mut owners = state.owners.clone();
+        if let Some(plugin_id) = owner {
+            owners.insert(entry.id.clone(), plugin_id.to_owned());
+        }
+        self.store.save(&state, &next, &owners)?;
         state.entries = next;
+        state.owners = owners;
+        state.pending.remove(&entry.id);
         state.runtime.remove(&entry.id);
         Ok(views(&state))
     }
@@ -162,22 +181,43 @@ impl McpServerRegistry {
     /// Remove one server. An unknown id is a `NotFound` error, not a silent
     /// success: the GUI needs to tell "already gone" from "never existed".
     pub fn delete(&self, id: &str) -> Result<McpServerListResponse> {
+        self.delete_as(None, id)
+    }
+
+    fn delete_as(&self, owner: Option<&str>, id: &str) -> Result<McpServerListResponse> {
         let id = id.trim();
         let mut state = self.lock()?;
         if !state.entries.iter().any(|entry| entry.id == id) {
+            if owner.is_some() {
+                // Retrying after a successful removal but a failed publication.
+                return Ok(views(&state));
+            }
             return Err(
                 ArkError::not_found(format!("mcp server {id} is not configured"))
                     .with_detail("mcp_server_not_found"),
             );
         }
+        state.require_owner(id, owner)?;
         let next: Vec<McpServerEntry> = state
             .entries
             .iter()
             .filter(|entry| entry.id != id)
             .cloned()
             .collect();
-        self.store.save(&next)?;
+        let mut owners = state.owners.clone();
+        owners.remove(id);
+        if let Err(err) = self.store.save(&state, &next, &owners) {
+            // Retain ownership for retry but never reconnect after an authorized
+            // revocation. Unrelated servers and rejected claimants cannot enter here.
+            if owner.is_some() {
+                state.pending.insert(id.to_owned());
+                state.runtime.remove(id);
+            }
+            return Err(err);
+        }
         state.entries = next;
+        state.owners = owners;
+        state.pending.remove(id);
         state.runtime.remove(id);
         Ok(views(&state))
     }
@@ -275,12 +315,11 @@ impl McpServerRegistry {
 
     fn entry(&self, id: &str) -> Option<McpServerEntry> {
         let id = id.trim();
-        self.state
-            .lock()
-            .ok()?
+        let state = self.state.lock().ok()?;
+        state
             .entries
             .iter()
-            .find(|entry| entry.id == id)
+            .find(|entry| entry.id == id && !state.pending.contains(id))
             .cloned()
     }
 
@@ -291,7 +330,7 @@ impl McpServerRegistry {
                 state
                     .entries
                     .iter()
-                    .filter(|entry| entry.enabled)
+                    .filter(|entry| entry.enabled && !state.pending.contains(&entry.id))
                     .cloned()
                     .collect()
             })

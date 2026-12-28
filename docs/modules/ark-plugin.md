@@ -56,16 +56,19 @@ PluginHostService` 注入 `BaseServices`。组合根不重新解释这些字段�
 启用流程由宿主执行，插件只贡献声明、不贡献代码：
 
 - `POST /v1/runtime/plugins/{id}/enable` 触发 `service/provision.rs` 的状态机：detect → 同意后
-  install → `McpServerService::upsert` 注册 stdio server（工具以 `<server_id>.<tool>` 并入
+  install → `McpServerService::upsert_for_plugin` 注册 stdio server（工具以 `<server_id>.<tool>` 并入
   `mcp` 工具组）；未安装且未同意停在 `needs_install`，安装或注册失败停在 `failed` —— 均为
   不起用状态。状态持久化在 `<plugins_root>/<plugin_id>/provision-state.json`（临时文件 + rename），
   写失败会写进 `detail` 而不是被吞掉。
 - 只有**已启动**的插件才有 provision spec：声明集合随每次生命周期操作从运行中的插件重建
-  （`sync_provision`），`enable`/`provision_status` 对未加载的插件直接拒绝。
+  （`provision_specs`），`enable`/`provision_status` 对未加载的插件直接拒绝。
 - 启动不在装载路径上跑 detect：`ProvisionFlow::load` 只读状态文件，组合根在装配后调用
   `PluginHost::revalidate_provision` 逐个复检，二进制消失则降级为 `needs_install`。
-- 卸载与停用会 `teardown`：撤销该插件注册的外部 MCP server，否则它的工具会继续为已消失的插件
-  回答。
+- 复检完成后 `enabled_provision_servers` 给出当前有效的插件 id 与服务声明，由注册表在首次连接
+  前核对已保存的归属。插件状态文件本身不能授予对同名服务的控制权。
+- 卸载、停用、依赖失效或声明变化时，`ProvisionFlow` 通过 `delete_for_plugin` 撤销旧注册并
+  重置持久化状态。运行中的声明更新 `sync(Vec<ProvisionSpec>)` 需等待异步撤销并检查返回结果。
+  失败保留待撤回信息，重试或重启时重新核对。宿主不自动接管手工配置或来源不明的旧记录。
 - 治理：命令必须是裸二进制名（无路径、无 shell、静态参数）；`install.command` 受安装器白名单
   （`npm|pnpm|yarn|brew|cargo`）限制且必须来自用户显式同意；子进程清空环境（只放行一组必要变量）、
   输出封顶、超时杀**进程树**、管道排空有宽限上限；Windows 上按 `.exe/.cmd/.bat` 解析裸名，批处理

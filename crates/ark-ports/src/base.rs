@@ -145,6 +145,33 @@ pub trait McpServerService: Send + Sync {
 
     async fn delete(&self, id: &str) -> Result<McpServerListResponse>;
 
+    /// Register a server for the host-issued `plugin_id: &str` with configuration
+    /// `entry: McpServerEntry`. Returns a redacted `Result<McpServerListResponse>`.
+    /// Legacy adapters must never substitute an unrestricted settings upsert.
+    async fn upsert_for_plugin(
+        &self,
+        _plugin_id: &str,
+        _entry: McpServerEntry,
+    ) -> Result<McpServerListResponse> {
+        Err(
+            ark_common::ArkError::conflict("plugin MCP registration is unavailable")
+                .with_detail("mcp_server_ownership_unavailable"),
+        )
+    }
+
+    /// Withdraw only `id: &str` owned by the host-issued `plugin_id: &str`.
+    /// Returns a redacted `Result<McpServerListResponse>` or refuses an unscoped adapter.
+    async fn delete_for_plugin(
+        &self,
+        _plugin_id: &str,
+        _id: &str,
+    ) -> Result<McpServerListResponse> {
+        Err(
+            ark_common::ArkError::conflict("plugin MCP withdrawal is unavailable")
+                .with_detail("mcp_server_ownership_unavailable"),
+        )
+    }
+
     /// Handshake + `tools/list`, with a bounded timeout.
     async fn test(&self, id: &str) -> McpServerTestResponse;
 

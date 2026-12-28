@@ -67,6 +67,9 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
 - 插件只能经 `HttpCapability`、`McpCapability` 和 `UiCapability` 与基础设施或其它插件交互。
 - `McpServerService` 的 upsert/delete 是异步边界：实现可以在返回前发现远程工具并原子刷新运行时 catalog，
   但不得在 registry 锁持有期间 await。
+  手工设置使用 `upsert`、`delete`。宿主为插件注册或撤销服务仅使用 `upsert_for_plugin`、
+  `delete_for_plugin`，由宿主传入插件 id。未实现归属校验的适配器默认拒绝这两个操作，
+  禁止退回手工设置入口。归属元数据仅用于内部持久化，不从 HTTP 请求读取。
 - `FolderDialogService`（`base.rs`）是原生文件夹选择框的阻塞端口：实现负责在平台 UI 线程上渲染对话框，
   HTTP 边界负责 `spawn_blocking`。`None` 只表示"用户取消"，端口不返回错误；workspace 合法性校验仍归
   `WorkspaceService`。headless/远程构建不注入该端口，路由必须回答 `runtime_unavailable` 而不是在无人

@@ -181,7 +181,7 @@ pub fn load_host(
         declarations: Mutex::new(declarations),
         builtins,
     };
-    host.sync_provision();
+    host.provision.seed(host.provision_specs());
     Ok(host)
 }
 
@@ -319,6 +319,13 @@ impl PluginHost {
     /// to the sum of their timeouts before the runtime answers its first request.
     pub async fn revalidate_provision(&self) {
         self.provision.revalidate().await;
+    }
+
+    /// Return verified startup declarations for registry reconciliation.
+    /// Takes no arguments and returns `Vec<(String, McpServerEntry)>` of
+    /// plugin ids and the external servers they currently declare enabled.
+    pub fn enabled_provision_servers(&self) -> Vec<(String, ark_contract::McpServerEntry)> {
+        self.provision.enabled_servers()
     }
 
     /// Where plugins were read from.
@@ -534,7 +541,10 @@ impl PluginHost {
         }
         self.unload(&plugin_id);
         self.forget_declaration(&plugin_id);
-        self.register_directory(&directory)?;
+        if let Err(err) = self.register_directory(&directory) {
+            self.refresh().await?;
+            return Err(err);
+        }
         self.refresh().await
     }
 
@@ -675,7 +685,7 @@ impl PluginHost {
             }
         }
 
-        self.sync_provision();
+        let provision = self.provision.sync(self.provision_specs()).await;
         let loaded = {
             let registry = self.lock();
             registry.loaded_ids()
@@ -685,7 +695,7 @@ impl PluginHost {
             report.failed = failed;
             report.skipped = Vec::new();
         }
-        Ok(())
+        provision
     }
 
     /// Rebuild the provision declarations from the plugins that are running.
@@ -693,10 +703,12 @@ impl PluginHost {
     /// A plugin that did not start contributes nothing, so its `provision`
     /// section stays inert instead of offering an enable flow for a plugin that
     /// is not there.
-    fn sync_provision(&self) {
-        let specs: Vec<ProvisionSpec> = match self.declarations.lock() {
+    fn provision_specs(&self) -> Vec<ProvisionSpec> {
+        let loaded = self.lock().loaded_ids();
+        match self.declarations.lock() {
             Ok(map) => map
                 .iter()
+                .filter(|(id, _)| loaded.contains(id))
                 .filter_map(|(plugin_id, section)| {
                     section.clone().map(|section| ProvisionSpec {
                         plugin_id: plugin_id.clone(),
@@ -706,8 +718,7 @@ impl PluginHost {
                 })
                 .collect(),
             Err(_) => Vec::new(),
-        };
-        self.provision.sync(specs);
+        }
     }
 
     /// Drop the remembered declaration for an id.
