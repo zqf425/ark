@@ -129,11 +129,17 @@ pub trait SandboxPolicy: Send + Sync {
 
 #[async_trait]
 pub trait Tool: Send + Sync {
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
+
+    /// Optional purpose declared separately from the parameter schema.
+    /// A tool reference yields borrowed text for its registration lifetime.
+    fn description(&self) -> Option<&str> {
+        None
+    }
 
     /// Canonical JSON schema, sorted once at registration so the prompt cache
     /// prefix stays byte-stable between turns.
-    fn schema(&self) -> &'static serde_json::Value;
+    fn schema(&self) -> &serde_json::Value;
 
     /// How this tool may share a round with its siblings.
     ///

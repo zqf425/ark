@@ -5,12 +5,7 @@
 //! every rule (namespace, depth, cycle, deadlock, handler errors) is already
 //! enforced by the bus, so the adapter only forwards and renders.
 //!
-//! ## Why the names are leaked
-//!
-//! [`Tool::name`] and [`Tool::schema`] hand out `'static` references, because a
-//! schema that changed after registration would silently break the prompt cache
-//! prefix. Both are leaked once per published tool, matching the budget the
-//! external `McpToolAdapter` already documents.
+//! Each adapter owns immutable metadata and remembers the original exposure.
 //!
 //! ## Host ingress is not a plugin
 //!
@@ -30,10 +25,10 @@ use crate::service::bus::McpBus;
 
 /// One plugin tool, callable from the agent loop.
 pub struct PluginTool {
-    /// `<plugin_id>.<tool>`, leaked once at construction.
-    name: &'static str,
-    /// Canonical schema, leaked once at construction.
-    schema: &'static Value,
+    name: String,
+    schema: Value,
+    description: String,
+    exposure: String,
     /// Plugin that serves the tool.
     provider: String,
     /// Local tool name, without the namespace.
@@ -63,11 +58,12 @@ impl PluginTool {
         } else {
             serde_json::json!({ "type": "object", "properties": {} })
         };
-        let name: &'static str = Box::leak(qualify(provider, tool).into_boxed_str());
-        let schema: &'static Value = Box::leak(Box::new(schema));
+        let registration = bus.lookup(provider, tool)?;
         Ok(Self {
-            name,
+            name: qualify(provider, tool),
             schema,
+            description: registration.spec.description,
+            exposure: registration.exposure,
             provider: provider.to_string(),
             tool: tool.to_string(),
             bus,
@@ -87,12 +83,16 @@ impl PluginTool {
 
 #[async_trait]
 impl Tool for PluginTool {
-    fn name(&self) -> &'static str {
-        self.name
+    fn name(&self) -> &str {
+        &self.name
     }
 
-    fn schema(&self) -> &'static Value {
-        self.schema
+    fn schema(&self) -> &Value {
+        &self.schema
+    }
+
+    fn description(&self) -> Option<&str> {
+        (!self.description.trim().is_empty()).then_some(self.description.as_str())
     }
 
     async fn execute(&self, _ctx: &ToolContext, args: ToolArgs) -> Result<ToolOutput> {
@@ -103,7 +103,7 @@ impl Tool for PluginTool {
         };
         match self
             .bus
-            .dispatch_from_host(&self.provider, &self.tool, arguments)
+            .dispatch_exposure(&self.provider, &self.tool, Some(&self.exposure), arguments)
             .await
         {
             Ok(result) => Ok(render(result)),
@@ -252,5 +252,21 @@ mod tests {
             .unwrap();
         assert!(!output.ok);
         assert!(output.content.contains("is not registered"));
+
+        let replacement = McpToolSpec {
+            plugin_id: "ark.example.hello".into(),
+            tool: "greet".into(),
+            description: "replacement".into(),
+            schema: serde_json::json!({}),
+        };
+        let _new = bus
+            .expose_with_handlers(
+                "ark.example.hello",
+                vec![(replacement, Arc::new(Echo("new")))],
+            )
+            .unwrap();
+        let result = tool.execute(&ctx, ToolArgs::default()).await.unwrap();
+        assert!(!result.ok);
+        assert!(result.content.contains("was replaced"));
     }
 }

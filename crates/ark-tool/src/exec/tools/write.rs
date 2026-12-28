@@ -14,7 +14,7 @@ use crate::domain::{args, schema};
 use crate::exec::common::{as_output, read_text, workspace_path, write_text};
 
 async fn run_mutation<Commit>(
-    name: &'static str,
+    name: &str,
     prepare: impl FnOnce() -> Result<Commit> + Send + 'static,
 ) -> Result<ToolOutput>
 where

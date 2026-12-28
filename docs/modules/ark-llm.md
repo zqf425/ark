@@ -63,6 +63,8 @@
   URL 原样使用（仍受脱敏与错误处理约束）。
 - 自定义 provider header 可以补充请求，但不得覆盖 endpoint family 的认证、版本或 content-type 头；POST 的
   `Content-Type: application/json` 仅由 HTTP 请求构造器写入一次，避免严格网关因重复同名头而拒绝解析 JSON。
+- Chat、Responses 和 Anthropic 传递工具名称、说明及参数。Responses 将独立说明放在扁平
+  function 的 description 中。无说明时沿用原形状，不把说明写入参数属性。
 - assistant 侧 `tool_calls`（`ark_ports::ToolCallRef`）按 endpoint family 序列化为原生 wire 形状：openai chat
   用 `tool_calls` 数组（arguments 为 JSON 字符串），anthropic 用 assistant content 的 `tool_use` block，
   openai responses 在 assistant 项后展开为独立 `function_call` 项。旧 JSON 无该字段时行为不变；

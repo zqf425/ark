@@ -233,23 +233,7 @@ impl ToolRegistryPort for ToolRegistry {
                 state
                     .entries
                     .values()
-                    .map(|entry| {
-                        // Uniform function shape `{name, description?,
-                        // parameters}`: OpenAI chat wraps this under
-                        // `function` verbatim, while the Responses and
-                        // Anthropic adapters pick `name`/`description`/
-                        // `parameters` out of it, so no adapter needs a
-                        // per-tool branch. `description` is only emitted
-                        // when the tool schema declares one.
-                        let mut value = serde_json::json!({
-                            "name": entry.tool.name(),
-                            "parameters": entry.schema,
-                        });
-                        if let Some(description) = entry.schema.get("description") {
-                            value["description"] = description.clone();
-                        }
-                        value
-                    })
+                    .map(|entry| entry.schema.clone())
                     .collect()
             })
             .unwrap_or_default()
@@ -269,7 +253,16 @@ impl ToolRegistryPort for ToolRegistry {
 
 impl Entry {
     fn new(tool: Arc<dyn Tool>, group: Option<String>) -> Self {
-        let schema = tool.schema().clone();
+        let mut schema = serde_json::json!({
+            "name":tool.name(),
+            "parameters":tool.schema(),
+        });
+        if let Some(description) = tool
+            .description()
+            .or_else(|| tool.schema().get("description")?.as_str())
+        {
+            schema["description"] = description.into();
+        }
         let fingerprint = fingerprint(&schema);
         let concurrency = tool.concurrency();
         Self {

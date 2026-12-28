@@ -484,6 +484,7 @@ async fn adapter_exposes_qualified_name_and_forwards_calls() {
         .find(|tool| tool.name() == "mock.echo")
         .expect("echo adapter");
     assert_eq!(echo.schema()["type"], "object");
+    assert_eq!(echo.description(), Some("echo the arguments back"));
 
     let output = echo
         .execute(&tool_ctx(), ToolArgs(json!({ "text": "hi" })))

@@ -364,12 +364,15 @@ fn export(entry: &McpServerEntry, connected: &Connected) -> Vec<Arc<dyn Tool>> {
         .iter()
         .filter(|tool| allowed(entry, &tool.name))
         .map(|tool| {
-            Arc::new(McpToolAdapter::new(
-                &entry.id,
-                &tool.name,
-                Some(tool.input_schema.clone()),
-                connected.session.clone(),
-            )) as Arc<dyn Tool>
+            Arc::new(
+                McpToolAdapter::new(
+                    &entry.id,
+                    &tool.name,
+                    Some(tool.input_schema.clone()),
+                    connected.session.clone(),
+                )
+                .with_description(tool.description.clone()),
+            ) as Arc<dyn Tool>
         })
         .collect()
 }

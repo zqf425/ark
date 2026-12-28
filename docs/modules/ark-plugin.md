@@ -26,7 +26,7 @@
 插件工具经 `ark-mcp` 的 `McpBus` 发布为 `<plugin_id>.<tool>`；`apps/arkd` 用
 `ark_mcp::PluginTool` 把它们并入现有 `mcp` 工具组，不新增独立分组。宿主入口走
 `McpBus::dispatch_from_host`：它跳过插件间 `mcp.consume` 门禁（用户不是插件），但保留命名空间、
-调用深度、循环与死锁守卫。`name`/`schema` 在构造时 leak 一次，保证稳定前缀字节稳定。
+调用深度、循环与死锁守卫。名称、参数和工具用途归适配器持有，调用时核对注册身份。
 
 工具批量注册是原子的（`ToolRegistry::insert_batch`）：整批先校验再写入，冲突时一条都不留下。
 逐条插入会让冲突前已写入的工具留在总线上，而失败的插件拿不到句柄去撤销它们。

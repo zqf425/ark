@@ -141,6 +141,41 @@ mod tests {
     }
 
     #[test]
+    fn all_families_keep_tool_purpose_and_parameter_shape() {
+        let mut req = request();
+        let names = ["read", "ark.memory.core.memory_list", "external.lookup"];
+        req.tools = names
+            .iter()
+            .map(|name| {
+                json!({
+                    "name":name, "description":format!("use {name}"), "parameters":{"type":"object"}
+                })
+            })
+            .collect();
+        for format in [
+            EndpointFormat::OpenAiChat,
+            EndpointFormat::OpenAiResponses,
+            EndpointFormat::AnthropicMessages,
+        ] {
+            let cfg = config(format).with_api_key("never-in-tool-descriptor");
+            let body = Family::of(&cfg).body(&cfg, &req).unwrap();
+            assert!(!body.to_string().contains("never-in-tool-descriptor"));
+            for (index, name) in names.iter().enumerate() {
+                let entry = &body["tools"][index];
+                let tool = entry.get("function").unwrap_or(entry);
+                assert_eq!(tool["name"], *name);
+                assert_eq!(tool["description"], format!("use {name}"));
+                let params = if format == EndpointFormat::AnthropicMessages {
+                    "input_schema"
+                } else {
+                    "parameters"
+                };
+                assert_eq!(tool[params], json!({"type":"object"}));
+            }
+        }
+    }
+
+    #[test]
     fn bodies_match_the_family() {
         let chat = Family::of(&config(EndpointFormat::OpenAiChat));
         let body = chat

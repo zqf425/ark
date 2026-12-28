@@ -8,6 +8,7 @@ use super::turns::{
 };
 use super::*;
 
+mod dynamic_catalog;
 mod recovery;
 mod registration;
 mod startup;

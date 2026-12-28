@@ -36,11 +36,15 @@ pub fn build_body(config: &ProviderConfig, request: &ModelRequest) -> Result<Val
                 .tools
                 .iter()
                 .map(|schema| {
-                    json!({
+                    let mut tool = json!({
                         "type": "function",
                         "name": schema.get("name").cloned().unwrap_or(Value::Null),
                         "parameters": schema.get("parameters").cloned().unwrap_or(json!({})),
-                    })
+                    });
+                    if let Some(description) = schema.get("description").and_then(Value::as_str) {
+                        tool["description"] = description.into();
+                    }
+                    tool
                 })
                 .collect(),
         );
@@ -312,7 +316,7 @@ mod tests {
         let request = ModelRequest {
             messages: vec![ModelMessage::user("hi")],
             tools: vec![
-                json!({"name": "read", "parameters": {"type": "object"}}),
+                json!({"name": "read", "description": "read a file", "parameters": {"type": "object"}}),
                 // Function shape as produced by the tool registry: the JSON
                 // Schema travels under `parameters`, no top-level `description`.
                 json!({"name": "bash", "parameters": {"type": "object", "properties": {"command": {"type": "string"}}}}),
@@ -322,6 +326,8 @@ mod tests {
         let body = build_body(&config(), &request).unwrap();
         assert!(body["input"].is_array());
         assert_eq!(body["tools"][0]["name"], "read");
+        assert_eq!(body["tools"][0]["description"], "read a file");
+        assert!(body["tools"][1].get("description").is_none());
         assert_eq!(body["tools"][0]["type"], "function");
         assert_eq!(body["tools"][0]["parameters"]["type"], "object");
         assert_eq!(

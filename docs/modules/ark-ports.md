@@ -104,6 +104,11 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
 - `SubagentRegistry::abort_turn_children` 按父线程、父回合取消当前执行。复用 child ID 的实现必须
   按执行句柄识别所属回合，防止查询和取消之间续跑替换了句柄。
 
+## 工具描述（当前实现）
+
+工具名称、用途与参数借用自工具实例。动态适配器无需提供进程级静态引用。
+独立用途说明可缺省，工具注册表负责统一生成模型可见的函数描述。
+
 ## 待审计划：缓存与工具输出边界
 
 见 [token 消耗优化需求](../requirements/token-optimization.md)。语义化 cache hint 与 tool-role message

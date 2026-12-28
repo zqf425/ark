@@ -25,8 +25,8 @@
 - `service/host_tool.rs` 的 `PluginTool` 是模型侧适配器：它把总线已发布的 `<plugin_id>.<tool>` 变成
   agent loop 可见的 `Tool`，自身不重复任何规则。构造期用 `validate_plugin_id` 与 `ensure_local` 拒绝
   非法或自带命名空间的名称，使坏 manifest 在加载期失败，而不是等模型第一次调用才暴露；非对象 schema
-  归一为 `{"type":"object","properties":{}}`。`Tool::name`/`schema` 要求 `'static`，两者在构造时各
-  leak 一次，以保证注册后的 schema 字节不再变化、不破坏提示缓存前缀。
+  归一为 `{"type":"object","properties":{}}`。动态适配器持有不可变名称、参数和独立说明，随实例回收。
+  插件适配器记录原 exposure，在总线取处理器时核对注册身份，不能借旧调用进入同名新实现。
 - 宿主入口不是插件：agent loop 代表用户调用插件工具，没有 `mcp.consume` 可声明，因此走
   `McpBus::dispatch_from_host` 而非插件间 `dispatch`。该入口只跳过 consume 授权，`caller` 记为
   `HOST_CALLER = "host.runtime"`（合法插件 id 不可能取该值，无法冒充，仅用于让 trace 显示调用从何处

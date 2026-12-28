@@ -216,7 +216,7 @@ impl McpBus {
             .authorize(caller, provider, tool)
     }
 
-    fn lookup(
+    pub(super) fn lookup(
         &self,
         provider: &str,
         tool: &str,
@@ -324,8 +324,23 @@ impl McpBus {
         tool: &str,
         args: serde_json::Value,
     ) -> Result<McpCallResult> {
-        let registered = self.lookup(provider, tool)?;
+        self.dispatch_exposure(provider, tool, None, args).await
+    }
 
+    /// Validate and capture the same registration before releasing the bus lock.
+    pub(super) async fn dispatch_exposure(
+        &self,
+        provider: &str,
+        tool: &str,
+        exposure: Option<&str>,
+        args: serde_json::Value,
+    ) -> Result<McpCallResult> {
+        let registered = self.lookup(provider, tool)?;
+        if exposure.is_some_and(|expected| registered.exposure != expected) {
+            return Err(ArkError::conflict(format!(
+                "mcp tool {provider}.{tool} was replaced"
+            )));
+        }
         let mut chain = self.current_chain();
         chain
             .enter(provider, tool)

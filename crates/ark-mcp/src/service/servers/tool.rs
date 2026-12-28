@@ -1,19 +1,7 @@
 //! [`McpToolAdapter`]: one remote MCP tool exposed as a local [`Tool`].
 //!
 //! Tools from external servers join the same tool catalogue as builtins, so the
-//! agent loop never learns where a tool lives. That requires two `'static`
-//! values, because [`Tool`] hands out references with the process lifetime:
-//!
-//! * `name()` must be `&'static str`;
-//! * `schema()` must be `&'static serde_json::Value`, and the prompt cache
-//!   prefix is only stable if the value never changes after registration.
-//!
-//! Both are produced with [`Box::leak`] exactly once, when the adapter is
-//! built. **Leak budget:** `tools × (name + schema)`, a one-time allocation for
-//! a process that lives as long as the desktop app. A server whose catalogue
-//! changes is reconnected through the registry, which builds fresh adapters and
-//! leaves the old, small allocations behind; that is acceptable because the
-//! number of configured servers is user-bounded (design 7.6.3).
+//! agent loop never learns where a tool lives. Metadata lives with the adapter.
 //!
 //! ## Error policy
 //!
@@ -39,10 +27,9 @@ fn fallback_schema() -> Value {
 
 /// One remote tool.
 pub struct McpToolAdapter {
-    /// `<server>.<tool>`, leaked once at construction.
-    name: &'static str,
-    /// Canonical schema, leaked once at construction.
-    schema: &'static Value,
+    name: String,
+    schema: Value,
+    description: String,
     /// Tool name as the remote server knows it, without the namespace.
     remote: String,
     /// Server id, kept for error messages.
@@ -68,19 +55,21 @@ impl McpToolAdapter {
         schema: Option<Value>,
         session: Arc<ServerSession>,
     ) -> Self {
-        let name: &'static str = Box::leak(format!("{server}.{remote}").into_boxed_str());
-        let schema: &'static Value = Box::leak(Box::new(
-            schema
+        Self {
+            name: format!("{server}.{remote}"),
+            schema: schema
                 .filter(Value::is_object)
                 .unwrap_or_else(fallback_schema),
-        ));
-        Self {
-            name,
-            schema,
+            description: String::new(),
             remote: remote.to_string(),
             server: server.to_string(),
             session,
         }
+    }
+
+    pub(super) fn with_description(mut self, text: String) -> Self {
+        self.description = text;
+        self
     }
 
     /// Server id this tool came from.
@@ -96,12 +85,16 @@ impl McpToolAdapter {
 
 #[async_trait]
 impl Tool for McpToolAdapter {
-    fn name(&self) -> &'static str {
-        self.name
+    fn name(&self) -> &str {
+        &self.name
     }
 
-    fn schema(&self) -> &'static Value {
-        self.schema
+    fn schema(&self) -> &Value {
+        &self.schema
+    }
+
+    fn description(&self) -> Option<&str> {
+        (!self.description.trim().is_empty()).then_some(self.description.as_str())
     }
 
     async fn execute(&self, _ctx: &ToolContext, args: ToolArgs) -> Result<ToolOutput> {
