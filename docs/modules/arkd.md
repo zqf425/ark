@@ -15,6 +15,9 @@
 入口命令：`serve`（常驻 HTTP/SSE 运行时）与 `run`（[headless 单回合](../requirements/headless-run.md)，
 含 `--review` [审查预设](../requirements/review-preset.md)）。
 
+`TurnSource::text()` 是父回合正文的唯一访问入口。技能匹配和用户消息构造与服务层的校验使用同一正文。
+自动续跑没有用户正文，自动恢复仍按恢复链定位原条目。
+
 ### 技能扫描目录（当前实现）
 
 装配时把配置快照的额外目录与排除项交给 `SkillRuntime`。每次读取配置源时取得最新设置，

@@ -12,7 +12,7 @@ use ark_agent::{CancelToken, CompletionInbox};
 use ark_common::{ThreadId, TurnId};
 use ark_contract::RuntimeEvent;
 
-use crate::state::{AppState, TurnJob, TurnSource};
+use crate::state::AppState;
 
 /// Window in which completions for one parent are folded into one turn.
 pub const AUTO_CONTINUE_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -602,63 +602,8 @@ async fn start_if_eligible(
         }
     }
 
-    // Same pre-start seam as the explicit-input path (requirements/
-    // plugin-hook-bus.md): outside the workspace gate, no retry on denial.
-    // A hook callback may re-enter the host through a gate-protected route;
-    // holding the global gate while awaiting it would self-deadlock. An
-    // auto-continuation denied by a hook simply stays unscheduled.
-    let turn_id = TurnId::new();
-    if state
-        .hooks
-        .on_turn_pre_start(
-            ark_ports::HookScope {
-                thread_id: &thread_id,
-                turn_id: &turn_id,
-            },
-            crate::service::turns::turn_source_label(&TurnSource::AutoContinuation),
-        )
-        .await
-        .is_err()
-    {
-        return false;
-    }
-
-    // Recheck eligibility under the gate: a user turn, archive, delete or
-    // shutdown may have landed while the hook was running. Registration then
-    // shares the critical section with those lifecycle handlers.
-    let _workspace_guard = state.workspace_gate.lock().await;
-    if cancel.is_cancelled()
-        || !state.continuations.is_current(thread_id, generation)
-        || state.is_shutting_down()
-        || !policy_allows_auto_continue(state)
-    {
-        return false;
-    }
-    // The reservation may have been acquired while the pre-start hook ran.
-    if state.turns.registration_busy(thread_id) {
-        return true;
-    }
-
-    let Some(registration) = state.turns.try_register(thread_id, turn_id, cancel.clone()) else {
-        return false;
-    };
-    state.continuations.finish(thread_id, generation);
-    let job = TurnJob {
-        thread_id,
-        turn_id,
-        source: TurnSource::AutoContinuation,
-        cancel,
-        steering: registration.steering,
-        notice: registration.notice,
-        input_open: registration.input_open,
-        // A continuation is system-origin: it consumes a child-completion
-        // inbox, not a user message, so it never references attachments.
-        attachment_ids: Vec::new(),
-    };
-    crate::service::turns::spawn_turn(state.clone(), job);
-    false
+    crate::service::turns::start_continuation(state, thread_id, generation, cancel).await
 }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PendingCompletionState {
     /// At least one notification survives the automatic delivery bound.

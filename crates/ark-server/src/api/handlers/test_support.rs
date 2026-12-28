@@ -45,6 +45,7 @@ impl StorePause {
 pub struct GatedStore {
     inner: Arc<dyn SessionStore>,
     pub after_get: StorePause,
+    pub after_projection: StorePause,
     pub replay: StorePause,
     pub interaction: StorePause,
     pub list: StorePause,
@@ -63,6 +64,7 @@ impl GatedStore {
         Arc::new(Self {
             inner,
             after_get: StorePause::new(),
+            after_projection: StorePause::new(),
             replay: StorePause::new(),
             interaction: StorePause::new(),
             list: StorePause::new(),
@@ -165,6 +167,35 @@ impl SessionStore for GatedStore {
         kinds: &[ark_contract::EventKind],
     ) -> Result<ark_ports::ProjectionReplay> {
         self.inner.replay_events_of_kinds(thread, kinds).await
+    }
+
+    async fn read_item_snapshot(
+        &self,
+        thread: ThreadId,
+        kinds: &[ark_contract::EventKind],
+    ) -> Result<ark_ports::ItemSnapshot> {
+        if self.fail_highest_seq.load(Ordering::Acquire) {
+            return Err(ark_common::ArkError::internal("injected watermark failure"));
+        }
+        if kinds.contains(&ark_contract::EventKind::ApprovalRequested) {
+            self.interaction_calls.fetch_add(1, Ordering::AcqRel);
+        }
+        let snapshot = self.inner.read_item_snapshot(thread, kinds).await;
+        self.after_projection.wait().await;
+        snapshot
+    }
+
+    async fn replay_with_watermark(
+        &self,
+        thread: ThreadId,
+        since_seq: u64,
+    ) -> Result<ark_ports::ProjectionReplay> {
+        if self.fail_highest_seq.load(Ordering::Acquire) {
+            return Err(ark_common::ArkError::internal("injected watermark failure"));
+        }
+        let replay = self.inner.replay_with_watermark(thread, since_seq).await;
+        self.after_projection.wait().await;
+        replay
     }
 
     async fn highest_seq(&self, thread: ThreadId) -> Result<u64> {

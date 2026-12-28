@@ -5,7 +5,7 @@
 
 ## 实现进度
 
-- 当前已实现：`ThreadDetail.runtime`、interaction 窄事件查询、live waiter 与持久事件的交集投影，及
+- 当前已实现：`ThreadDetail.runtime_snapshot`、interaction 窄事件查询、live waiter 与持久事件的交集投影，及
   web 在 detail 水位建立 SSE 前恢复 active turn 与待处理 gate。
 - 当前已实现：arkd 启动时扫描每个 thread 的 turn 生命周期，对遗留非终态 parent turn 幂等追加
   `TurnAborted`，reason 固定为 `runtime restarted before turn could finish`。
@@ -30,7 +30,7 @@
 
 ## 当前实现
 
-`ThreadDetail.runtime` 返回当前 `TurnRegistry` 的 active turn，以及由 interaction 窄事件查询和 live
+`ThreadDetail.runtime_snapshot` 返回当前 `TurnRegistry` 的 active turn，以及由 interaction 窄事件查询和 live
 waiter id 交集得到的待处理 gate。web 在 detail 的 `last_seq` 建立 SSE 前 seed 该快照；后续状态仍由 SSE
 terminal/resolved 事件推进。事件日志仍是唯一持久化真源，已含 `turn_*`、`approval_*`、`user_input_*`
 与 `turn_steered`。
@@ -45,21 +45,24 @@ UI 活跃时长估算，不把本地 204 当作权威 resolved，也不改变 re
 
 ### Wire
 
-`ark-contract` 新增并嵌入 `ThreadDetail.runtime`（serde default 的加法字段）：
+`ark-contract` 新增并嵌入 `ThreadDetail.runtime_snapshot`（serde default 的加法字段）：
 
 - `active_turn: Option<TurnSummary>`；仅反映 `TurnRegistry` 中当前存活的回合；
 - `pending_approvals: Vec<PendingApprovalView>`；
 - `pending_user_inputs: Vec<PendingUserInputView>`。
 
 gate view 必须带稳定 gate id、turn id、请求内容与请求时间；不含 sender、工具参数、凭据或模型上下文。
-老 JSON 缺少 `runtime` 时反序列化为空，生成 TypeScript 后由 web 使用生成类型。
+老 JSON 缺少 `runtime_snapshot` 时反序列化为空，生成 TypeScript 后由 web 使用生成类型。
 
 ### 权威与并发
 
-`SessionStore` 增加窄 `replay_interaction_events(thread)`，只返回回合终态与 gate 生命周期事件，按 seq 排序。
-它从 `events.jsonl` 投影，不创建第二份 gate 真源。`ark-server` 用该投影计算“request 后尚未 resolve 且所属
-live active turn”的候选 gate，再以 `InteractiveGates` 的 live id 快照交集过滤。HTTP 的 resolve 仍只向
-存活 oneshot sender 发送；历史事件绝不能使已取消/重启的 gate 可提交。
+父会话详情与恢复接口使用 `SessionStore::read_item_snapshot`。正文、附件、完成通知和交互事件取自
+同一会话日志的同一水位 N。子会话详情使用自己的条目快照，子会话增量与 `highest_seq` 来自同一次
+`replay_with_watermark`。当读取失败时，返回错误，不允许用其他查询的序号推进客户端游标。
+
+`ark-server` 以截至 N 尚未解决、同回合尚无终态的 gate 为候选，分别按审批和输入请求 ID 去重，
+再核对当前活动回合及 `InteractiveGates` 的存活登记。若候选没有对应登记，只让出执行权并复查一次。
+HTTP 的 resolve 仍只向存活 oneshot sender 发送，历史记录不能使已取消或重启前的 gate 可提交。
 
 reactor 的 gate 顺序固定为：先同步 `prepare_*` 注册（方法返回前完成 registry 插入），再 append
 `*_requested` 事件使其对 SSE 可观察，最后 await 返回的 gate future。事件可观察时 id 必须已可 resolve，
@@ -69,7 +72,7 @@ reactor 的 gate 顺序固定为：先同步 `prepare_*` 注册（方法返回�
 append 是短时本地持久化边界，跨 crate 断言“append 后无 live id”依赖与 direct-drop 的所有权测试等价，
 不为此引入生产测试钩子。
 
-detail 与随后 SSE 水位允许有短暂竞态：SSE 的 resolved/terminal 事件补齐状态；POST 若 waiter 已移除返回
+进程内注册表和独立子任务日志允许相对 N 有时间差。SSE 从 N 之后的事件补齐变更，已移除 waiter 的 POST 返回
 既有 404。web 不把 204 当作权威 resolved，仍等待 SSE 或下次 detail。
 
 ### 生命周期
@@ -87,13 +90,16 @@ detail 与随后 SSE 水位允许有短暂竞态：SSE 的 resolved/terminal 事
 | 模块 | 责任 |
 |---|---|
 | `ark-contract` | runtime/gate wire DTO 与 TS 导出 |
-| `ark-ports` / `ark-store` | interaction 窄事件查询、启动收敛所需枚举 |
+| `ark-ports` / `ark-store` | 详情和增量的同次水位读取、交互窄查询、启动收敛所需枚举 |
 | `ark-server` | detail 投影、thread 归属校验、HTTP adapter |
 | `ark-agent` | 不变；仍是唯一 reactor 与 gate 事件写入者 |
 | `arkd` | 启动收敛与 live registry/gate 装配 |
 | `web` | detail seed、SSE 增量、只渲染 server 给出的可操作 gate |
 
 ## 验收与验证
+
+在读取正文后插入流式字符及附件、完成或 gate 事件，验证父详情、恢复和子详情加后续增量与完整投影相符。
+子会话轮询返回的水位不得越过本次事件，覆盖空日志、重连、压缩、回退和失败路径。
 
 覆盖旧 detail JSON、DTO/TS 导出、gate request/resolve/terminal 投影、跨线程 interrupt 拒绝、刷新后
 Steer/interrupt/gate 操作、resolve 与取消竞争、restart 单次收敛和正常 shutdown 幂等，并覆盖终态补写

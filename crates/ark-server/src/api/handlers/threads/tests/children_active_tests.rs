@@ -76,7 +76,7 @@ fn record(parent: ThreadId, status: ChildRunStatus) -> ChildRunRecord {
     record
 }
 
-fn attach(state: &mut AppState, records: Vec<ChildRunRecord>) {
+pub(super) fn attach(state: &mut AppState, records: Vec<ChildRunRecord>) {
     state.subagents.registry = Some(Arc::new(FixedRegistry { records }));
 }
 

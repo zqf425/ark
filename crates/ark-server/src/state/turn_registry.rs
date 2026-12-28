@@ -302,9 +302,10 @@ impl TurnRegistry {
             let owned_and_live = guard.slots.get(&turn_id).is_some_and(|slot| {
                 slot.summary.thread_id == thread_id && slot.summary.ended_at.is_none()
             });
-            if owned_and_live {
-                guard.slots.remove(&turn_id);
+            if !owned_and_live {
+                return;
             }
+            guard.slots.remove(&turn_id);
         }
         let mut latest = self
             .latest_by_thread
@@ -313,6 +314,8 @@ impl TurnRegistry {
         if latest.get(&thread_id) == Some(&turn_id) {
             latest.remove(&thread_id);
         }
+        drop(latest);
+        self.idle.notify_waiters();
     }
 
     /// True when `turn_id` is the newest turn registered for this thread.

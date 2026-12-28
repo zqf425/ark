@@ -80,6 +80,20 @@ pub enum TurnSource {
     AutoRecovery { text: String, attempt: u32 },
 }
 
+impl TurnSource {
+    /// Return the prompt as Option<&str> for this TurnSource. A system
+    /// continuation consumes its durable inbox without a new user message.
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Self::User(text)
+            | Self::Scheduled(text)
+            | Self::Im { text, .. }
+            | Self::AutoRecovery { text, .. } => Some(text),
+            Self::AutoContinuation => None,
+        }
+    }
+}
+
 /// One unit of work handed to the turn runner.
 pub struct TurnJob {
     pub thread_id: ThreadId,
@@ -142,7 +156,7 @@ pub struct AppState {
     pub continuations: Arc<ContinuationRegistry>,
     /// Set before shutdown cancellation so late child completions cannot schedule
     /// fresh parent work while the listener is draining.
-    shutting_down: Arc<AtomicBool>,
+    shutting_down: CancelToken,
     /// The one-shot gate rendezvous shared with the reactor injected by arkd.
     pub gates: Arc<InteractiveGates>,
     pub runner: Arc<dyn TurnRunner>,
@@ -219,7 +233,7 @@ impl AppState {
             turns: Arc::new(TurnRegistry::new()),
             goal_writes: Arc::default(),
             continuations: Arc::new(ContinuationRegistry::new()),
-            shutting_down: Arc::new(AtomicBool::new(false)),
+            shutting_down: CancelToken::new(),
             gates: Arc::new(InteractiveGates::new()),
             runner,
             started_at: Utc::now(),
@@ -349,14 +363,23 @@ impl AppState {
 
     /// Enter shutdown before cancelling work, rejecting late continuation wakes.
     pub fn begin_shutdown(&self) {
-        self.shutting_down.store(true, Ordering::Release);
+        self.shutting_down
+            .cancel_with_reason(SHUTDOWN_CANCEL_REASON);
         self.turns.shutdown();
         self.continuations
             .cancel_all_with_reason(SHUTDOWN_CANCEL_REASON);
     }
 
     pub fn is_shutting_down(&self) -> bool {
-        self.shutting_down.load(Ordering::Acquire)
+        self.shutting_down.is_cancelled()
+    }
+
+    /// Return a shutdown future for turn observers, including late subscribers.
+    pub(crate) fn shutdown_started(
+        &self,
+    ) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let shutdown = self.shutting_down.clone();
+        async move { shutdown.cancelled().await }
     }
 
     /// Signal graceful shutdown; returns how many subscribers were told.

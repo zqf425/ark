@@ -30,7 +30,7 @@ use ark_ports::{ChildRunRecord, SubagentRegistry, SubagentRequest, SubagentRunne
 
 use crate::api::error::ApiError;
 use crate::api::handlers::threads::parse_thread;
-use crate::service::summary_of;
+
 use crate::state::AppState;
 
 /// Query shared by the list route.
@@ -332,21 +332,9 @@ pub async fn thread(
     let child = parse_child(&child_id)?;
     ensure_owned(registry, child, parent)?;
     let thread_id = ThreadId::from_uuid(child.as_uuid());
-    let meta = state.store.get_thread(thread_id).await?;
-    let items = state.store.read_items(thread_id).await?;
-    let mut summary = summary_of(&meta);
-    summary.last_seq = state.store.highest_seq(thread_id).await.ok();
-    Ok(Json(ThreadDetail {
-        summary,
-        items,
-        child_ids: Vec::new(),
-        child_completions: Vec::new(),
-        // A child run reads its own thread log, so this mirrors the parent
-        // detail projection instead of inventing a second authorization rule.
-        attachment_ids: crate::service::thread_attachment_ids(&state, thread_id).await?,
-        runtime: meta.runtime,
-        runtime_snapshot: ark_contract::ThreadRuntimeSnapshot::default(),
-    }))
+    Ok(Json(
+        crate::service::threads::child_detail(&state, thread_id).await?,
+    ))
 }
 
 /// `GET /v1/child-runs/{child_id}/events` — incremental transcript polling.
@@ -369,11 +357,10 @@ pub async fn events(
     ensure_owned(registry, child, parent)?;
     let thread_id = ThreadId::from_uuid(child.as_uuid());
     let since = query.since_seq.unwrap_or(0);
-    let events = state.store.replay_events(thread_id, since).await?;
-    let highest = state.store.highest_seq(thread_id).await?;
+    let replay = state.store.replay_with_watermark(thread_id, since).await?;
     Ok(Json(ChildRunEventsResponse {
-        events,
-        highest_seq: highest,
+        events: replay.events,
+        highest_seq: replay.watermark,
     }))
 }
 

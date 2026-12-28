@@ -7,9 +7,10 @@ use ark_common::{ArkError, ArkErrorCode, Result, ThreadId, TurnId};
 use ark_contract::{GoalAction, GoalControlRequest, GoalRun, GoalStatus, PlanView, RuntimeEvent};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
+use super::Reservation;
 use crate::service::continuation::policy_allows_auto_continue;
 use crate::service::{plan, PLAN_EVENT_KINDS};
-use crate::state::{AppState, TurnEnd, TurnJob, TurnSource};
+use crate::state::{AppState, TurnEnd, TurnSource};
 
 mod outcome;
 
@@ -258,45 +259,99 @@ async fn launch(
     {
         return Err(conflict("goal is no longer eligible"));
     }
-    let cancel = ark_agent::CancelToken::new();
-    let registration = super::register_turn(
-        state,
-        id,
-        turn,
-        &cancel,
-        after.map(|wake| wake.owner),
-        after,
-    )
-    .await?;
+    let reserved =
+        Reservation::acquire(state, id, turn, after.map(|wake| wake.owner), after).await?;
     if after.is_none() {
         run.reason = None;
     }
     run.turns += 1;
     run.owner_turn_id = Some(turn);
     run.status = GoalStatus::Active;
-    if let Err(error) = persist(state, id, goal.clone(), run.clone()).await {
-        state.turns.release(id, turn);
-        return Err(error);
-    }
     view.goal = Some(goal.clone());
-    view.goal_run = Some(run);
-    drop(guard);
-    super::name_user_thread(state, id, &source, &goal).await;
-    super::spawn_registered(
-        state.clone(),
-        TurnJob {
-            thread_id: id,
-            turn_id: turn,
-            source,
-            cancel,
-            steering: registration.steering,
-            notice: registration.notice,
-            input_open: registration.input_open,
-            attachment_ids: Vec::new(),
-        },
-        true,
-    );
+    view.goal_run = Some(run.clone());
+    let pending = GoalLaunch {
+        id,
+        source,
+        goal,
+        run,
+        reserved,
+    };
+    pending.commit(state.clone(), guard).await?;
     Ok(view)
+}
+
+struct GoalLaunch {
+    id: ThreadId,
+    source: TurnSource,
+    goal: String,
+    run: GoalRun,
+    reserved: Reservation,
+}
+
+impl GoalLaunch {
+    // Once append is sent, dropping its future cannot retract the durable
+    // owner. Keep the write and any compensation alive across HTTP cancellation.
+    async fn commit(self, state: AppState, guard: OwnedMutexGuard<()>) -> Result<()> {
+        let (mut reply, received) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let id = self.id;
+            let result = self.commit_inner(&state, guard, &mut reply).await;
+            if let Err(Err(error)) = reply.send(result) {
+                if error.code != ArkErrorCode::Conflict {
+                    tracing::error!(%id, %error, "detached goal handoff failed");
+                }
+            }
+        });
+        received
+            .await
+            .map_err(|_| ArkError::internal("goal launch task stopped"))?
+    }
+
+    async fn commit_inner(
+        self,
+        state: &AppState,
+        guard: OwnedMutexGuard<()>,
+        reply: &mut tokio::sync::oneshot::Sender<Result<()>>,
+    ) -> Result<()> {
+        use futures::FutureExt;
+        persist(state, self.id, self.goal.clone(), self.run.clone()).await?;
+        drop(guard);
+        let ready = tokio::select! {
+            biased;
+            _ = reply.closed() => false,
+            _ = self.reserved.cancellation().cancelled() => false,
+            _ = state.shutdown_started() => false,
+            outcome = std::panic::AssertUnwindSafe(super::name_user_thread(
+                state.store.as_ref(), self.id, &self.source
+            )).catch_unwind() => outcome.is_ok(),
+        };
+        if !ready
+            || reply.is_closed()
+            || state.is_shutting_down()
+            || state.continuations.is_suppressed(self.id)
+            || self.reserved.cancellation().is_cancelled()
+        {
+            self.compensate(state).await?;
+            return Err(conflict("goal cancelled before dispatch"));
+        }
+        self.reserved.dispatch(state, self.source, vec![], true);
+        Ok(())
+    }
+
+    async fn compensate(&self, state: &AppState) -> Result<()> {
+        let _guard = state.goal_writes.lock(self.id).await;
+        let view = plan(&events(state, self.id).await?);
+        // An explicit edit, clear, pause or a different owner wins this race.
+        if view.goal_run.as_ref() != Some(&self.run) {
+            return Ok(());
+        }
+        let mut paused = self.run.clone();
+        paused.status = GoalStatus::Paused;
+        paused.turns = paused.turns.saturating_sub(1);
+        paused.owner_turn_id = None;
+        paused.reason = Some("inactive".into());
+        persist(state, self.id, self.goal.clone(), paused).await
+    }
 }
 
 fn live_children(state: &AppState, id: ThreadId, turn: TurnId) -> bool {

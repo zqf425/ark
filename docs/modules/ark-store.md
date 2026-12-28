@@ -225,8 +225,14 @@ autonomy/reasoning_effort，即 `ThreadRuntimeSettings` 的逐字段平铺；全
 压缩的截断点不能晚于最早未确认 `child_completed`，并须保留仍在 retained suffix 中的重复完成
 事件所依赖的确认记录，防止折叠掉仍须至少一次投递的权威记录或让已确认通知重新投递。
 
-线程 detail 的交互恢复也经 writer actor 的窄查询，只读取 turn 与 approval/user-input 生命周期事件；它是
-渲染候选而非可操作性真源，不能据此重建 oneshot waiter。
+父、子会话详情使用 `SessionStore::read_item_snapshot`。同一条 `ReadItems` 命令先完成未决事务恢复，
+再校验日志并按原规则从内存投影、事件或压缩检查点读取条目。返回前只复制调用方指定种类的事件，
+同时取得本线程水位。正文、附件关联、子任务完成及交互候选共享该水位。空事件种类列表跳过日志扫描，
+供既有 `read_items` 调用。交互候选仍须与进程内 waiter 核对。
+
+子会话增量由 `replay_with_watermark` 在同一条 `Replay` 命令中取得保留事件与本线程水位，
+沿用 `replay_events` 的严格大于游标规则。压缩空洞、rewind 后的序号跳跃和重置事件均按原日志处理。
+读取失败直接返回错误，禁止用索引或更晚的独立水位补齐。
 
 面板与诊断路由按 kind 声明词汇做有界回放（`SessionStore::replay_events_of_kinds`）：只克隆该投影真正
 折叠的事件种类，并在同一条 writer 命令里带回水位，因此响应可以报告与样本同一序列化点的 `last_seq`，

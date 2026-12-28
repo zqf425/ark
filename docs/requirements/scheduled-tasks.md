@@ -63,7 +63,7 @@ ScheduleSettings { enabled }   # config.schedules,ReloadClass::Hot
    `reconcile` 的崩溃遗留收敛(`running`→`aborted`、misfire→`skipped`)不受开关影响,启动时一律执行。
 2. 到期判定:`enabled && next_run_at <= now`;执行后立刻按节奏计算下一次 `next_run_at`
    (interval 从本次执行完成时刻起算)。
-3. **执行 = 新线程 + 真实回合**：经 `start_turn_as(TurnSource::Scheduled)` 复用注册、冲突、
+3. **执行 = 新线程 + 真实回合**：经 `start_observed(thread, TurnSource::Scheduled)` 复用注册、冲突、
    文本上限和 `workspace_gate` 校验；提示词仍持久化为用户消息，但来源明确为无人值守定时任务。
    建线程前捕获 prompt/workspace/autonomy/provider_id/model 的不可变执行快照，runtime 与 prompt
    均使用它。runtime 或 `running` marker 写入失败时补偿删除新建线程；marker 闭包只比较上述执行
@@ -74,7 +74,10 @@ ScheduleSettings { enabled }   # config.schedules,ReloadClass::Hot
    (`MISFIRE_GRACE_SECS`)的任务才记一条 `skipped` 并推进到下一个未来时点;宽限内(健康循环
    至多晚一个 tick)的触发仍真实执行。`at` 一次性任务过期即标记完成不再触发。落地与批准条文
    的这一偏差已同步至本条与 ark-server 模块设计。
-5. 结果折叠:回合终态事件到达后写 `last_run` 与有界历史(成功/失败/中止/跳过 + 助手末条文本
+5. 等待本回合独立完成通知。通知丢失时按线程与回合读取一次持久终态，最多等待 5 秒。
+   首次等待前被注册表淘汰不能丢失结果。状态未知、存储读写错误或等待被停机打断时报告失败。
+   成功时只取本回合最后一条非空助手文本，无正文时摘要为空。
+   回合终态到达后写 `last_run` 与有界历史(成功/失败/中止/跳过 + 助手末条文本
    摘要);运行中的任务再次到期时跳过本次 tick 并顺延(不排队并发)。
 6. shutdown:调度循环随全局 shutdown 收敛取消,不遗留 in-flight 记账。
 
@@ -137,7 +140,7 @@ ScheduleSettings { enabled }   # config.schedules,ReloadClass::Hot
 - `crates/ark-server/src/service/scheduler.rs`:`reconcile`(崩溃遗留 `running` → `aborted`、停机期间错过的
   触发 → `skipped`)、30 秒 tick 的 `Due`/`Misfire`/`NotDue` 分类、`InFlightGuard` 串行化与
   `previous run was still in flight` 跳过、`begin` 建线程并写 runtime 覆盖(`autonomy` 缺省
-  `unattended`)、`drive` 复用 `start_turn` 并以轮询取终态、从完成时刻重算 `next_run_at`。
+  `unattended`)、`drive` 复用回合准入并通过本回合完成通知取得终态、从完成时刻重算 `next_run_at`。
 - 一次运行只有一条历史:`running` 只写 `last_run`,有界历史只存终态;`reconcile` 的 `aborted` 也折进历史。
 - `POST /v1/schedules/{id}/run` 在主开关关闭、任务已停用或任务仍在运行时返回 `Conflict`/409;主开关
   (`config.schedules.enabled`,`ReloadClass::Hot`)只影响触发,不影响 CRUD。

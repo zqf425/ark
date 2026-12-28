@@ -172,7 +172,6 @@ async fn a_denied_pre_start_registers_no_turn() {
         &state,
         thread.thread_id,
         TurnSource::User("hello".to_string()),
-        "hello".to_string(),
         Vec::new(),
     )
     .await
@@ -198,7 +197,6 @@ async fn a_turn_for_a_missing_thread_leaves_no_registration_behind() {
         &state,
         ghost,
         TurnSource::User("hello".to_string()),
-        "hello".to_string(),
         Vec::new(),
     )
     .await
@@ -247,7 +245,6 @@ async fn a_turn_registering_after_a_delete_commit_refuses_and_frees_its_slot() {
             &turn_state,
             thread_id,
             TurnSource::User("too late".to_string()),
-            "too late".to_string(),
             Vec::new(),
         )
         .await
@@ -278,7 +275,6 @@ async fn shutdown_rejects_a_new_turn_without_registering_it() {
         &state,
         thread.thread_id,
         TurnSource::User("hello".to_string()),
-        "hello".to_string(),
         Vec::new(),
     )
     .await
@@ -302,7 +298,6 @@ async fn the_terminal_hook_finishes_before_the_turn_slot_is_released() {
         &state,
         thread.thread_id,
         TurnSource::User("first".to_string()),
-        "first".to_string(),
         Vec::new(),
     )
     .await
@@ -315,7 +310,6 @@ async fn the_terminal_hook_finishes_before_the_turn_slot_is_released() {
         &state,
         thread.thread_id,
         TurnSource::User("second".to_string()),
-        "second".to_string(),
         Vec::new(),
     )
     .await;
@@ -345,7 +339,6 @@ async fn a_completed_runner_without_journal_events_gets_a_synthetic_lifecycle() 
         &state,
         thread.thread_id,
         TurnSource::User("hello".to_string()),
-        "hello".to_string(),
         Vec::new(),
     )
     .await
@@ -391,7 +384,6 @@ async fn an_allowed_turn_reports_its_outcome_to_the_supervisor_hook() {
         &state,
         thread.thread_id,
         TurnSource::User("hello".to_string()),
-        "hello".to_string(),
         Vec::new(),
     )
     .await
@@ -433,7 +425,6 @@ async fn failed_terminal_persistence_releases_the_slot_and_leaves_the_log_unsett
         &state,
         thread.thread_id,
         TurnSource::User("hello".to_string()),
-        "hello".to_string(),
         Vec::new(),
     )
     .await
@@ -488,7 +479,6 @@ async fn the_first_user_turn_renames_the_thread_before_the_worker_runs() {
         &state,
         thread.thread_id,
         TurnSource::User("帮我评审这段   Rust 代码".to_string()),
-        "帮我评审这段   Rust 代码".to_string(),
         Vec::new(),
     )
     .await
@@ -523,7 +513,6 @@ async fn the_first_user_turn_renames_the_thread_before_the_worker_runs() {
         &state,
         thread.thread_id,
         TurnSource::User("再来一轮".to_string()),
-        "再来一轮".to_string(),
         Vec::new(),
     )
     .await
@@ -994,6 +983,9 @@ async fn a_failed_recovery_start_preserves_the_attempt() {
         "{ev:?}"
     );
 }
+
+#[path = "tests/handoff.rs"]
+mod handoff_tests;
 
 #[path = "tests/goals.rs"]
 mod goals;

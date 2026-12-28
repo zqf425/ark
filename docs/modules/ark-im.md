@@ -156,11 +156,12 @@ durable inbox,server 确认后才推进 `get_updates_buf`。`context_token` 保�
   变更的渠道 cancel 旧实例、
   重建连接,其余不动。
 - 回复路径:先 `SessionStore::subscribe(thread_id, since_seq=当前水位)`(与 SSE 复用
-  同一临界区),再 `start_turn`;订阅仅探测终态(事件按 `turn_id` 过滤),最终文本取
+  同一临界区)，再由服务端 `BackgroundTurns::start_observed` 启动。订阅和独立完成通知
+  共同探测终态，事件按线程和 `turn_id` 过滤。丢失通知时有界查询持久终态。最终文本取
   权威投影——**按本回合 `turn_id` 过滤**的最后一条非空 assistant 文本;本回合无
   assistant 文本(失败/中止)时按终态分支发提示,不回退到历史回合文本(投影保证 lag 时
   回复仍完整,turn_id 过滤保证不把上一回合的答案发给用户);超时 ack(120s)与最大等待
-  (1800s)是编排层常量。
+  (1800s)是编排层常量。已确认完成但正文读取失败时发送提示并确认收件，无法确认终态时保留消息。
 - `ImChannelRuntime`(连接状态,含飞书 `send_only` 降级态)由编排层维护并进读模型,
   不落盘。
 

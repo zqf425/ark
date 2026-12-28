@@ -504,7 +504,7 @@ impl AgentTurnRunner {
     ) -> (Vec<ModelMessage>, Vec<ModelMessage>) {
         let resolution = self
             .skills
-            .resolve_for_turn(turn_source_text(source).unwrap_or_default());
+            .resolve_for_turn(source.text().unwrap_or_default());
         let delegation =
             super::turn_common::delegation_policy_message(self.unattended, source, subagents);
         let mut seed_messages = super::turn_common::seed_prefix(workspace);
@@ -524,17 +524,6 @@ impl AgentTurnRunner {
             dynamic_tail.push(message);
         }
         (seed_messages, dynamic_tail)
-    }
-}
-
-/// An automatic continuation has no new prompt or skill activation text.
-fn turn_source_text(source: &TurnSource) -> Option<&str> {
-    match source {
-        TurnSource::User(text)
-        | TurnSource::Scheduled(text)
-        | TurnSource::Im { text, .. }
-        | TurnSource::AutoRecovery { text, .. } => Some(text),
-        TurnSource::AutoContinuation => None,
     }
 }
 
@@ -637,7 +626,7 @@ pub(super) fn prepare_user_message(
     recovery: Option<&Recovery>,
     attachments: crate::attachment_seed::AttachmentSeed,
 ) -> (Vec<ModelMessage>, Option<ModelMessage>) {
-    let Some(text) = turn_source_text(source) else {
+    let Some(text) = source.text() else {
         return (conversation_history(items), None);
     };
     let message = user_message_with_attachments(text.to_owned(), attachments);

@@ -14,6 +14,9 @@ use std::collections::HashSet;
 
 use crate::state::AppState;
 
+mod detail;
+pub(crate) use detail::{child_detail, parent_detail};
+
 fn active_workspace_root(state: &AppState) -> Option<String> {
     state
         .base

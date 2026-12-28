@@ -127,7 +127,6 @@ pub async fn schedule_recovery(
             &state,
             thread_id,
             TurnSource::AutoRecovery { text, attempt },
-            String::new(),
             attachments,
             expected_epoch,
         )
@@ -433,7 +432,6 @@ mod tests {
             &state,
             thread,
             TurnSource::User("new request".into()),
-            "new request".into(),
             Vec::new(),
         )
         .await
@@ -471,7 +469,6 @@ mod tests {
             &state,
             thread,
             TurnSource::User("new request".into()),
-            "new request".into(),
             Vec::new(),
         )
         .await
@@ -556,7 +553,6 @@ mod tests {
             &state,
             thread,
             TurnSource::User("new request".into()),
-            "new request".into(),
             Vec::new(),
         )
         .await
@@ -606,7 +602,6 @@ mod tests {
             &state,
             thread,
             TurnSource::User("inspect this".into()),
-            "inspect this".into(),
             vec![attachment],
         )
         .await
