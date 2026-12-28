@@ -46,7 +46,7 @@ test('dev cleanup must leave an independently started runtime alone', () => {
 test('dev supervisor only kills processes that belong to the ark dev stack', () => {
   const ours = [
     'node /repo/web/node_modules/.bin/vite',
-    'target/debug/arkd serve --port 18791',
+    'target/debug/arkd serve --port 18891',
     'cargo run --package arkd -- serve',
     'node scripts/dev-web.mjs',
     'target/debug/ark'
@@ -57,7 +57,7 @@ test('dev supervisor only kills processes that belong to the ark dev stack', () 
 
   const foreign = [
     'redis-server *:5273',
-    'python3 -m http.server 18791',
+    'python3 -m http.server 18891',
     '/usr/sbin/nginx -g daemon off;'
   ]
   for (const command of foreign) {
@@ -87,11 +87,28 @@ test('Tauri configuration owns the window and delegates web development to Vite'
   // HTML5 drag-and-drop (composer file attachments) needs the native drop
   // handler disabled; on Windows the default handler swallows page drop events.
   assert.match(runtimeRs, /\.disable_drag_drop_handler\(\)/)
-  assert.match(config.app.security.csp, /connect-src[^;]*http:\/\/127\.0\.0\.1:18791/)
+  assert.match(config.app.security.csp, /connect-src[^;]*http:\/\/127\.0\.0\.1:18891/)
   assert.equal(config.bundle.externalBin, undefined, 'development must not require a release sidecar artifact')
 
   const viteConfig = readFileSync(resolve(repositoryRoot, 'web', 'vite.config.ts'), 'utf8')
   assert.match(viteConfig, /host:\s*'127\.0\.0\.1'/)
+})
+
+test('the desktop and standalone servers keep separate ports outside the legacy range', async () => {
+  const { webBuildEnv } = await import('./prepare-release.mjs')
+  const runtime = readFileSync(resolve(desktopRoot, 'src-tauri/src/runtime.rs'), 'utf8')
+  const config = readJson(resolve(desktopRoot, 'src-tauri/tauri.conf.json'))
+  const dev = readFileSync(resolve(desktopRoot, 'scripts/dev-web.mjs'), 'utf8')
+  const vite = readFileSync(resolve(repositoryRoot, 'web/vite.config.ts'), 'utf8')
+  const defaults = readFileSync(resolve(repositoryRoot, 'crates/ark-config/src/domain/mod.rs'), 'utf8')
+  assert.equal(webBuildEnv.VITE_ARK_BASE_URL, 'http://127.0.0.1:18891')
+  assert.ok(config.app.security.csp.includes(webBuildEnv.VITE_ARK_BASE_URL))
+  assert.ok(!config.app.security.csp.includes('127.0.0.1:18791'))
+  assert.match(runtime, /RUNTIME_PORT: u16 = 18_891;/)
+  assert.ok(runtime.includes('"127.0.0.1:18891"'))
+  assert.match(dev, /ARK_RUNTIME_PORT: '18891'/)
+  assert.match(defaults, /DEFAULT_PORT: u16 = 18890;/)
+  assert.match(vite, /ARK_RUNTIME_PORT \?\? '18890'/)
 })
 
 test('only the small entry point depends on embedded Web assets', () => {

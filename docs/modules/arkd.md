@@ -15,6 +15,9 @@
 入口命令：`serve`（常驻 HTTP/SSE 运行时）与 `run`（[headless 单回合](../requirements/headless-run.md)，
 含 `--review` [审查预设](../requirements/review-preset.md)）。
 
+`arkd serve` 默认监听 `127.0.0.1:18890`（来自 `ark_config::DEFAULT_PORT`）。
+显式 `--port` 仍优先，桌面宿主固定传 18891。`arkd run` 默认用 0 请求临时端口。
+
 产品版本（当前实现）由应用的 `build.rs` 通过 `scripts/product_version.rs` 读取根 `package.json`，
 编译时写入 `ARK_PRODUCT_VERSION`。`arkd --version`、内置 Web HTTP 授权、外部 MCP 注册表和
 `AppState.version` 共用该值。直接运行 Cargo 和桌面构建使用相同来源，运行时无需读取源码目录。

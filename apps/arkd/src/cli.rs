@@ -93,7 +93,7 @@ pub struct ServeArgs {
 }
 
 impl ServeArgs {
-    /// Defaults: port 18790, data in `~/.arkd/data`, workspace in `~/.arkd/workspace`.
+    /// Defaults: port 18890, data in `~/.arkd/data`, workspace in `~/.arkd/workspace`.
     pub fn defaults() -> Self {
         Self {
             port: DEFAULT_PORT,
@@ -264,7 +264,7 @@ USAGE:
     arkd version
 
 DEFAULTS:
-    --port       18790 (run: probe a free ephemeral port)
+    --port       18890 (run: probe a free ephemeral port)
     --data-dir   ~/.arkd/data
     --workspace  ~/.arkd/workspace
 ";
@@ -275,6 +275,8 @@ mod tests {
 
     #[test]
     fn no_arguments_serves_with_defaults() {
+        assert_eq!(DEFAULT_PORT, 18890);
+        assert!(USAGE.contains(&DEFAULT_PORT.to_string()));
         match parse(Vec::<String>::new()).unwrap() {
             Command::Serve(args) => assert_eq!(args.port, DEFAULT_PORT),
             other => panic!("expected serve, got {other:?}"),

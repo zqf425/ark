@@ -18,7 +18,7 @@ it('explains the desktop version conflict before the workspace can contact the o
   harness = await mountWithProviders(<App />)
   expect(harness.text()).toContain('0.4.1')
   expect(harness.text()).toContain('0.2.0')
-  expect(harness.text()).toContain('18791')
+  expect(harness.text()).toContain('18891')
   expect(fetch).not.toHaveBeenCalled()
 })
 
@@ -27,7 +27,7 @@ it('keeps an unknown listener out of the workspace', async () => {
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)
   harness = await mountWithProviders(<App />)
-  expect(harness.text()).toContain('18791')
+  expect(harness.text()).toContain('18891')
   expect(harness.text()).not.toContain('null')
   expect(fetch).not.toHaveBeenCalled()
 })

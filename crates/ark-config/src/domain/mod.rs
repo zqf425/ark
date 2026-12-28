@@ -15,4 +15,4 @@ pub use diagnostics::{diagnose, ConfigDiagnostics, CONFIG_KEYS, SUBAGENT_KEYS, T
 pub use snapshot::{RuntimeConfig, TuningConfig, LOG_LEVELS};
 
 /// Default listen port for `arkd serve` (design §7.9).
-pub const DEFAULT_PORT: u16 = 18790;
+pub const DEFAULT_PORT: u16 = 18890;

@@ -9,13 +9,13 @@
 export const CONSOLE_MESSAGES = {
   'console.runtime.versionConflict': ['ark 与正在运行的服务版本不一致', 'ark and the running service have different versions'],
   'console.runtime.versionHint': [
-    '当前应用需要 arkd {expected}，端口 18791 上运行的是 {actual}。请等现有任务结束后关闭该服务，再重新打开 ark。',
-    'This app needs arkd {expected}. Port 18791 is running {actual}. Existing tasks can continue. Once they finish, stop that service and reopen ark.'
+    '当前应用需要 arkd {expected}，端口 18891 上运行的是 {actual}。请等现有任务结束后关闭该服务，再重新打开 ark。',
+    'This app needs arkd {expected}. Port 18891 is running {actual}. Existing tasks can continue. Once they finish, stop that service and reopen ark.'
   ],
   'console.runtime.portConflict': ['无法连接本地服务', 'Cannot connect to the local service'],
   'console.runtime.portHint': [
-    '无法确认端口 18791 上的服务是 arkd。请检查端口占用情况后重新打开 ark。',
-    'The service on port 18791 could not be verified as arkd. Check which app is using that port, then reopen ark.'
+    '无法确认端口 18891 上的服务是 arkd。请检查端口占用情况后重新打开 ark。',
+    'The service on port 18891 could not be verified as arkd. Check which app is using that port, then reopen ark.'
   ],
 
   /* global top bar */

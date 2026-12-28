@@ -56,7 +56,7 @@
 - `web/src/shared/ui/markdown-link.test.tsx`：外链点击 `defaultPrevented` 且携带原 href 调用
   `openExternal`；`#fragment` 不拦截；中键同样转交。
 - `runtime.rs` 单测：`is_internal_url` 接受 dev origin、`tauri://localhost`、`tauri.localhost`；拒绝
-  Google、`127.0.0.1:18791` API、异端口、`javascript:`、`file:`；无 `devUrl` 时拒绝 dev origin。
+  Google、`127.0.0.1:18891` API、异端口、`javascript:`、`file:`；无 `devUrl` 时拒绝 dev origin。
   本机 `cargo test -p ark-desktop` 同样被 `dlltool` 缺失阻塞，判定逻辑已用临时 crate 跑通。
 - web：全量 `vitest`、`tsc`、`check:rules`、`build` 通过（已执行）。
 - 真实桌面窗口（手工）：点击正文外链 → 系统浏览器打开，ark 停在原会话；`Alt+←` 不再是唯一退路。

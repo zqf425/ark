@@ -15,8 +15,8 @@ Tauri 2.12 及其 shell plugin 的最低 Rust 版本为 1.90，因此 `ark-deskt
 ## 运行模式
 
 - 开发：根目录 `npm run dev` 调用 `apps/ark-desktop` 的 `tauri dev`；Tauri 启动既有 Vite 服务（以
-  `ARK_RUNTIME_PORT=18791` 重定向 proxy），并从仓库根启动
-  `cargo run -p arkd -- serve --port 18791 --data-dir ~/.arkd/data --workspace ~/.arkd/workspace`。
+  `ARK_RUNTIME_PORT=18891` 重定向 proxy），并从仓库根启动
+  `cargo run -p arkd -- serve --port 18891 --data-dir ~/.arkd/data --workspace ~/.arkd/workspace`。
   外壳不安装 logger，`arkd` 子进程的 stdout/stderr 与就绪失败原因直接写到 debug 控制台（即 `tauri dev`
   所在终端）：`cargo run` 编译失败、构建目录锁等待或冷编译超出就绪预算（默认 120s，可用
   `ARK_DESKTOP_READY_TIMEOUT_SECS` 调整）都在那里可见，不再静默。
@@ -53,7 +53,7 @@ Tauri 2.12 及其 shell plugin 的最低 Rust 版本为 1.90，因此 `ark-deskt
   CLI 成功后把唯一匹配版本号的新包复制到根 `releases/` 下的临时文件，
   核对 Windows `ProductVersion` 后再重命名到正式文件名。
   旧归档不会因构建失败而丢失。详见[桌面交付需求](../requirements/desktop-shell.md)。
-- 复用：如果 `127.0.0.1:18791` 已有监听，外壳解析完整且有大小上限的 `/health` 响应。
+- 复用：如果 `127.0.0.1:18891` 已有监听，外壳解析完整且有大小上限的 `/health` 响应。
   只有状态正常、含运行时长且与桌面版本一致的 arkd 才复用。初次探测和启动等待共用判定。
   遇到异版或未知服务时，外壳在页面初始化前提供冲突信息，页面只显示本地化提示，不启动工作台请求。
   开发脚本退出时只按端口清理 Vite，不按端口清理 arkd。外壳以子进程输出的监听成功消息确认端口归属。
@@ -100,7 +100,7 @@ Tauri 2.12 未提供升级页专用钩子。`installer-hooks.nsh` 只在 `PageRe
 ### 托管运行时停机
 
 `ManagedRuntime` 持有 `CommandChild` 及与监听任务共享的 `bound`、`exited` 标志。退出时若 leader 未确认监听或已退出，
-不发送请求、不等待；否则用标准库 `TcpStream` 向 `127.0.0.1:18791` 同步发送
+不发送请求、不等待；否则用标准库 `TcpStream` 向 `127.0.0.1:18891` 同步发送
 `POST /v1/shutdown`（`Content-Length: 0`），每 100 ms 检查退出标志，最多等待 12 秒，为服务端 10 秒 drain
 留出进程收尾余量。leader 已退出、等待中退出或超时后，都显式调用一次 `CommandChild::kill()` 回收该 child
 的进程组/Job Object：leader 退出不代表组已空，提前 drop 会关闭 Windows Job Object 而遗留工具后代。正常退出
@@ -109,15 +109,15 @@ Tauri 2.12 未提供升级页专用钩子。`installer-hooks.nsh` 只在 `PageRe
 同步停机逻辑通过注入退出查询、请求、kill 和 sleep 测试，不依赖真实桌面进程；health probe 的响应判定与读取
 超时保持独立，不因停机请求改变。
 
-桌面仅在端口上与 CLI/纯 Web 默认值隔离：CLI 和直接运行 `web/npm run dev` 使用 18790，桌面使用 18791；
+桌面仅在端口上与 CLI/纯 Web 默认值隔离：CLI 和直接运行 `web/npm run dev` 使用 18890，桌面使用 18891；
 两种构建都把 `~/.arkd/data` 和 `~/.arkd/workspace` 显式传给 arkd，不再使用 Tauri `app_data_dir`、
-Documents 或仓库根。已有 18791 监听必须通过健康检查才会复用，从而避免两个 arkd 并发写同一会话目录。
+Documents 或仓库根。已有 18891 监听必须通过健康检查才会复用，从而避免两个 arkd 并发写同一会话目录。
 
 ## 安全边界
 
 打包后的 WebView 与 loopback `arkd` 不同源。`ark-server` 仅为 Tauri 的确定 origin
 `http://tauri.localhost`（Windows）和 `tauri://localhost`（macOS/Linux）发送 CORS 响应，绝不使用 `*`；Vite
-开发仍经同源 proxy。Tauri CSP 也只允许连接 `http://127.0.0.1:18791`。
+开发仍经同源 proxy。Tauri CSP 也只允许连接 `http://127.0.0.1:18891`。
 
 外壳不向 JavaScript 暴露 shell 命令。它只从 Rust 调用 Tauri 的 shell plugin 启动固定的 `arkd` 命令，因此
 Web UI 不能借桌面能力执行任意程序。唯一向渲染器暴露的进程能力是 `open_external`（见下）：它只接收一个

@@ -8,7 +8,7 @@ const npmCommand = process.platform === 'win32' ? (process.env.ComSpec ?? 'cmd.e
 const npmArgs = process.platform === 'win32' ? ['/d', '/s', '/c', 'npm run dev'] : ['run', 'dev']
 const child = spawn(npmCommand, npmArgs, {
   cwd: webRoot,
-  env: { ...process.env, ARK_RUNTIME_PORT: '18791' },
+  env: { ...process.env, ARK_RUNTIME_PORT: '18891' },
   stdio: 'inherit'
 })
 

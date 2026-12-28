@@ -9,6 +9,9 @@
 HTTP 配置与子代理配置保存都回写该路径。`AppState::new` 默认仍令 `config_dir == data_dir`，
 以保持测试和非 arkd 调用方兼容。Provider 表同属配置，位于 `<root>/config/providers.json`。
 
+配置快照与 `arkd serve` 共用 `DEFAULT_PORT`（18890）。启动时以命令行解析结果为准，
+桌面宿主通过 `--port 18891` 指定专属端口，已有配置文件无需迁移。
+
 ## 热更新模型
 
 每个字段有 `ReloadClass`：

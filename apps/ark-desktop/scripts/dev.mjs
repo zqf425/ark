@@ -2,7 +2,7 @@
 //
 // It owns the lifetime binding between the npm command and the whole dev stack:
 //
-//   npm run dev → 本脚本 → tauri dev → vite (:5273) + ark 桌面 app → arkd (:18791)
+//   npm run dev → 本脚本 → tauri dev → vite (:5273) + ark 桌面 app → arkd (:18891)
 //
 // Two guarantees:
 // 1. Ctrl+C tears down tauri's process group and sweeps the Vite listener

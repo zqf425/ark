@@ -11,7 +11,7 @@ npm install
 npm run dev      # http://localhost:5273
 ```
 
-开发服务器把 `/v1` 与 `/health` 代理到 `http://127.0.0.1:18790`（`arkd` 默认监听地址）。
+开发服务器把 `/v1` 与 `/health` 代理到 `http://127.0.0.1:18890`（`arkd` 默认监听地址）。
 渲染层默认同源请求，因此生产环境由外壳直接托管页面时无需额外配置；
 需要指向别的地址时设置 `VITE_ARK_BASE_URL`。
 

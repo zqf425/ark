@@ -26,8 +26,8 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_shell::{process::CommandEvent, ShellExt};
 
-const RUNTIME_PORT: u16 = 18_791;
-pub(super) const RUNTIME_ADDRESS: &str = "127.0.0.1:18791";
+const RUNTIME_PORT: u16 = 18_891;
+pub(super) const RUNTIME_ADDRESS: &str = "127.0.0.1:18891";
 /// The server drains for 10 seconds; leave time for its final process teardown.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(12);
 const SHUTDOWN_POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -514,7 +514,7 @@ mod tests {
             [
                 "serve".to_string(),
                 "--port".to_string(),
-                "18791".to_string(),
+                "18891".to_string(),
                 "--data-dir".to_string(),
                 "D:/runtime".to_string(),
                 "--workspace".to_string(),
@@ -623,7 +623,7 @@ mod tests {
         }
         for refused in [
             "https://accounts.google.com/signin",
-            "http://127.0.0.1:18791/v1/threads",
+            "http://127.0.0.1:18891/v1/threads",
             "http://127.0.0.1:5274/",
             "javascript:alert(1)",
             "file:///C:/Windows/win.ini",
@@ -663,7 +663,7 @@ mod tests {
             request.push_str(&line);
         }
         assert!(request.starts_with("POST /v1/shutdown HTTP/1.1\r\n"));
-        assert!(request.contains("Host: 127.0.0.1:18791\r\n"));
+        assert!(request.contains("Host: 127.0.0.1:18891\r\n"));
         assert!(request.contains("Content-Length: 0\r\n"));
     }
 

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 const scripts = dirname(fileURLToPath(import.meta.url))
 export const webRoot = resolve(scripts, '../../../web')
-export const webBuildEnv = { ...process.env, VITE_ARK_BASE_URL: 'http://127.0.0.1:18791' }
+export const webBuildEnv = { ...process.env, VITE_ARK_BASE_URL: 'http://127.0.0.1:18891' }
 
 // Build into a fresh directory so Vite still discovers every input (including
 // environment and public files). Keep Cargo's include_bytes! mtimes on hits.
