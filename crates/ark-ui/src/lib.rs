@@ -29,5 +29,5 @@ pub use domain::{require_caps, to_contract_catalog, PageIndex, PanelIndex, SYSTE
 pub use service::{
     code_page, code_panels, PageRegistration, PanelRegistration, UiBus, CHANGES_PANEL_ID,
     CODE_BUNDLE, CODE_PAGE_ID, CODE_ROUTE, CODE_UI_PLUGIN_ID, FILE_PANEL_ID, PLAN_PANEL_ID,
-    TERMINAL_PANEL_ID,
+    SUBAGENTS_PANEL_ID, TERMINAL_PANEL_ID,
 };

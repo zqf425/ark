@@ -189,7 +189,7 @@ active root 的字符串精确分组，线程覆盖存的是 normalize 形态（
 反斜杠形态（`C:\w`）会把同一根拆成两个项目组；存储/比较键统一为 normalize 后的字符串。
 
 UI catalog 由组合根创建唯一 `UiBus`：授予本构建实际具备的能力，以 `ark.builtin.code-ui` 注册 Code 页与
-四个面板，再以 `BaseServices::with_ui` 注入 server。注册句柄必须 `forget()` 活到进程结束，否则 drop 即
+五个右侧面板，再以 `BaseServices::with_ui` 注入 server。注册句柄必须 `forget()` 活到进程结束，否则 drop 即
 撤销路由。组合根不得再维护第二份页面或能力清单。
 
 本地插件同样走这唯一的 `UiBus`。`plugin_host::assemble` 在 UI 段之后、连接动态工具发布端口之前构造一组共享实例：一个 `HttpBus`（默认 `HttpPolicy`、`CredentialVault` 与容量受限的

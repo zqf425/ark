@@ -100,6 +100,7 @@ impl PageIndex {
 #[derive(Debug, Default)]
 pub struct PanelIndex {
     panels: BTreeMap<String, (PanelSlot, PanelSpec)>,
+    order: Vec<String>,
 }
 
 impl PanelIndex {
@@ -125,11 +126,13 @@ impl PanelIndex {
                     .with_detail("duplicate_panel_id"),
             );
         }
+        self.order.push(id.clone());
         self.panels.insert(id, (slot, panel));
         Ok(())
     }
 
     pub fn remove(&mut self, id: &str) -> Option<(PanelSlot, PanelSpec)> {
+        self.order.retain(|key| key != id);
         self.panels.remove(id)
     }
 
@@ -137,18 +140,14 @@ impl PanelIndex {
         self.panels.contains_key(id)
     }
 
-    /// Slot-major, then id: matches render order and stays stable.
+    /// Return panels in slot order, preserving the owner's registration order within each slot.
     pub fn snapshot(&self) -> Vec<(PanelSlot, PanelSpec)> {
-        let mut out: Vec<(PanelSlot, PanelSpec)> = self
-            .panels
-            .values()
-            .map(|(slot, spec)| (*slot, spec.clone()))
+        let mut out: Vec<_> = self
+            .order
+            .iter()
+            .filter_map(|id| self.panels.get(id).cloned())
             .collect();
-        out.sort_by(|a, b| {
-            slot_rank(a.0)
-                .cmp(&slot_rank(b.0))
-                .then_with(|| a.1.id.0.cmp(&b.1.id.0))
-        });
+        out.sort_by_key(|(slot, _)| slot_rank(*slot));
         out
     }
 

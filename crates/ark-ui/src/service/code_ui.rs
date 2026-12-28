@@ -1,7 +1,7 @@
 //! `plugin-code-ui`: the Code screen as a regular UI plugin (design 7.5.3).
 //!
 //! The Code screen has no privileged path in the shell: it registers one page
-//! and four panels through the same API any third-party plugin uses. Disabling
+//! and five panels through the same API any third-party plugin uses. Disabling
 //! this plugin must leave the application startable with only the navigation
 //! skeleton, which is why nothing here touches routing or the window.
 //!
@@ -21,6 +21,7 @@ pub const CODE_ROUTE: &str = "/code";
 pub const CODE_BUNDLE: &str = "builtin:code";
 
 pub const CHANGES_PANEL_ID: &str = "ark.builtin.code.changes";
+pub const SUBAGENTS_PANEL_ID: &str = "ark.builtin.code.subagents";
 pub const PLAN_PANEL_ID: &str = "ark.builtin.code.plan";
 pub const FILE_PANEL_ID: &str = "ark.builtin.code.file";
 pub const TERMINAL_PANEL_ID: &str = "ark.builtin.code.terminal";
@@ -38,49 +39,26 @@ pub fn code_page() -> PageSpec {
     }
 }
 
-/// The four panels the Code screen embeds.
-///
-/// * `Changes` and `File` live on the right rail.
-/// * `Plan` and `Terminal` share the bottom dock.
+/// Return the built-in Vec<(PanelSlot, PanelSpec)> in workbench tab order.
 pub fn code_panels() -> Vec<(PanelSlot, PanelSpec)> {
-    vec![
-        (
-            PanelSlot::Right,
-            PanelSpec {
-                id: PageId::new(CHANGES_PANEL_ID),
-                slot: PanelSlot::Right,
-                title: "Changes".to_string(),
-                required_caps: vec![Capability::Tool],
-            },
-        ),
-        (
-            PanelSlot::Right,
-            PanelSpec {
-                id: PageId::new(FILE_PANEL_ID),
-                slot: PanelSlot::Right,
-                title: "File".to_string(),
-                required_caps: vec![],
-            },
-        ),
-        (
-            PanelSlot::Bottom,
-            PanelSpec {
-                id: PageId::new(PLAN_PANEL_ID),
-                slot: PanelSlot::Bottom,
-                title: "Plan".to_string(),
-                required_caps: vec![],
-            },
-        ),
-        (
-            PanelSlot::Bottom,
-            PanelSpec {
-                id: PageId::new(TERMINAL_PANEL_ID),
-                slot: PanelSlot::Bottom,
-                title: "Terminal".to_string(),
-                required_caps: vec![Capability::Tool],
-            },
-        ),
+    [
+        (CHANGES_PANEL_ID, "Changes", vec![Capability::Tool]),
+        (PLAN_PANEL_ID, "Plan", vec![]),
+        (SUBAGENTS_PANEL_ID, "Subagents", vec![]),
+        (FILE_PANEL_ID, "File", vec![]),
+        (TERMINAL_PANEL_ID, "Terminal", vec![Capability::Tool]),
     ]
+    .into_iter()
+    .map(|(id, title, required_caps)| {
+        let panel = PanelSpec {
+            id: PageId::new(id),
+            slot: PanelSlot::Right,
+            title: title.to_owned(),
+            required_caps,
+        };
+        (panel.slot, panel)
+    })
+    .collect()
 }
 
 /// Convenience for `arkd`: register page + panels through the port surface.
@@ -110,19 +88,29 @@ mod tests {
     }
 
     #[test]
-    fn four_panels_cover_changes_plan_file_terminal() {
-        let panels = code_panels();
-        assert_eq!(panels.len(), 4);
-        let ids: Vec<&str> = panels.iter().map(|(_, p)| p.id.0.as_str()).collect();
+    fn code_catalog_matches_the_workbench_even_before_model_setup() {
+        let bus = crate::UiBus::new();
+        register(&bus).unwrap();
+        let catalog = bus.catalog(&[Capability::Tool]);
+        let ids: Vec<_> = catalog
+            .panels
+            .iter()
+            .map(|entry| entry.panel.id.0.as_str())
+            .collect();
         assert_eq!(
             ids,
-            vec![
+            [
                 CHANGES_PANEL_ID,
-                FILE_PANEL_ID,
                 PLAN_PANEL_ID,
+                "ark.builtin.code.subagents",
+                FILE_PANEL_ID,
                 TERMINAL_PANEL_ID
             ]
         );
+        assert!(catalog
+            .panels
+            .iter()
+            .all(|entry| entry.slot == PanelSlot::Right));
     }
 
     #[test]
@@ -130,13 +118,6 @@ mod tests {
         for (slot, panel) in code_panels() {
             assert_eq!(slot, panel.slot, "panel {} slot mismatch", panel.id.0);
         }
-    }
-
-    #[test]
-    fn right_rail_and_bottom_dock_are_both_used() {
-        let slots: Vec<PanelSlot> = code_panels().into_iter().map(|(slot, _)| slot).collect();
-        assert_eq!(slots.iter().filter(|s| **s == PanelSlot::Right).count(), 2);
-        assert_eq!(slots.iter().filter(|s| **s == PanelSlot::Bottom).count(), 2);
     }
 
     #[test]
