@@ -79,11 +79,11 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
   `RuntimePaths.log` 注入，`ark-server` 不得自行拼接目录。未注入该端口时路由返回 `runtime_unavailable`。
 - `MemoryService` 管理用户明确维护的跨会话长期偏好/事实。未注入的构建必须让 HTTP 层返回结构化
   `runtime_unavailable`，不得返回伪造的空成功结果。
-- `PluginHostService`（`base.rs`）只暴露一个 `report()`，产出 `PluginHostReport`，让 `ark-server` 在不链接
-  插件加载 crate 的前提下回答 `GET /v1/runtime/plugins`。端口故意不含 enable/disable 或 reload：宿主只在
-  启动时装载一次，卸载是 `ark-plugin` 的服务操作而非平台路由。它随 `BaseServices::plugins`
-  （`Option`）注入组合根，未装配时的空列表与“确实没有插件”必须可区分，因此实现未注入时 HTTP 层返回
-  `runtime_unavailable`。报告中的贡献项从真正拥有它的总线读取，不得保留平行清单。
+- `PluginHostService`（`base.rs`）由组合根经 `BaseServices::plugins` 注入。`report` 查询宿主报告，
+  `install`、`uninstall`、`reload`、`activate`、`deactivate` 变更[目录插件](../requirements/plugin-installation.md)
+  并返回全量报告。`provision_status` 和 `enable` 单独管理插件声明的[外部工具](../requirements/plugin-provisioning.md)。
+  `ark-server` 只通过端口转发。未注入服务时 HTTP 返回 `runtime_unavailable`，已装配但无插件时返回空列表。
+  报告中的贡献项从所属总线读取。
 - `TitleModel` 已删除：会话标题改为首轮启动时从首条消息开头截断（策略归 `ark-server`，见
   [ark-server](ark-server.md)），不再有辅助模型调用端口。
 - `latest_child_runs`（`store.rs`）是纯函数折叠，不是端口方法：`children/runs.jsonl` 是追加日志，一个 child

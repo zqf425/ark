@@ -11,7 +11,7 @@
 > provision 启用流（`docs/requirements/plugin-provisioning.md`）、内置实现绑定与装配后的
 > provision 复检（`wiring::builtin_plugins` + `PluginHost::revalidate_provision`）。
 
-## 当前实现
+## 首版装配前的背景（历史）
 
 - `crates/ark-plugin` 已具备完整领域与服务层：manifest 校验（稳定 ID、版本、kind、能力、依赖、
   配置 schema）、依赖拓扑 `resolve_order`/`plan_skips`、宿主私有构造的 `PluginIdentity`
@@ -28,14 +28,15 @@
 
 结论：缺口只在组合根装配与插件来源，不在能力层。
 
-## 计划（本设计批准后生效）
+## 首版实施范围（已完成）
 
 ### 目标与非目标
 
 目标：`arkd` 启动时从本地插件目录装载插件，使其工具、UI 面板与受治理 HTTP 能力经既有总线可用；
 单个插件失败只跳过自身及依赖方，不阻断启动。
 
-非目标：插件市场、远程分发、WASM 运行时、热重载、web 端插件管理界面（均见"待决"）。
+首版未包含插件市场、远程分发、WASM 运行时、热重载和 Web 管理界面。
+后续目录操作和设置页入口见[插件安装与卸载](plugin-installation.md)。
 
 ### 组合根装配
 
@@ -66,6 +67,4 @@
 
 ## 待决
 
-- 插件工具并入现有 `mcp` 工具组还是新增独立 `plugin` 组（影响 web 目录展示与模型可见工具名）。
-- 插件启停配置（config 中 per-plugin enable/disable 与配置 schema 实例化）及诊断在 web 的展示方式。
-- 热重载与运行时卸载语义；本地插件的信任模型（是否需要显式用户启用确认）；WASM 时机。
+- 插件配置 schema 的实例化、远程分发和 WASM 运行时的引入时机。

@@ -343,6 +343,9 @@ function Enable-GnuToolchain {
 
 function Invoke-CoreChecks {
     Enable-GnuToolchain
+    Invoke-CheckedNative node @('scripts/check-change-impact.mjs')
+    Invoke-CheckedNative node @('--test', 'scripts/change-impact.test.mjs')
+    Invoke-CheckedNative cargo @('test', '-p', 'ark-common', '--test', 'dependency_direction')
     Invoke-CheckedNative cargo @('fmt', '--all', '--', '--check')
     Invoke-CheckedNative cargo @('check', '--workspace')
     Invoke-CheckedNative cargo @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings')

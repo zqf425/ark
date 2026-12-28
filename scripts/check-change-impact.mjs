@@ -1,54 +1,62 @@
 /**
- * Guard for scripts/change-impact.json (docs/requirements/ai-friendly-engineering-foundation.md).
- *
- * The impact matrix is only useful to a human or coding agent when it is
- * complete. This script makes "complete" executable: every workspace member in
- * the root Cargo.toml must be covered by at least one area path, every area
- * must name real design documents, and every area must declare a verification
- * command. Without it, a newly added crate can silently fall outside the map
- * and the next agent has no way to find its design or minimal test command.
- *
- * No third-party dependencies: run with `node scripts/check-change-impact.mjs`.
+ * Validate the impact matrix or explain specific paths.
+ * node scripts/check-change-impact.mjs [--json] [path ...]
  */
-import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { describeChanges, validateMatrix, workspaceMembers } from './change-impact.mjs'
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const failures = []
+const root = dirname(dirname(fileURLToPath(import.meta.url)))
+const readJson = path => JSON.parse(readFileSync(join(root, 'scripts', path), 'utf8'))
+const args = process.argv.slice(2)
+const json = args.includes('--json')
+const paths = args.filter(arg => arg !== '--json').map(path =>
+  relative(root, resolve(root, path.replaceAll('\\', '/'))).replaceAll('\\', '/'))
 
-const cargoToml = readFileSync(join(ROOT, 'Cargo.toml'), 'utf8')
-const membersBlock = cargoToml.match(/members\s*=\s*\[([\s\S]*?)\]/)
-if (!membersBlock) {
-  console.error('[change-impact] cannot find workspace members in Cargo.toml')
-  process.exit(1)
+function check() {
+  const matrix = readJson('change-impact.json')
+  const policy = readJson('dependency-policy.json')
+  const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], {
+    cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024
+  }))
+  const members = workspaceMembers(metadata, policy)
+  const errors = validateMatrix(root, matrix, members)
+  const changes = errors.length ? [] : describeChanges(matrix, members, paths, errors)
+  return { errors, members, changes, workspace: matrix.workspace }
 }
-const members = [...membersBlock[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])
 
-const matrix = JSON.parse(readFileSync(join(ROOT, 'scripts/change-impact.json'), 'utf8'))
-const areas = Array.isArray(matrix.areas) ? matrix.areas : []
-for (const area of areas) {
-  if (!area.id || !Array.isArray(area.paths) || !Array.isArray(area.design) || !Array.isArray(area.verify)) {
-    failures.push(`area is missing id/paths/design/verify: ${JSON.stringify(area)}`)
-    continue
+function printReport({ errors, members, changes, workspace }) {
+  if (errors.length) {
+    console.error('[change-impact] failed:\n  - ' + errors.join('\n  - '))
+  } else {
+    console.log('[change-impact] OK: ' + members.length + ' workspace members and Web covered')
   }
-  if (area.verify.length === 0) failures.push(`[${area.id}] has no verification command`)
-  for (const doc of area.design) {
-    if (!existsSync(join(ROOT, doc))) failures.push(`[${area.id}] design document does not exist: ${doc}`)
+  for (const change of changes) {
+    console.log('\n' + change.path + ' -> ' + change.owner)
+    if (change.note) console.log('  ' + change.note)
+    const member = members.find(member => member.name === change.owner)
+    if (member) {
+      for (const key of ['normal', 'dev', 'build', 'allowed']) {
+        console.log('  ' + key + ': ' + (member[key].join(', ') || '-'))
+      }
+    }
+    console.log('  Direct callers: ' + (change.callers.join(', ') || '-'))
+    console.log('  Read: ' + change.design.join(', '))
+    if (change.trace.length) console.log('  Trace: ' + change.trace.join(' -> '))
+    console.log('  Verify:\n    ' + change.verify.join('\n    '))
+    if (change.workspace) console.log('  Workspace check required')
   }
+  if (changes.length) console.log('\n' + workspace.when + '\n  ' + workspace.command)
 }
 
-const covered = (member) =>
-  areas.some((area) =>
-    (area.paths || []).some((p) => member === p || member.startsWith(p) || p.startsWith(member))
-  )
-for (const member of members) {
-  if (!covered(member)) failures.push(`workspace member has no change-impact area: ${member}`)
+let report
+try {
+  report = check()
+} catch (error) {
+  report = { errors: [error.message], members: [], changes: [] }
 }
-
-if (failures.length > 0) {
-  console.error('[change-impact] failed:')
-  for (const f of failures) console.error(`  - ${f}`)
-  process.exit(1)
-}
-console.log(`[change-impact] OK: ${members.length} workspace members covered by ${areas.length} areas`)
+if (json) console.log(JSON.stringify(report, null, 2))
+else printReport(report)
+if (report.errors.length) process.exitCode = 1
