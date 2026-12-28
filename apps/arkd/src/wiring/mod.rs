@@ -367,30 +367,21 @@ fn build_platform_services(
     let schedules = Arc::new(ark_server::SchedulerService::new(Arc::new(
         ark_store::ScheduleFileStore::open(&paths.tasks)?,
     )));
-    let im_client =
-        ark_http::transport_client(&ark_http::HttpPolicy::default(), "ark-im/channel", None)
-            .unwrap_or_else(|err| {
-                tracing::warn!(
-                    error = %err.message,
-                    "falling back to default http transport for im channels"
-                );
-                reqwest::Client::new()
-            });
-    let im = ark_server::ImService::new(
+    let im_client = crate::transport::im();
+    let im = ark_server::ImService::with_transport(
         Arc::new(ark_store::ImFileStore::open(&paths.im)?),
         im_client.clone(),
     );
-    // WeChat QR login is an optional capability wired by the composition root;
-    // it needs a governed client of its own (same policy).
-    im.set_login_flow(Arc::new(ark_im::WeixinLoginFlow::new(im_client)));
-
+    if let Some(client) = im_client {
+        im.set_login_flow(Arc::new(ark_im::WeixinLoginFlow::new(client)));
+    }
     let attachments: Arc<dyn ark_ports::AttachmentStore> = Arc::new(AttachmentStore::open(
         &paths.data,
         DEFAULT_MAX_ATTACHMENT_BYTES,
     )?);
     let providers = Arc::new(ark_provider::ProviderStore::with_catalog_client(
         paths.config.clone(),
-        ark_llm::ModelCatalogClient::new(crate::model::governed_transport()),
+        ark_llm::ModelCatalogClient::with_transport(crate::transport::model()),
     ));
     // Skills config is a `Hot` field: the runtime reads it through this source
     // on every scan/resolve, so a saved settings patch takes effect on the next

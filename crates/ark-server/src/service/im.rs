@@ -94,11 +94,20 @@ pub(super) enum InboxClaimResult {
     Duplicate,
 }
 
+fn connection_requested(channel: &ImChannel, master_enabled: bool) -> bool {
+    master_enabled
+        && channel.enabled
+        && channel
+            .credentials
+            .as_ref()
+            .is_some_and(ark_contract::ImCredentials::secrets_present)
+}
+
 /// IM orchestration: one instance per process, built by the composition root.
 pub struct ImService {
     store: Arc<dyn ImStore>,
-    /// Injected, governed client (design: adapters never build their own).
-    client: reqwest::Client,
+    /// None keeps channel CRUD available without permitting network access.
+    client: Option<reqwest::Client>,
     factory: Box<TransportFactory>,
     state: Mutex<ImRuntimeState>,
     sync_notify: Notify,
@@ -112,13 +121,27 @@ pub struct ImService {
 
 impl ImService {
     pub fn new(store: Arc<dyn ImStore>, client: reqwest::Client) -> Arc<Self> {
-        Self::with_factory(store, client, Box::new(build_transport))
+        Self::with_transport(store, Some(client))
+    }
+
+    /// Build Arc<ImService> from an ImStore and Option<reqwest::Client>.
+    /// Without a host transport, connections and verification fail closed.
+    pub fn with_transport(store: Arc<dyn ImStore>, client: Option<reqwest::Client>) -> Arc<Self> {
+        Self::assemble(store, client, Box::new(build_transport))
     }
 
     /// Test seam: swap the transport factory for a fake platform.
     pub fn with_factory(
         store: Arc<dyn ImStore>,
         client: reqwest::Client,
+        factory: Box<TransportFactory>,
+    ) -> Arc<Self> {
+        Self::assemble(store, Some(client), factory)
+    }
+
+    fn assemble(
+        store: Arc<dyn ImStore>,
+        client: Option<reqwest::Client>,
         factory: Box<TransportFactory>,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -144,10 +167,14 @@ impl ImService {
         &self.store
     }
 
-    /// The governed client injected by the composition root; the verify route
-    /// builds a throwaway transport with it.
-    pub fn client(&self) -> &reqwest::Client {
-        &self.client
+    /// Return the host-injected reqwest::Client or a runtime-unavailable error.
+    pub fn client(&self) -> ark_common::Result<&reqwest::Client> {
+        self.client.as_ref().ok_or_else(|| {
+            ArkError::new(
+                ArkErrorCode::RuntimeUnavailable,
+                "IM transport is unavailable",
+            )
+        })
     }
 
     /// Ask the control loop to reconcile now (channel CRUD, config change).
@@ -165,6 +192,7 @@ impl ImService {
 
     /// `POST /v1/im/weixin/login/start`: fetch (or reuse) a QR session.
     pub async fn weixin_login_start(&self) -> ark_common::Result<ImWeixinLoginStartResponse> {
+        self.client()?;
         let flow = self
             .login_flow
             .lock()
@@ -290,6 +318,21 @@ impl ImService {
         }
     }
 
+    /// Project ImChannelRuntime for an ImChannel given the master switch.
+    /// Disabled channels stay disabled even if the HTTP transport is offline.
+    pub(crate) fn runtime_for(&self, channel: &ImChannel, enabled: bool) -> ImChannelRuntime {
+        if connection_requested(channel, enabled) {
+            if let Err(error) = self.client() {
+                return ImChannelRuntime {
+                    state: ImChannelState::Error,
+                    last_error: Some(error.message),
+                    ..Default::default()
+                };
+            }
+        }
+        self.channel_runtime(&channel.id)
+    }
+
     /// Live runtime state of one channel, or the disabled default.
     pub fn channel_runtime(&self, id: &ImChannelId) -> ImChannelRuntime {
         self.lock()
@@ -348,16 +391,15 @@ impl ImService {
             }
         };
         self.warn_orphaned_inbox(&records);
+        // The host transport is fixed for this process. Retrying an absent
+        // pool every sweep would only add log noise and risk touching inboxes.
+        if self.client.is_none() {
+            return;
+        }
         let mut desired: HashMap<ImChannelId, &ImChannel> = HashMap::new();
         for record in &records {
             let channel = &record.channel;
-            let startable = master_enabled
-                && channel.enabled
-                && channel
-                    .credentials
-                    .as_ref()
-                    .is_some_and(ark_contract::ImCredentials::secrets_present);
-            if startable {
+            if connection_requested(channel, master_enabled) {
                 desired.insert(channel.id.clone(), channel);
             }
         }
@@ -454,7 +496,7 @@ impl ImService {
             .ok_or_else(|| ark_common::ArkError::validation("channel has no credentials"))?;
         let record = self.store.get_channel(&channel.id)?;
         let transport = (self.factory)(
-            self.client.clone(),
+            self.client()?.clone(),
             channel.kind,
             credentials,
             record.cursor.clone(),

@@ -20,10 +20,11 @@ fn request() -> ModelRequest {
 }
 
 fn client(address: std::net::SocketAddr) -> HttpModelClient {
-    HttpModelClient::with_config(
+    HttpModelClient::new(
         ProviderConfig::new("test", "test-model")
             .with_base_url(format!("http://{address}"))
             .with_api_key("test-key"),
+        reqwest::Client::new(),
     )
     .with_retry(RetryPolicy::none())
     .with_timeout(Duration::from_millis(150))

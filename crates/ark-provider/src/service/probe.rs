@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use ark_common::text::truncate_utf8;
 use ark_common::{ArkError, ArkErrorCode};
 use ark_contract::ProviderTestResponse;
-use ark_llm::HttpModelClient;
+use ark_llm::ModelCatalogClient;
 use ark_llm::RetryPolicy;
 use ark_ports::{ModelChunk, ModelClient, ModelMessage, ModelRequest};
 use tokio::sync::mpsc;
@@ -31,12 +31,19 @@ const SINK_CAPACITY: usize = 16;
 /// the settings dialog forever.
 const PROBE_GRACE: Duration = Duration::from_secs(2);
 
-/// One tiny round trip.
-pub async fn probe(config: ark_llm::ProviderConfig) -> ProviderTestResponse {
+/// Probe a ProviderConfig with the injected ModelCatalogClient transport.
+/// Returns a scrubbed ProviderTestResponse without retrying or falling back.
+pub async fn probe(
+    config: ark_llm::ProviderConfig,
+    catalog: &ModelCatalogClient,
+) -> ProviderTestResponse {
     let secret = config.api_key.clone();
-    let client = HttpModelClient::with_config(config)
-        .with_retry(RetryPolicy::none())
-        .with_timeout(PROBE_TIMEOUT);
+    let client = match catalog.probe_client(config) {
+        Ok(client) => client,
+        Err(error) => return unusable(error.message, None),
+    }
+    .with_retry(RetryPolicy::none())
+    .with_timeout(PROBE_TIMEOUT);
     let request_url = redact_url(&client.request_url());
     let label = format!("{} {}", client.provider_id(), client.model());
 

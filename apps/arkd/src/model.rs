@@ -36,7 +36,7 @@ pub fn select(config: &RuntimeConfig, usage: Arc<UsageRecorder>) -> (Arc<dyn Mod
                 "http provider `{}` model `{}`",
                 provider.provider_id, provider.model
             );
-            let client = HttpModelClient::new(provider, governed_transport());
+            let client = HttpModelClient::with_transport(provider, crate::transport::model());
             (Arc::new(MeteredModel::new(Arc::new(client), usage)), label)
         }
         None => {
@@ -65,28 +65,11 @@ pub fn select_with_tuning(
         "http provider `{}` model `{}`",
         provider.provider_id, provider.model
     );
-    let mut client = HttpModelClient::new(provider, governed_transport());
+    let mut client = HttpModelClient::with_transport(provider, crate::transport::model());
     if tuning.model_phase_timeout_secs > 0 {
         client = client.with_timeout(Duration::from_secs(tuning.model_phase_timeout_secs));
     }
     (Arc::new(MeteredModel::new(Arc::new(client), usage)), label)
-}
-
-/// The one transport for model and catalog traffic.
-///
-/// Model responses are SSE streams, so no client-level timeout: request phases
-/// are bounded inside `ark-llm` instead. Proxy/TLS settings come from the same
-/// [`ark_http::HttpPolicy`] the plugin egress bus uses, keeping a single
-/// transport configuration in the process (design §7.2).
-pub(crate) fn governed_transport() -> reqwest::Client {
-    ark_http::transport_client(&ark_http::HttpPolicy::default(), "ark-llm/model", None)
-        .unwrap_or_else(|err| {
-            tracing::warn!(
-                error = %err.message,
-                "falling back to default http transport for model traffic"
-            );
-            reqwest::Client::new()
-        })
 }
 
 /// The compaction threshold the turn runs with.

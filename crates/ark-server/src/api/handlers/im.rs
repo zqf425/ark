@@ -30,11 +30,12 @@ use crate::state::AppState;
 pub async fn list(State(state): State<AppState>) -> Result<Json<ImChannelListResponse>, ApiError> {
     let service = state.im_service()?;
     let records = service.store().list_channels()?;
+    let enabled = state.config.snapshot().im.enabled;
     let channels = records
         .into_iter()
         .map(|record| ImChannelListItem {
             channel: record.channel.to_view(),
-            runtime: service.channel_runtime(&record.channel.id),
+            runtime: service.runtime_for(&record.channel, enabled),
         })
         .collect();
     Ok(Json(ImChannelListResponse { channels }))
@@ -108,7 +109,7 @@ pub async fn verify(
         .as_ref()
         .ok_or_else(|| ArkError::validation("channel has no credentials"))?;
     let transport = ark_im::build_transport(
-        service.client().clone(),
+        service.client()?.clone(),
         record.channel.kind,
         credentials,
         None,

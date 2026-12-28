@@ -34,19 +34,20 @@ const MAX_CATALOG_PAGES: usize = 5;
 const CATALOG_PAGE_LIMIT: usize = 100;
 
 /// Reusable, bounded HTTP client for provider model discovery.
+/// Default is offline. Network access requires a host-injected transport.
 ///
 /// It only runs on an explicit settings-page action; it neither polls providers
 /// nor caches secrets. `reqwest::Client` owns its connection pool, so repeated
 /// discovery calls reuse connections instead of allocating a new pool.
 #[derive(Clone)]
 pub struct ModelCatalogClient {
-    client: reqwest::Client,
+    client: Option<reqwest::Client>,
     timeout: Duration,
 }
 
 impl Default for ModelCatalogClient {
     fn default() -> Self {
-        Self::new(reqwest::Client::new())
+        Self::with_transport(None)
     }
 }
 
@@ -56,10 +57,34 @@ impl ModelCatalogClient {
     /// Parameter: `client` carries the caller's proxy, TLS and pool policy.
     /// Returns: a catalog client with the standard discovery timeout.
     pub fn new(client: reqwest::Client) -> Self {
+        Self::with_transport(Some(client))
+    }
+
+    /// Create a ModelCatalogClient from the host's Option<reqwest::Client>.
+    /// An absent transport keeps local settings usable without sending traffic.
+    pub fn with_transport(client: Option<reqwest::Client>) -> Self {
         Self {
             client,
             timeout: CATALOG_TIMEOUT,
         }
+    }
+
+    fn transport(&self) -> Result<&reqwest::Client> {
+        self.client.as_ref().ok_or_else(|| {
+            ArkError::new(
+                ark_common::ArkErrorCode::RuntimeUnavailable,
+                "provider catalog transport is unavailable",
+            )
+        })
+    }
+
+    /// Build a probe HttpModelClient for a ProviderConfig with the catalog's
+    /// injected transport. Returns an error if the host could not provide it.
+    pub fn probe_client(&self, config: ProviderConfig) -> Result<crate::HttpModelClient> {
+        Ok(crate::HttpModelClient::new(
+            config,
+            self.transport()?.clone(),
+        ))
     }
 
     /// Override the bounded discovery timeout, primarily for deterministic tests.
@@ -141,7 +166,7 @@ impl ModelCatalogClient {
         budget: usize,
     ) -> Result<String> {
         let mut request = self
-            .client
+            .transport()?
             .get(model_catalog_url(config))
             .timeout(self.timeout);
         if let Some(cursor) = cursor {
@@ -624,7 +649,7 @@ mod tests {
         let config = ProviderConfig::new("catalog", "unused")
             .with_base_url(format!("http://{address}/v1"))
             .with_api_key("secret");
-        let error = super::ModelCatalogClient::default()
+        let error = super::ModelCatalogClient::new(reqwest::Client::new())
             .list(&config)
             .await
             .unwrap_err();
@@ -703,7 +728,7 @@ mod tests {
         let config = ProviderConfig::new("catalog", "unused")
             .with_base_url(format!("http://{address}/v1"))
             .with_api_key("secret");
-        let catalog = super::ModelCatalogClient::default()
+        let catalog = super::ModelCatalogClient::new(reqwest::Client::new())
             .list(&config)
             .await
             .unwrap();
@@ -735,7 +760,7 @@ mod tests {
         let config = ProviderConfig::new("catalog", "unused")
             .with_base_url(format!("http://{address}/v1?tenant=ark"))
             .with_api_key("secret");
-        let catalog = super::ModelCatalogClient::default()
+        let catalog = super::ModelCatalogClient::new(reqwest::Client::new())
             .list(&config)
             .await
             .unwrap();
@@ -764,7 +789,7 @@ mod tests {
         let config = ProviderConfig::new("catalog", "unused")
             .with_base_url(format!("http://{address}/v1"))
             .with_api_key("secret");
-        let catalog = super::ModelCatalogClient::default()
+        let catalog = super::ModelCatalogClient::new(reqwest::Client::new())
             .list(&config)
             .await
             .unwrap();
@@ -784,7 +809,7 @@ mod tests {
         let config = ProviderConfig::new("catalog", "unused")
             .with_base_url(format!("http://{address}/v1"))
             .with_api_key("secret");
-        let catalog = super::ModelCatalogClient::default()
+        let catalog = super::ModelCatalogClient::new(reqwest::Client::new())
             .list(&config)
             .await
             .unwrap();
@@ -805,7 +830,7 @@ mod tests {
         let config = ProviderConfig::new("catalog", "unused")
             .with_base_url(format!("http://{address}/v1"))
             .with_api_key("secret");
-        let catalog = super::ModelCatalogClient::default()
+        let catalog = super::ModelCatalogClient::new(reqwest::Client::new())
             .list(&config)
             .await
             .unwrap();

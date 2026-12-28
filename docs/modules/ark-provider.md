@@ -59,6 +59,11 @@ served-model 校验、context window 查找与 config 组装；纯选择 helper 
 手动「新增模型」入口（`appendManualModel`），无 `/models` 路由的供应商也能登记模型；手动行不带
 任何元数据假设（窗口/识图保持 unknown），不套用目录导入的 256K 兜底。
 
+`ProviderStore::new` 构造离线表，允许本地保存、查询与解析。需要联网时由组合根经
+`with_catalog_client` 注入受管客户端。连通性探测通过 `ModelCatalogClient::probe_client` 复用目录
+连接池的代理、TLS 和重定向策略，仍使用单次请求和独立探测时限。未注入传输时目录查询返回
+`RuntimeUnavailable`，探测返回 `ok=false`、无 HTTP 状态的脱敏诊断，不向上游发起请求。
+
 模型目录只在用户点击导入时请求，既可引用已保存条目，也可使用未保存草稿；空草稿密钥/header 会复用
 同 id 的已存机密。目录解析出的 `context_window_tokens` 和 `supports_vision` 只有用户选择模型并保存后才
 持久化；`max_output_tokens` 仅出现在目录响应中供设置 UI 展示，不进持久化条目。缺失元数据必须保持

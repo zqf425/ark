@@ -18,7 +18,7 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-fn entry(id: &str, key: Option<&str>) -> ProviderEntry {
+pub(super) fn entry(id: &str, key: Option<&str>) -> ProviderEntry {
     let mut entry = ProviderEntry::new(id, "deepseek-chat");
     entry.base_url = "https://api.deepseek.com".into();
     entry.api_key = key.map(str::to_string);
@@ -69,7 +69,9 @@ async fn model_catalog_uses_the_saved_auth_and_custom_headers() {
         String::from_utf8_lossy(&request[..count]).into_owned()
     });
     let dir = temp_dir("catalog-http");
-    let store = store(&dir);
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let store =
+        ProviderStore::with_catalog_client(dir.clone(), ark_llm::ModelCatalogClient::new(client));
     let mut configured = entry("p", Some("secret-catalog-key"));
     configured.base_url = format!("http://{address}/v1");
     configured.headers.insert("X-Tenant".into(), "ark".into());

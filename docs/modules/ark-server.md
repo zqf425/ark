@@ -416,7 +416,9 @@ IM 渠道编排（[IM 渠道接入需求](../requirements/im-channels.md)）居 
 `/v1/im/channels`(CRUD)、`/v1/im/channels/{id}/verify`、`/v1/im/bindings`、
 `/v1/im/weixin/login/{start,wait}`(确认后端直接建渠道,经容量校验、默认停用)只解包
 HTTP；
-总开关 `config.im.enabled` 只门控连接不门控编辑。
+总开关 `config.im.enabled` 只门控连接不门控编辑。受管 HTTP 传输不可用时，仍可查看和编辑渠道，
+同步任务保留持久收件箱并跳过连接与重放。已满足启用和凭据条件的渠道显示 `error`，
+未启用渠道保持 `disabled`。验证与扫码登录返回 `RuntimeUnavailable`。
 
 IM durable inbox 的提交顺序是 write-ahead：适配器的一批消息经 `ImStore` 一次原子
 rewrite 全部落盘；server 对每条消息先原子提交 `queued=true` 与最终平台 cursor 并保留
