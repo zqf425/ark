@@ -20,6 +20,18 @@ export function VoiceButton({ chat, disabled }: { chat: VoiceChat; disabled: boo
   )
 }
 
+export function VoicePlaybackSwitch({ chat }: { chat: VoiceChat }): JSX.Element {
+  const { t } = useI18n()
+  const label = t('canvas.voice.readAloudSession')
+  return (
+    <button type="button" className="ark-voice-playback" role="switch"
+      aria-label={label} aria-checked={chat.voiceReadAloud} title={label} onClick={chat.toggleReadAloud}>
+      {t('canvas.voice.readAloud')}
+      <span aria-hidden="true" />
+    </button>
+  )
+}
+
 /** Playback and waiting keep an explicit exit even while the server is busy. */
 export function VoiceStatus({ chat, live }: { chat: VoiceChat; live: boolean }): JSX.Element | null {
   const { t } = useI18n()
@@ -37,6 +49,7 @@ export function VoiceStatus({ chat, live }: { chat: VoiceChat; live: boolean }):
           <Button size="sm" variant="ghost" onClick={chat.exit} aria-keyshortcuts="Escape">
             {t('canvas.voice.exit')}
           </Button>
+          <VoicePlaybackSwitch chat={chat} />
         </div>
       </div>
     </div>

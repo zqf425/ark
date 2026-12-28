@@ -40,6 +40,7 @@ describe('voice conversation in the shared composer', () => {
   let speech: ReturnType<typeof recording>
   const invoke = vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>()
   const button = () => harness.host.querySelector<HTMLButtonElement>('.ark-composer__voice')
+  const playback = () => harness.host.querySelector<HTMLButtonElement>('.ark-composer__dictation-status [role="switch"]')
   const send = () => harness.host.querySelector<HTMLButtonElement>('.ark-composer__sendbtn')
   const starts = () => invoke.mock.calls.filter(([cmd]) => cmd === 'dictation_start')
   const click = async (el: HTMLButtonElement | null) => {
@@ -103,6 +104,46 @@ describe('voice conversation in the shared composer', () => {
     expect(button()).not.toBeNull()
   })
 
+  it('isolates read-aloud from single dictation, global preferences and the next voice chat', async () => {
+    await mount()
+    const saved = localStorage.getItem('ark.ui.preferences')
+    expect(playback()).toBeNull()
+    await click(harness.host.querySelector('.ark-composer__dictation'))
+    expect(playback()).toBeNull()
+    await act(async () => { speech.reject('cancelled') })
+    speech = recording()
+    await click(button())
+    expect(playback()?.getAttribute('aria-checked')).toBe('false')
+    await click(playback())
+    expect(playback()?.getAttribute('aria-checked')).toBe('true')
+    expect(localStorage.getItem('ark.ui.preferences')).toBe(saved)
+    expect(starts()).toHaveLength(2)
+    expect(startTurn).not.toHaveBeenCalled()
+    await click(button())
+    expect(playback()).toBeNull()
+    speech = recording()
+    await click(button())
+    expect(playback()?.getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('can temporarily mute an enabled default without changing the next session', async () => {
+    harness = await mountWithProviders(<><ReadAloudControl /><Composer threadId={thread} /></>)
+    await click(harness.host.querySelector('#playback'))
+    const saved = localStorage.getItem('ark.ui.preferences')
+    await click(button())
+    expect(playback()?.getAttribute('aria-checked')).toBe('true')
+    await click(playback())
+    expect(playback()?.getAttribute('aria-checked')).toBe('false')
+    await say('静音')
+    expect(playback()?.getAttribute('aria-checked')).toBe('false')
+    expect(starts()).toHaveLength(1)
+    await click(button())
+    speech = recording()
+    await click(button())
+    expect(playback()?.getAttribute('aria-checked')).toBe('true')
+    expect(localStorage.getItem('ark.ui.preferences')).toBe(saved)
+  })
+
   it('posts the final phrase only, waits for its own answer and listens again', async () => {
     await mount()
     await click(button())
@@ -123,18 +164,24 @@ describe('voice conversation in the shared composer', () => {
   })
 
   it('carries only the accepted first turn into the new thread, including a StrictMode mount', async () => {
+    const receiptPending = recording()
     store.setState({ activeThreadId: null, streamStatus: 'closed', detailOwner: null })
     harness = await mountWithProviders(<Composer threadId={null} onPendingStart={async (text, ids, goal, voice) => {
       expect([text, ids, goal]).toEqual(['开始', [], undefined])
+      await receiptPending.result
       voice!.onStarted(thread, turn)
       return true
     }} />)
     await click(button())
     await say('开始')
+    await click(playback())
+    expect(playback()?.getAttribute('aria-checked')).toBe('true')
+    await act(async () => { receiptPending.resolve('accepted') })
     speech = recording()
     store.setState({ activeThreadId: thread })
     await harness.render(<StrictMode><Composer threadId={thread} /></StrictMode>)
     expect(starts()).toHaveLength(1)
+    expect(playback()?.getAttribute('aria-checked')).toBe('true')
     // The initial detail can precede the POST's first event. An idle seed isn't a reply.
     await act(async () => { store.setState({ detailOwner: { threadId: thread }, streamStatus: 'open' }) })
     expect(starts()).toHaveLength(1)
@@ -143,13 +190,14 @@ describe('voice conversation in the shared composer', () => {
     expect(starts()).toHaveLength(1)
     await act(async () => { store.setState({ activeTurnId: null, turnState: { [turn]: 'completed' } }) })
     expect(starts()).toHaveLength(2)
+    expect(playback()?.getAttribute('aria-checked')).toBe('true')
     await click(button())
     await harness.render(<main />)
     await harness.render(<Composer threadId={thread} />)
     expect(starts()).toHaveLength(2)
   })
 
-  it.each(['default', 'skip', 'disable', 'finish'])('listens again exactly once after a reply (%s)', async (mode) => {
+  it.each(['default', 'skip', 'disable', 'finish', 'session'])('listens again exactly once after a reply (%s)', async (mode) => {
     const speak = vi.fn<(speech: SpeechSynthesisUtterance) => void>()
     const getVoices = vi.fn(() => [{ localService: true, lang: 'zh-CN' }])
     const cancel = vi.fn()
@@ -159,9 +207,13 @@ describe('voice conversation in the shared composer', () => {
     vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} })
     harness = await mountWithProviders(<><ReadAloudControl /><Composer threadId={thread} /></>)
     const toggle = () => click(harness.host.querySelector<HTMLButtonElement>('#playback'))
-    if (mode !== 'default') await toggle()
+    if (mode !== 'default' && mode !== 'session') await toggle()
     await click(button())
     await say('检查代码')
+    if (mode === 'session') {
+      await click(playback())
+      expect(starts()).toHaveLength(1)
+    }
     speech = recording()
     const answer = { item_id: 'a', turn_id: turn, created_at: '', kind: 'assistant_message', status: 'completed', text: '检查完成' } as const
     await act(async () => { store.setState({
@@ -177,9 +229,14 @@ describe('voice conversation in the shared composer', () => {
       expect(starts()).toHaveLength(1)
       if (mode === 'skip') await click([...harness.host.querySelectorAll('button')].find((btn) => btn.textContent === '跳过朗读')!)
       if (mode === 'disable') await toggle()
+      if (mode === 'session') {
+        expect(playback()?.getAttribute('aria-checked')).toBe('true')
+        await click(playback())
+        expect(playback()?.getAttribute('aria-checked')).toBe('false')
+      }
       if (mode === 'finish') await act(async () => { speak.mock.calls[0]![0].onend?.(new Event('end') as SpeechSynthesisEvent) })
     }
-    expect(cancel).toHaveBeenCalledTimes(mode === 'skip' || mode === 'disable' ? 1 : 0)
+    expect(cancel).toHaveBeenCalledTimes(mode === 'skip' || mode === 'disable' || mode === 'session' ? 1 : 0)
     expect(starts()).toHaveLength(2)
     expect(startTurn).toHaveBeenCalledTimes(1)
   })

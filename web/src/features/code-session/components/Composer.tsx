@@ -168,7 +168,7 @@ export const Composer = memo(function Composer({ onPendingStart, ...runtime }: C
           draft={draft} threadId={threadId} live={live} pendingStart={pendingStart}
           inputDisabled={inputDisabled} onPaste={files.onPaste} onSubmit={submit}
         />
-        <DictationStatus voice={voice} endChat={chat.active ? chat.exit : undefined} silent={chat.active && chat.silent} />
+        <DictationStatus voice={voice} chat={chat.active ? chat : undefined} />
         <VoiceStatus chat={chat} live={live} />
         <div className="ark-composer__actions">
           <div className="ark-composer__tools">

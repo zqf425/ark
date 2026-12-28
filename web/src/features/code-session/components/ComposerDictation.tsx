@@ -4,6 +4,8 @@ import { desktopDictation } from '../../../shared/desktop'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
 import { translateNow } from '../../../shared/i18n/current'
 import { Button, useToast } from '../../../shared/ui'
+import { VoicePlaybackSwitch } from './ComposerVoice'
+import type { VoiceChat } from './use-voice-chat'
 
 const ERRORS = new Map<string, MessageKey>([
   ['busy', 'canvas.dictation.busy'],
@@ -242,13 +244,15 @@ function Waveform({ levels }: { levels: number[] }): JSX.Element {
   )
 }
 
-function LiveDictation({ voice, id, endChat, silent }: { voice: Voice; id: string; endChat?: () => void; silent?: boolean }): JSX.Element {
+type DictationStatusProps = { voice: Voice; chat?: VoiceChat }
+
+function LiveDictation({ voice, id, chat }: DictationStatusProps & { id: string }): JSX.Element {
   const { t } = useI18n()
   const { sample, levels, legacy } = useProgress(voice, id)
   const finishing = voice.phase === 'finishing'
   const preparing = !legacy && !sample
   const label = finishing ? 'canvas.dictation.finishing'
-    : preparing ? 'canvas.dictation.preparing' : endChat ? 'canvas.voice.listening' : 'canvas.dictation.listening'
+    : preparing ? 'canvas.dictation.preparing' : chat ? 'canvas.voice.listening' : 'canvas.dictation.listening'
   const hint = sample?.service
     ? (finishing ? 'canvas.dictation.serviceFinishing' : 'canvas.dictation.serviceHint')
     : finishing ? 'canvas.dictation.finalHint'
@@ -263,12 +267,12 @@ function LiveDictation({ voice, id, endChat, silent }: { voice: Voice; id: strin
         </div>
         {!legacy ? <Waveform levels={levels} /> : null}
         <div className="ark-dictation__actions">
-          <Button size="sm" variant="ghost" className="ark-dictation__cancel" onClick={endChat ?? voice.cancel}
-            aria-keyshortcuts="Escape">{t(endChat ? 'canvas.voice.exit' : 'canvas.dictation.cancel')}</Button>
+          <Button size="sm" variant="ghost" className="ark-dictation__cancel" onClick={chat?.exit ?? voice.cancel}
+            aria-keyshortcuts="Escape">{t(chat ? 'canvas.voice.exit' : 'canvas.dictation.cancel')}</Button>
           <Button size="sm" variant="danger" className="ark-dictation__finish" disabled={finishing}
-            title={t(endChat ? 'canvas.voice.finish' : 'canvas.dictation.stop')} onClick={() => void voice.finish()}>
+            title={t(chat ? 'canvas.voice.finish' : 'canvas.dictation.stop')} onClick={() => void voice.finish()}>
             <span aria-hidden="true" />
-            {t(endChat ? 'canvas.voice.finish' : 'canvas.dictation.finish')}
+            {t(chat ? 'canvas.voice.finish' : 'canvas.dictation.finish')}
           </Button>
         </div>
       </div>
@@ -278,16 +282,19 @@ function LiveDictation({ voice, id, endChat, silent }: { voice: Voice; id: strin
           <div><span>{sample.preview}</span></div>
         </div>
       ) : null}
-      <span className="ark-dictation__hint">
-        {endChat ? t('canvas.voice.auto') : t(hint)}
-        {silent ? ' ' + t('canvas.voice.silent') : null}
-        {endChat && sample?.service ? ' ' + t(hint) : null}
-      </span>
+      <div className="ark-dictation__footer">
+        <span className="ark-dictation__hint">
+          {chat ? t('canvas.voice.auto') : t(hint)}
+          {chat && sample?.service ? ' ' + t('canvas.voice.service') : null}
+          {chat?.silent ? ' ' + t('canvas.voice.silent') : null}
+        </span>
+        {chat ? <VoicePlaybackSwitch chat={chat} /> : null}
+      </div>
     </div>
   )
 }
 
-export function DictationStatus({ voice, endChat, silent }: { voice: Voice; endChat?: () => void; silent?: boolean }): JSX.Element | null {
+export function DictationStatus({ voice, chat }: DictationStatusProps): JSX.Element | null {
   if (!voice.active || !voice.sessionId) return null
-  return <LiveDictation key={voice.sessionId} voice={voice} id={voice.sessionId} endChat={endChat} silent={silent} />
+  return <LiveDictation key={voice.sessionId} voice={voice} id={voice.sessionId} chat={chat} />
 }

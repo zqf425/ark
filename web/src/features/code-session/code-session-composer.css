@@ -95,7 +95,8 @@
 }
 
 .ark-composer__pill:focus-visible,
-.ark-composer__delivery-trigger:focus-visible {
+.ark-composer__delivery-trigger:focus-visible,
+.ark-voice-playback:focus-visible {
   outline: 2px solid var(--ark-accent);
   outline-offset: 1px;
 }
@@ -220,6 +221,59 @@
   flex-wrap: wrap;
   gap: 4px;
   margin-left: auto;
+}
+
+.ark-dictation__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ark-voice-playback {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 2px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--ark-radius-sm);
+  color: var(--ark-text-dim);
+  font: inherit;
+  font-size: var(--ark-fs-meta);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ark-voice-playback:hover,
+.ark-voice-playback[aria-checked='true'] {
+  color: var(--ark-text);
+}
+
+.ark-voice-playback > span {
+  display: flex;
+  width: 30px;
+  height: 17px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--ark-text-dim);
+  color: var(--ark-bg-raised);
+}
+
+.ark-voice-playback > span::before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ark-voice-playback[aria-checked='true'] > span {
+  justify-content: flex-end;
+  background: var(--ark-primary);
+  color: var(--ark-primary-text);
 }
 
 .ark-dictation__preview > span,

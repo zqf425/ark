@@ -15,17 +15,23 @@ export type VoiceTarget = {
 
 // The first POST moves the composer from New to Code. Only that immediate mount
 // can claim the acknowledged turn. Never persist permission to reopen the mic.
-let handoff: { thread: string; turn: string; expires: number } | undefined
+type VoiceHandoff = { thread: string; turn: string; expires: number; readAloudOverride: boolean | undefined }
+let handoff: VoiceHandoff | undefined
 
 /** Consume the first-turn receipt only on the destination editor. */
-export function claimVoiceTurn(thread: string): string | undefined {
+export function claimVoiceTurn(thread: string): VoiceHandoff | undefined {
   const pending = handoff
   handoff = undefined
-  return pending?.thread === thread && pending.expires >= Date.now() ? pending.turn : undefined
+  return pending?.thread === thread && pending.expires >= Date.now() ? pending : undefined
 }
 
 /** Return the expected reply id, or end this editor's conversation on failure/navigation. */
-export async function deliverSpeech(target: VoiceTarget, text: string, signal: AbortSignal): Promise<string | null> {
+export async function deliverSpeech(
+  target: VoiceTarget,
+  text: string,
+  signal: AbortSignal,
+  getReadAloudOverride: () => boolean | undefined
+): Promise<string | null> {
   const { threadId, turnId } = target
   const state = store.getState()
   const key = commandErrorKey(threadId)
@@ -46,7 +52,9 @@ export async function deliverSpeech(target: VoiceTarget, text: string, signal: A
       accepted = await target.first(text, [], undefined, {
         signal,
         onStarted(thread, turn) {
-          if (!signal.aborted) handoff = { thread, turn, expires: Date.now() + 5000 }
+          // The user can switch playback while the first request is pending.
+          if (signal.aborted) return
+          handoff = { thread, turn, expires: Date.now() + 5000, readAloudOverride: getReadAloudOverride() }
         }
       })
     } else if (turnId) {

@@ -33,23 +33,26 @@ function useExitControls(active: boolean, exit: () => void): void {
 /** One foreground conversation. Captures are sequential and never overlap local playback. */
 export function useVoiceChat(options: Options) {
   const { threadId, turnId, mic, occupied, ready } = options
-  const { voiceReadAloud } = useI18n()
+  const { voiceReadAloud: defaultReadAloud } = useI18n()
+  const [readAloudOverride, setReadAloudOverride] = useState<boolean>()
+  const voiceReadAloud = readAloudOverride ?? defaultReadAloud
   const [stage, setStage] = useState<Stage | null>(null)
   const [silent, setSilent] = useState(false)
   const current = useRef<AbortController | null>(null)
-  const latest = useRef(options)
+  const latest = useRef({ options, readAloudOverride })
   const cancel = mic.cancel
   const expected = stage && 'turn' in stage ? stage.turn : null
   const result = store((s) => expected ? s.turnState[expected] : undefined)
   const pending = store((s) => !threadId && !!s.pendingFirstTurn)
   const blocked = occupied || !ready || pending
-  useLayoutEffect(() => { latest.current = options })
+  useLayoutEffect(() => { latest.current = { options, readAloudOverride } })
 
   const exit = useCallback(() => {
     if (!current.current) return
     current.current.abort()
     current.current = null
     cancel()
+    setReadAloudOverride(undefined)
     setStage(null)
   }, [cancel])
 
@@ -58,10 +61,11 @@ export function useVoiceChat(options: Options) {
     let closed = false
     void Promise.resolve().then(() => {
       if (closed || !threadId) return
-      const turn = claimVoiceTurn(threadId)
-      if (turn && !document.hidden) {
+      const handoff = claimVoiceTurn(threadId)
+      if (handoff && !document.hidden) {
         current.current = new AbortController()
-        setStage({ phase: 'connecting', turn })
+        setReadAloudOverride(handoff.readAloudOverride)
+        setStage({ phase: 'connecting', turn: handoff.turn })
       }
     })
     return () => {
@@ -82,7 +86,7 @@ export function useVoiceChat(options: Options) {
     const { signal } = controller
     const capture = async (): Promise<void> => {
       if (signal.aborted) return
-      const target = latest.current
+      const target = latest.current.options
       if (document.hidden || target.occupied || !target.ready) return exit()
       setStage({ phase: 'listening' })
       const text = await target.mic.capture(true)
@@ -100,7 +104,7 @@ export function useVoiceChat(options: Options) {
       }
       setStage({ phase: 'sending' })
       try {
-        const turn = await deliverSpeech(target, text, signal)
+        const turn = await deliverSpeech(target, text, signal, () => latest.current.readAloudOverride)
         if (signal.aborted) return
         if (turn) setStage({ phase: 'waiting', turn })
         else exit()
@@ -157,7 +161,8 @@ export function useVoiceChat(options: Options) {
     setSilent(false)
     listen()
   }
-  return { phase: stage?.phase, active: !!stage, toggle, exit, listen, silent, blocked }
+  const toggleReadAloud = (): void => setReadAloudOverride(!voiceReadAloud)
+  return { phase: stage?.phase, active: !!stage, toggle, exit, listen, silent, blocked, voiceReadAloud, toggleReadAloud }
 }
 
 export type VoiceChat = ReturnType<typeof useVoiceChat>
