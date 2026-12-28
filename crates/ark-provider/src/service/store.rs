@@ -69,7 +69,9 @@ impl std::fmt::Debug for ProviderStore {
 }
 
 impl ProviderStore {
-    /// Open the table at `<data_dir>/providers.json`.
+    /// Open an offline ProviderStore at a PathBuf data directory. Local CRUD
+    /// and resolution work normally. Network discovery and probes require
+    /// an injected transport through Self::with_catalog_client.
     ///
     /// A missing file is an empty table. A corrupt file is also treated as empty,
     /// but warns loudly: refusing to start would lock the user out of the very
@@ -406,7 +408,7 @@ impl ProviderStore {
             Err(message) => return probe::unusable(message, None),
         }
         match config_from_entry(&entry) {
-            Some(config) => probe::probe(config).await,
+            Some(config) => probe::probe(config, &self.catalog).await,
             None => probe::unusable(
                 format!(
                     "provider `{}` cannot be used: it is disabled or has no api key",
@@ -703,4 +705,5 @@ mod tests {
     // `#[path]` resolves against the module's directory (`src/service/store/`).
     #[path = "store_tests.rs"]
     mod store_tests;
+    mod transport;
 }

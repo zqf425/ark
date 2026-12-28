@@ -48,7 +48,7 @@ const MAX_ERROR_BODY_BYTES: usize = 512;
 /// HTTP-backed [`ModelClient`].
 pub struct HttpModelClient {
     config: ProviderConfig,
-    client: reqwest::Client,
+    client: Option<reqwest::Client>,
     retry: RetryPolicy,
     /// Bound on each request phase (headers / one body frame), not on the
     /// whole turn. See [`DEFAULT_PHASE_TIMEOUT`].
@@ -72,6 +72,12 @@ impl HttpModelClient {
     /// The client is injected rather than constructed here so there is exactly
     /// one proxy/TLS configuration in the process (design §7.2, fixes C-6).
     pub fn new(config: ProviderConfig, client: reqwest::Client) -> Self {
+        Self::with_transport(config, Some(client))
+    }
+
+    /// Build an HttpModelClient from ProviderConfig and the host's optional
+    /// reqwest::Client. An unavailable transport fails only this model path.
+    pub fn with_transport(config: ProviderConfig, client: Option<reqwest::Client>) -> Self {
         Self {
             config,
             client,
@@ -80,18 +86,10 @@ impl HttpModelClient {
         }
     }
 
-    /// Build a client with a default `reqwest::Client`.
-    ///
-    /// No client-level timeout: `ClientBuilder::timeout` is a total deadline
-    /// covering the body read too, which would truncate long SSE streams. The
-    /// phase bounds live in `send_once`/`pump` instead, so they behave the same
-    /// for clients injected through [`HttpModelClient::new`] regardless of who
-    /// built the transport.
-    pub fn with_config(config: ProviderConfig) -> Self {
-        let client = reqwest::Client::builder().build().unwrap_or_default();
-        Self::new(config, client)
+    #[cfg(test)]
+    fn with_config(config: ProviderConfig) -> Self {
+        Self::new(config, reqwest::Client::new())
     }
-
     pub fn with_retry(mut self, retry: RetryPolicy) -> Self {
         self.retry = retry;
         self
@@ -217,26 +215,35 @@ impl HttpModelClient {
         self.pump(response, sink).await
     }
 
+    fn request_builder(&self, request: &ModelRequest) -> Result<reqwest::RequestBuilder> {
+        let client = self.client.as_ref().ok_or_else(|| {
+            ArkError::new(
+                ArkErrorCode::RuntimeUnavailable,
+                "model transport is unavailable",
+            )
+        })?;
+        let family = Family::of(&self.config);
+        let body = self.body_for(&family, request)?;
+        // No request-level deadline: it also covers the streaming body.
+        let mut builder = client.post(self.config.request_url()).json(&body);
+        for (name, value) in family.headers(&self.config) {
+            builder = builder.header(name, value);
+        }
+        Ok(builder)
+    }
+
     async fn send_once(
         &self,
         request: &ModelRequest,
     ) -> std::result::Result<reqwest::Response, AttemptError> {
-        let family = Family::of(&self.config);
-        let body = self
-            .body_for(&family, request)
+        let builder = self
+            .request_builder(request)
             .map_err(|error| AttemptError {
                 error,
                 kind: FailureKind::Permanent,
                 published: false,
                 retry_after: None,
             })?;
-        // No reqwest request-level `timeout()`: that is a total deadline that
-        // covers the body read and used to cut off long SSE streams. Bound only
-        // the wait for response headers here; `pump` bounds each body read.
-        let mut builder = self.client.post(self.config.request_url()).json(&body);
-        for (name, value) in family.headers(&self.config) {
-            builder = builder.header(name, value);
-        }
         let send_result = match tokio::time::timeout(self.timeout, builder.send()).await {
             Ok(result) => result,
             Err(_) => {

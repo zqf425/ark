@@ -950,3 +950,50 @@ async fn the_master_switch_off_stops_everything() {
 
 #[path = "tests/reliability.rs"]
 mod reliability;
+
+#[tokio::test]
+async fn missing_transport_keeps_im_settings_and_inbox_offline() {
+    use ark_contract::ImChannelState;
+    let dir = tempfile::tempdir().unwrap();
+    let runner = Arc::new(CountingRunner(AtomicUsize::new(0)));
+    let app = state(dir.path(), runner.clone());
+    let (_im_dir, store) = im_store();
+    let service = ImService::with_transport(store.clone(), None);
+    let mut channel = channel("offline", vec!["100".into()]);
+    store
+        .insert_channel(ImChannelRecord {
+            channel: channel.clone(),
+            cursor: None,
+        })
+        .unwrap();
+    let mut queued = message("100", "msg", "wait for the next healthy restart");
+    queued.channel_id = channel.id.clone();
+    store
+        .persist_inbound(queued, Some("cursor".into()))
+        .unwrap();
+    service.sync(&app).await;
+    assert_eq!(service.store().list_channels().unwrap().len(), 1);
+    assert_eq!(service.store().list_inbox().unwrap().len(), 1);
+    assert_eq!(runner.0.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        service.runtime_for(&channel, true).state,
+        ImChannelState::Error
+    );
+    assert_eq!(
+        service.runtime_for(&channel, false).state,
+        ImChannelState::Disabled
+    );
+    channel.enabled = false;
+    assert_eq!(
+        service.runtime_for(&channel, true).state,
+        ImChannelState::Disabled
+    );
+    assert_eq!(
+        service.client().unwrap_err().code,
+        ArkErrorCode::RuntimeUnavailable
+    );
+    assert_eq!(
+        service.weixin_login_start().await.unwrap_err().code,
+        ArkErrorCode::RuntimeUnavailable
+    );
+}

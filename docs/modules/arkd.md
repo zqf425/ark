@@ -159,7 +159,10 @@ per-thread supervisor；lag 时扫描线程并由持久 inbox 去重恢复。`Ag
 
 模型与目录流量的 `reqwest::Client` 由组合根经
 `ark_http::transport_client`（同一 `HttpPolicy` 的代理/TLS 设置；SSE 流式响应不设 client 级总超时）
-注入 `HttpModelClient` 与 `ModelCatalogClient`，组合根不得为模型路径另建裸 client。
+注入 `HttpModelClient` 与 `ModelCatalogClient`。`transport.rs` 独立构造模型、目录和 IM 所需的客户端。
+构造失败只记录通道及错误码，不能记录可能带凭据的代理地址。受影响的请求明确报告传输不可用，
+不得改用默认客户端。已选远端模型不能因此降级到本地模型。未配置供应商时的本地执行保持原行为。
+供应商探测与目录共享注入的连接池。
 
 回合的 compaction threshold 完全由模型上下文窗口推导，不再是可调配置：`wiring::limits_for_turn`
 按 `ark_llm::COMPACTION_TRIGGER_RATIO`（80%，与渲染层上下文环的警示水位一致）乘以窗口并预留条目
@@ -328,7 +331,8 @@ todo 行使用共享的 `[ ]`/`[~]`/`[x]` 词汇（`ark_server::todo_marker`）�
 IM 渠道编排（`ark_server::ImService`）走同一模式：`wiring/mod.rs` 用 `<root>/IM` 创建
 `ark_store::ImFileStore`，注入 `ark_ports::ImStore`；适配器的 `reqwest::Client` 由组合根经
 `ark_http::transport_client`（与模型流量同一 `HttpPolicy` 代理/TLS 设置）构造，长轮询渠道
-以 `client_timeout=None` 传参；`AppState::with_im` 挂到路由后，`serve` 在 `main.rs` 于
+以 `client_timeout=None` 传参。构造失败时仍装配渠道存储，仅在客户端可用时装配二维码登录流。
+`AppState::with_im` 挂到路由后，`serve` 在 `main.rs` 于
 `schedules.spawn` 之后调用 `im.spawn(state)`——headless `run` 同样不启动 IM 连接。
 
 执行直接复用注入的 `TurnRunner` 与 `start_turn` 校验路径(与自动 continuation 同一先例),

@@ -27,8 +27,11 @@
   经 `with_cache_approximate` / `mark_approximate` 打上近似标志，展示层以"≈"呈现——带图请求
   的缓存可见性优先于精确性；显式为零的 image/audio
   计数（如 brgroup_bl 的 `image_tokens: 0`）不构成拆分，推导继续生效且不带标志。
-- 传输 client 由调用方注入（`HttpModelClient::new` / `ModelCatalogClient::new`）；组合根注入经
-  `ark_http::transport_client` 构建的受治理 client（同一代理/TLS 策略），本 crate 不自建传输。
+- 传输 client 由调用方注入。组合根在 `ark_http::transport_client` 成功时提供受管连接池，
+  失败时通过 `HttpModelClient::with_transport` 或 `ModelCatalogClient::with_transport` 注入
+  `None`。缺少连接池时发起请求前返回 `RuntimeUnavailable`，不在传输层重试。
+  `ModelCatalogClient::default` 默认离线。供应商探测通过 `probe_client` 共享目录传输策略。
+  传输未就绪时不能创建临时客户端绕过配置。
 - model catalog 解析远端显式返回的 context/modalities 元数据，以及 `max_completion_tokens` /
   `max_output_tokens` / `max_tokens` / `top_provider.max_completion_tokens` 中的输出上限
   （`max_output_tokens`，缺失即 unknown）。上下文窗口按 `context_length` / `context_window` /
