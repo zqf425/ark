@@ -172,6 +172,17 @@ test('managed runtime keeps process-group teardown explicit', () => {
   assert.equal(runtimeRs.match(/\.kill_on_drop\(false\)/g)?.length, 2)
 })
 
+test('NSIS upgrades put the in-place action first without reversing the uninstall action', () => {
+  const hooks = readFileSync(resolve(desktopRoot, 'src-tauri/nsis/installer-hooks.nsh'), 'utf8')
+  assert.match(hooks, /\$\{__FUNCTION__\}.*PageReinstall/)
+  assert.match(hooks, /\$\{If\} \$R0 = 1\s+\$\{AndIf\} \$WixMode != 1/)
+  // Tauri reads $R2 on Next: the lower uninstall button must still own that handle.
+  assert.match(hooks, /NSD_SetText\} \$R2 "\$\(dontUninstall\)"/)
+  assert.match(hooks, /NSD_SetText\} \$R3 "\$\(uninstallBeforeInstalling\)"/)
+  assert.match(hooks, /Push \$R2\s+StrCpy \$R2 \$R3\s+Pop \$R3/)
+  assert.match(hooks, /If\} \$ReinstallPageCheck = 1[\s\S]+?NSD_Check\} \$R2[\s\S]+?Else\}[\s\S]+?NSD_Check\} \$R3/)
+})
+
 test('NSIS stops only the sidecar from the current installation', () => {
   const hooks = readFileSync(
     resolve(desktopRoot, 'src-tauri', 'nsis', 'installer-hooks.nsh'),

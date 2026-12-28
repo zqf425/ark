@@ -70,9 +70,14 @@ Windows 下 Tauri 默认只给二进制目标链接应用资源。库单元测�
 
 ### 安装与升级
 
-安装器走 NSIS 的原地覆盖升级，不先卸载旧版本：失败时旧文件仍在磁盘上，用户不会得到"卸载完、装不上"的
-空目录。这是 Notepad++、7-Zip 等 NSIS 应用的通行做法；Chrome/Electron 的版本化目录 + 原子切换需要重排
-安装布局，不在当前范围。
+检测到旧版 NSIS 安装时，交互式升级页将 `Do not uninstall` 放在第一行，首次进入时默认选中并聚焦。
+这样默认走原地覆盖，避免先卸载后安装失败。用户仍可手动选择第二行的 `Uninstall before installing`，
+返回本页时保留上次选择。同版本维护、降级、WiX 迁移及非交互安装沿用 Tauri 的分支。
+
+Tauri 2.12 未提供升级页专用钩子。`installer-hooks.nsh` 只在 `PageReinstall` 显示控件前的
+`NSD_SetFocus` 调用中调整普通升级页。Tauri 在点击和离页时均检查 `$R2` 是否选中来判断卸载意图，
+因此交换文案的同时交换按钮句柄，保持 `$R2` 对应卸载。升级 Tauri 时需复核生成模板的
+`PageReinstall`、`PageReinstallUpdateSelection` 和 `PageLeaveReinstall`，并验证两种选择的实际分支。
 
 覆盖失败的真实原因是 `arkd` 作为独立 sidecar 会活过桌面壳（外壳被强关，或外壳只复用了外部启动的运行时），
 持续持有自身 exe 的文件句柄，`File` 因此报 `Error opening file for writing`。Tauri 默认模板的

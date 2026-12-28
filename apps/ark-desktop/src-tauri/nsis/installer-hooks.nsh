@@ -9,6 +9,44 @@
 ; files is closed before the copy, and the current binaries are backed up so
 ; .onInstFailed can put them back.
 !include LogicLib.nsh
+!include nsDialogs.nsh
+
+; The hook is included before MUI_LANGUAGE defines LANG_ENGLISH (1033).
+LangString arkUpgradePrompt 1033 "A previous version of $(^Name) is installed. You can update it without uninstalling it first."
+
+; Tauri 2.12 has no reinstall-page hook. Its final SetFocus runs after both
+; buttons have been created, before nsDialogs::Show. Leave other pages alone.
+!define ARK_SetFocus "${NSD_SetFocus}"
+!define /redef NSD_SetFocus "!insertmacro ark_reinstall_focus "
+!macro ark_reinstall_focus CONTROL
+  !if "${__FUNCTION__}" == "PageReinstall"
+    ${If} $R0 = 1
+    ${AndIf} $WixMode != 1
+      ${NSD_SetText} $R1 "$(arkUpgradePrompt)"
+      ${NSD_SetText} $R2 "$(dontUninstall)"
+      ${NSD_SetText} $R3 "$(uninstallBeforeInstalling)"
+      ; PageLeaveReinstall and the click callback use $R2 for uninstall.
+      ; Swap the handles too, so that action follows its label to the bottom.
+      Push $R2
+      StrCpy $R2 $R3
+      Pop $R3
+      ; Respect an explicit uninstall choice when returning with Back.
+      ${If} $ReinstallPageCheck = 1
+        ${NSD_Uncheck} $R3
+        ${NSD_Check} $R2
+        ${ARK_SetFocus} $R2
+      ${Else}
+        ${NSD_Uncheck} $R2
+        ${NSD_Check} $R3
+        ${ARK_SetFocus} $R3
+      ${EndIf}
+    ${Else}
+      ${ARK_SetFocus} ${CONTROL}
+    ${EndIf}
+  !else
+    ${ARK_SetFocus} ${CONTROL}
+  !endif
+!macroend
 
 !macro ark_stop_sidecar
   ${If} ${FileExists} "$INSTDIR\arkd.exe"
