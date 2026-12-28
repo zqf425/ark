@@ -81,16 +81,22 @@ impl ProvisionFlow {
 
     async fn teardown_locked(&self, spec: &ProvisionSpec) -> Result<()> {
         if let Err(err) = self.remove_registration(spec).await {
-            let failed = StoredState {
-                state: ProvisionState::Withdrawing,
-                detail: err.message.clone(),
-            };
-            self.persist(spec, &failed);
-            return Err(err);
+            return Err(self.withdrawal_failed(spec, err));
         }
         self.lock_specs().remove(&spec.plugin_id);
         self.lock_states().remove(&spec.plugin_id);
         Ok(())
+    }
+
+    fn withdrawal_failed(&self, spec: &ProvisionSpec, error: ArkError) -> ArkError {
+        self.persist(
+            spec,
+            &StoredState {
+                state: ProvisionState::Withdrawing,
+                detail: error.message.clone(),
+            },
+        );
+        error
     }
 
     async fn remove_registration(&self, spec: &ProvisionSpec) -> Result<()> {
@@ -148,8 +154,22 @@ impl ProvisionFlow {
         match service
             .upsert_for_plugin(&spec.plugin_id, spec.server_entry())
             .await
-        {
-            Ok(_) => {
+            .and_then(|response| {
+                let id = &spec.section.mcp_server.id;
+                let server = response
+                    .servers
+                    .into_iter()
+                    .find(|server| server.id == *id)
+                    .ok_or_else(|| ArkError::store(format!("missing MCP registration for {id}")))?;
+                // A healthy server may legitimately publish zero tools.
+                if server.enabled && server.connected && server.last_error.is_none() {
+                    return Ok(());
+                }
+                Err(ArkError::store(server.last_error.unwrap_or_else(|| {
+                    format!("MCP server {id} did not connect")
+                })))
+            }) {
+            Ok(()) => {
                 let state = StoredState {
                     state: ProvisionState::Enabled,
                     detail: String::new(),
@@ -163,7 +183,9 @@ impl ProvisionFlow {
                 if self.is_enabled(&spec.plugin_id)
                     || err.detail.as_deref() != Some("mcp_server_owner_conflict")
                 {
-                    self.withdraw(spec).await?;
+                    self.withdraw(spec)
+                        .await
+                        .map_err(|err| self.withdrawal_failed(spec, err))?;
                 }
                 let state = StoredState {
                     state: ProvisionState::Failed,

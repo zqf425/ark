@@ -25,6 +25,8 @@
 
 mod install_copy;
 mod publication;
+mod reconcile;
+mod report;
 
 use self::install_copy::{absolute_existing_dir, copy_into_root};
 use crate::domain::directory::{DirectoryManifest, ProvisionSection};
@@ -36,7 +38,7 @@ use crate::service::directory::{
     read_one, scan, scan_with_disabled, DirectoryPlugin, ScannedPlugin, DISABLED_MARKER,
     MANIFEST_FILE,
 };
-use crate::service::hook_audit::{HookAuditRecord, InMemoryHookAudit};
+use crate::service::hook_audit::InMemoryHookAudit;
 use crate::service::isolation::ScopedHttp;
 use crate::service::plugin::Plugin;
 use crate::service::provision::{OsCommandRunner, ProvisionFlow, ProvisionSpec};
@@ -44,14 +46,12 @@ use crate::service::registry::{
     LoadReport, MemoryPluginDiagnostics, PluginDiagnostic, PluginDiagnosticSink, PluginRegistry,
 };
 use ark_common::{ArkError, Result};
-use ark_contract::{
-    PluginDiagnosticView, PluginEnableRequest, PluginEntry, PluginHostReport, PluginProvisionView,
-};
+use ark_contract::{PluginEnableRequest, PluginHostReport, PluginProvisionView};
 use ark_http::{HttpBus, InMemoryDiagnosticSink};
 use ark_mcp::McpBus;
 use ark_ports::{HttpCapability, McpServerService};
 use async_trait::async_trait;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -439,30 +439,20 @@ impl PluginHost {
         self.refresh().await
     }
 
-    /// Remove a plugin: unregister it, withdraw egress, delete its directory.
-    ///
-    /// Deletion failure is reported, not swallowed. The registration is already
-    /// gone at that point, so the plugin is inactive either way; what a failed
-    /// delete costs is that the next boot will scan the directory again.
+    /// Remove the plugin identified by `plugin_id: &str`. Returns `Result<()>`;
+    /// a failed cleanup leaves the directory disabled for an explicit retry.
     pub async fn uninstall(&self, plugin_id: &str) -> Result<()> {
         let _operation = self.operations.lock().await;
-        let plugin_id = validate_plugin_dir(plugin_id)?.to_string();
-        let directory = self.root.join(&plugin_id);
-        if !directory.is_dir() {
-            return Err(ArkError::not_found(format!(
-                "plugin {plugin_id} is not installed"
-            )));
-        }
-        self.unload(&plugin_id);
-        self.forget_declaration(&plugin_id);
-        // Withdraw what the plugin registered outside its own directory first:
-        // a failure here must not be followed by a silent success.
-        self.provision.teardown(&plugin_id).await?;
-        let target = directory.clone();
+        let directory = self.suspend(plugin_id).await?;
         self.blocking(move || {
-            std::fs::remove_dir_all(&target).map_err(|err| {
+            std::fs::remove_dir_all(&directory).map_err(|err| {
+                // A partial directory deletion may already have removed the marker.
+                if directory.is_dir() {
+                    let _ = mark_disabled(&directory);
+                }
                 ArkError::store(format!(
-                    "plugin {plugin_id} was unloaded but its directory could not be removed: {err}"
+                    "plugin {} was unloaded but its directory could not be removed: {err}",
+                    plugin_id_of(&directory)
                 ))
                 .with_detail("plugin_dir_remove_failed")
             })
@@ -471,31 +461,28 @@ impl PluginHost {
         self.refresh().await
     }
 
-    /// Suspend a plugin without deleting it.
-    ///
-    /// Writes the [`DISABLED_MARKER`] and unloads, so the next boot skips the
-    /// directory instead of trying to start it.
+    /// Suspend the installed `plugin_id: &str` without deleting it.
+    /// Returns `Result<()>` after withdrawing dependent registrations.
     pub async fn deactivate(&self, plugin_id: &str) -> Result<()> {
         let _operation = self.operations.lock().await;
-        let plugin_id = validate_plugin_dir(plugin_id)?.to_string();
-        let directory = self.root.join(&plugin_id);
+        self.suspend(plugin_id).await?;
+        self.refresh().await
+    }
+
+    async fn suspend(&self, plugin_id: &str) -> Result<PathBuf> {
+        let plugin_id = validate_plugin_dir(plugin_id)?;
+        let directory = self.root.join(plugin_id);
         if !directory.is_dir() {
             return Err(ArkError::not_found(format!(
                 "plugin {plugin_id} is not installed"
             )));
         }
-        let marker = directory.join(DISABLED_MARKER);
-        self.blocking(move || {
-            std::fs::write(&marker, b"").map_err(|err| {
-                ArkError::store(format!("cannot write {DISABLED_MARKER}: {err}"))
-                    .with_detail("plugin_marker_write_failed")
-            })
-        })
-        .await?;
-        self.unload(&plugin_id);
-        self.forget_declaration(&plugin_id);
-        self.provision.teardown(&plugin_id).await?;
-        self.refresh().await
+        let target = directory.clone();
+        self.blocking(move || mark_disabled(&target)).await?;
+        self.unload(plugin_id);
+        self.forget_declaration(plugin_id);
+        self.reconcile_loaded(Vec::new()).await?;
+        Ok(directory)
     }
 
     /// Re-enable a suspended plugin and load it now.
@@ -541,7 +528,7 @@ impl PluginHost {
         }
     }
 
-    /// Re-read one plugin directory and register it again.
+    /// Re-register `plugin_id: &str` from its installed directory, returning `Result<()>`.
     ///
     /// Used after editing a manifest on disk. The old registration is dropped
     /// first, so a plugin that fails to reload ends up unloaded rather than
@@ -565,7 +552,7 @@ impl PluginHost {
         self.unload(&plugin_id);
         self.forget_declaration(&plugin_id);
         if let Err(err) = self.register_directory(&directory) {
-            self.refresh().await?;
+            self.reconcile_loaded(vec![plugin_id]).await?;
             return Err(err);
         }
         self.refresh().await
@@ -657,113 +644,6 @@ impl PluginHost {
         Ok(())
     }
 
-    /// Re-derive the running set from what is on disk.
-    ///
-    /// Withdraws plugins whose dependency is gone, starts plugins that became
-    /// loadable, rebuilds the provision declarations from what actually started
-    /// and replaces the report. Every runtime mutation ends here, which is what
-    /// keeps the report and the provision flow from drifting.
-    async fn refresh(&self) -> Result<()> {
-        let root = self.root.clone();
-        let (scanned, scan_diagnostics, _disabled) =
-            self.blocking(move || Ok(scan_with_disabled(&root))).await?;
-        for record in &scan_diagnostics {
-            self.diagnostics.record(record.clone());
-        }
-
-        let (scanned, mut instances) =
-            instantiate_all(scanned, &self.builtins, &self.http, &self.diagnostics);
-        let versions = versions_by_id(&scanned);
-        let plan = plan_local_load(&manifests(&scanned))?;
-        for dropped in &plan.dropped {
-            self.diagnostics.record(drop_diagnostic(dropped, &versions));
-        }
-
-        // 1) Withdraw what is no longer loadable, e.g. a dependency that was
-        //    uninstalled while this plugin kept running.
-        //
-        // The id list is copied out before anything is withdrawn: holding the
-        // registry lock across `unload` would deadlock on the same mutex.
-        let ready: BTreeSet<String> = plan.ready.iter().cloned().collect();
-        let loaded_now: Vec<String> = {
-            let registry = self.lock();
-            registry.loaded_ids()
-        };
-        for plugin_id in loaded_now {
-            if !ready.contains(&plugin_id) {
-                self.unload(&plugin_id);
-                self.forget_declaration(&plugin_id);
-            }
-        }
-
-        // 2) Start what became loadable.
-        let by_id: BTreeMap<&str, &ScannedPlugin> = scanned
-            .iter()
-            .map(|item| (item.manifest.id.as_str(), item))
-            .collect();
-        let mut failed = Vec::new();
-        for plugin_id in &plan.ready {
-            let already_loaded = {
-                let registry = self.lock();
-                registry.is_loaded(plugin_id)
-            };
-            if already_loaded {
-                continue;
-            }
-            let Some(item) = by_id.get(plugin_id.as_str()).copied() else {
-                continue;
-            };
-            let Some(plugin) = instances.remove(plugin_id) else {
-                continue;
-            };
-            if self.register_instance(item, plugin).is_err() {
-                failed.push(plugin_id.clone());
-            }
-        }
-
-        let provision = self.provision.sync(self.provision_specs()).await;
-        let loaded = {
-            let registry = self.lock();
-            registry.loaded_ids()
-        };
-        if let Ok(mut report) = self.report.lock() {
-            report.loaded = loaded;
-            report.failed = failed;
-            report.skipped = Vec::new();
-        }
-        provision
-    }
-
-    /// Rebuild the provision declarations from the plugins that are running.
-    ///
-    /// A plugin that did not start contributes nothing, so its `provision`
-    /// section stays inert instead of offering an enable flow for a plugin that
-    /// is not there.
-    fn provision_specs(&self) -> Vec<ProvisionSpec> {
-        let loaded = self.lock().loaded_ids();
-        match self.declarations.lock() {
-            Ok(map) => map
-                .iter()
-                .filter(|(id, _)| loaded.contains(id))
-                .filter_map(|(plugin_id, section)| {
-                    section.clone().map(|section| ProvisionSpec {
-                        plugin_id: plugin_id.clone(),
-                        plugin_dir: self.root.join(plugin_id),
-                        section,
-                    })
-                })
-                .collect(),
-            Err(_) => Vec::new(),
-        }
-    }
-
-    /// Drop the remembered declaration for an id.
-    fn forget_declaration(&self, plugin_id: &str) {
-        if let Ok(mut map) = self.declarations.lock() {
-            map.remove(plugin_id);
-        }
-    }
-
     /// Run blocking filesystem work off the runtime workers.
     async fn blocking<T, F>(&self, job: F) -> Result<T>
     where
@@ -789,109 +669,6 @@ impl PluginHost {
             ArkError::not_found(format!("plugin {plugin_id} is not loaded"))
                 .with_detail("plugin_not_loaded"),
         )
-    }
-
-    /// `GET /v1/runtime/plugins`.
-    ///
-    /// Contributions are read from the handles the plugin still owns, so an
-    /// unloaded plugin cannot appear here with a stale page or tool.
-    pub fn host_report(&self) -> PluginHostReport {
-        let registry = self.lock();
-        let plugins = registry
-            .loaded_ids()
-            .into_iter()
-            .filter_map(|id| self.entry(&registry, &id))
-            .collect();
-        drop(registry);
-        let report = self.report();
-        PluginHostReport {
-            plugins,
-            failed: report.failed,
-            skipped: report.skipped,
-            diagnostics: self
-                .diagnostics
-                .records()
-                .into_iter()
-                .map(|record| PluginDiagnosticView {
-                    kind: record.kind,
-                    plugin_id: record.plugin_id,
-                    version: record.version,
-                    detail: record.detail,
-                })
-                .collect(),
-            http_denials: self.http_denials(),
-            hook_audit: self
-                .hook_audit
-                .records()
-                .into_iter()
-                .map(hook_audit_view)
-                .collect(),
-            disabled: self.disabled_ids(),
-        }
-    }
-
-    /// The audit sink the hook broker writes into. Host-only: a plugin can read
-    /// its own decisions on the wire report, never write the audit log.
-    pub fn hook_audit_sink(&self) -> Arc<InMemoryHookAudit> {
-        Arc::clone(&self.hook_audit)
-    }
-
-    /// Refused outbound requests, newest last.
-    ///
-    /// Only denials are exported: successful spans are ordinary telemetry and
-    /// would bury the one record an operator actually needs.
-    fn http_denials(&self) -> Vec<PluginDiagnosticView> {
-        self.http_diagnostics
-            .records()
-            .into_iter()
-            .filter(|record| record.kind == "http_denied")
-            .map(|record| PluginDiagnosticView {
-                kind: record.kind,
-                plugin_id: record.plugin_id,
-                version: String::new(),
-                detail: match record.reason {
-                    Some(reason) => format!(
-                        "{} {}: {}",
-                        reason.as_str(),
-                        record.redacted_url,
-                        record.detail.unwrap_or_default()
-                    ),
-                    None => record.detail.unwrap_or_default(),
-                },
-            })
-            .collect()
-    }
-
-    /// One report row, or `None` when the manifest vanished from the registry.
-    fn entry(&self, registry: &PluginRegistry, plugin_id: &str) -> Option<PluginEntry> {
-        let manifest = registry.manifest(plugin_id)?;
-        let registration = registry.registration(plugin_id);
-        Some(PluginEntry {
-            id: manifest.id.clone(),
-            version: manifest.version.to_string(),
-            kind: manifest.kind.as_str().to_string(),
-            capabilities: manifest.capabilities.clone(),
-            pages: registration.map(|r| r.page_ids()).unwrap_or_default(),
-            panels: registration.map(|r| r.panel_ids()).unwrap_or_default(),
-            tools: self.published_tools(&manifest.id),
-            // The declared request, not the grant: a user reads here what the
-            // plugin asked for (requirements/plugin-hook-bus.md, 权限与安全).
-            hook_points: manifest.hook_points(),
-            provision: self.provision.status(&manifest.id),
-        })
-    }
-
-    /// Qualified tool names the bus actually serves for `plugin_id`.
-    fn published_tools(&self, plugin_id: &str) -> Vec<String> {
-        let Some(mcp) = self.mcp.as_ref() else {
-            return Vec::new();
-        };
-        mcp.catalog()
-            .tools
-            .into_iter()
-            .filter(|spec| spec.plugin_id == plugin_id)
-            .map(|spec| ark_mcp::qualify(&spec.plugin_id, &spec.tool))
-            .collect()
     }
 
     fn lock(&self) -> MutexGuard<'_, PluginRegistry> {
@@ -951,15 +728,19 @@ impl ark_ports::PluginHostService for PluginHost {
     }
 }
 
-/// Fold one audit record into its wire view.
-fn hook_audit_view(record: HookAuditRecord) -> ark_contract::HookAuditView {
-    ark_contract::HookAuditView {
-        kind: record.kind,
-        plugin_id: record.plugin_id,
-        hook_point: record.hook_point,
-        decision: record.decision,
-        detail: record.detail,
-        duration_ms: record.duration_ms,
+fn mark_disabled(directory: &Path) -> Result<()> {
+    let marker = directory.join(DISABLED_MARKER);
+    match std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&marker)
+    {
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists && marker.is_file() => Ok(()),
+        Err(err) => Err(
+            ArkError::store(format!("cannot write {DISABLED_MARKER}: {err}"))
+                .with_detail("plugin_marker_write_failed"),
+        ),
     }
 }
 
