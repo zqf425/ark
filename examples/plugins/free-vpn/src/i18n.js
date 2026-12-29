@@ -22,6 +22,7 @@ const labels = {
   denied: ['操作未获授权。', 'Permission declined.'],
   failedRun: ['检索未完成。请稍后重试，或补充公开来源。', 'Search failed. Try again later or add a public source.'],
   fallback: ['搜索未找到符合条件的节点，已尝试授权的备用公开订阅。', 'No matching search results. Tried the authorized fallback subscription.'],
+  fallbackAfterFailure: ['搜索失败，已尝试读取授权的备用公开订阅。', 'Search failed. Tried the authorized fallback subscription.'],
   partial: ['搜索失败，已单独处理补充来源。', 'Search failed. Only the supplied source was processed.'],
   limit: ['结果较多，仅保留前 600 个不同节点。', 'Only the first 600 unique nodes were retained.'],
   tabs: ['查看结果', 'View results'],

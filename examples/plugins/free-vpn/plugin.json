@@ -1,6 +1,6 @@
 {
   "id": "ark.plugins.free-vpn",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "kind": "ui_page",
   "capabilities": [
     "ui_page"

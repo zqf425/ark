@@ -146,7 +146,7 @@ function updateResults(summary) {
     [row.host, t(row.status), row.count, row.rejected]))
   const warnings = []
   if (result.limited) warnings.push(t('limit'))
-  if (result.usedFallback) warnings.push(t('fallback'))
+  if (result.usedFallback) warnings.push(t(result.searchFailed ? 'fallbackAfterFailure' : 'fallback'))
   else if (result.searchFailed) warnings.push(t('partial'))
   notice(warnings.join(' '))
 }
