@@ -38,7 +38,8 @@ unsubscribe()
 ```
 
 - 在按钮处理器中启动任务。操作名对应 `agent.actions[].id`，提示词取自同一声明的包内 Markdown。
-  input 必须是 JSON 对象。声明 web_search 时输入需有不超过 256 个字符的 query。宿主在执行前展示应用和输入并确认。
+  `input` 必须是 JSON 对象。授权前，宿主拒绝序列化后超过 4,096 个 UTF-16 代码单元或 8,192 个 UTF-8 字节的输入。
+  声明 web_search 时输入需有不超过 256 个字符的 query。校验通过后，宿主展示应用和输入并请求用户确认。
   工作中可以调用 `task.cancel()`。每个任务只保留最新快照，页面展示阶段和终态，不需要合并增量文本。
 - `sources` 含标题、域名和 source_ref。声明 `network.readPublicSources` 后，
   `client.sources.inspect(ref)` 返回正文 content 和新引用 links，`read(ref)` 只返回正文。

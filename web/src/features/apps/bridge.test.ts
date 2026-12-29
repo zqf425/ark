@@ -57,6 +57,23 @@ describe('isolated SDK bridge', () => {
     expect(api.readSource).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['UTF-8 bytes', '测'.repeat(2727)],
+    ['UTF-16 code units', 'a'.repeat(4085)]
+  ])('checks serialized agent input in %s before authorization', async (_, text) => {
+    const { call, ui } = bridge(['agent.run'])
+    // The JSON object itself contributes 11 bytes and 11 UTF-16 code units.
+    const run = (value: string) => call('agent.run', { action: 'discover', input: { text: value } })
+    ui.ask.mockResolvedValue(false)
+    expect(await run(text + 'a')).toMatchObject({
+      code: 'invalid', error: ui.t('apps.inputTooLong')
+    })
+    expect(ui.ask).not.toHaveBeenCalled()
+    expect(await run(text)).toMatchObject({ code: 'denied' })
+    expect(ui.ask).toHaveBeenCalledOnce()
+    expect(api.runAction).not.toHaveBeenCalled()
+  })
+
   it('requires confirmation of the exact action/input and never forwards an iframe session or task ID', async () => {
     const { call, ui, postMessage } = bridge(['agent.run'])
     const args = { action: 'discover', input: { query: 'test' }, instance: 'fake', task_id: 'fake' }

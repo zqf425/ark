@@ -13,6 +13,10 @@ export const APP_MESSAGES = {
   'apps.noAccess': ['此操作未获授权。', 'Permission was denied.'],
   'apps.requestFailed': ['应用请求失败，请稍后重试。', 'App request failed. Try again later.'],
   'apps.invalid': ['请求格式不正确或内容超过限制。', 'Invalid request or content exceeds the limit.'],
+  'apps.inputTooLong': [
+    '任务输入过长，请缩短后重试。输入 JSON 最多为 4,096 个 UTF-16 代码单元和 8,192 个 UTF-8 字节。',
+    'Shorten the task input and try again. The input JSON must fit within both 4,096 UTF-16 code units and 8,192 UTF-8 bytes.'
+  ],
   'apps.allow': ['允许本次操作', 'Allow once'],
   'apps.stop': ['取消任务', 'Cancel task'],
   'apps.run': ['允许应用运行 Agent 任务？', 'Allow this app to run an agent task?'],

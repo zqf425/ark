@@ -116,7 +116,11 @@ function jobs(ctx: Context) {
     const action = args.action
     if (active || typeof action !== 'string' || !view.actions.includes(action)) throw denied(t)
     const input = JSON.stringify(object(args.input ?? {}))
-    if (input.length > 4096 || /[\u202a-\u202e\u2066-\u2069]/.test(input)) throw new TypeError()
+    // Bound the confirmation text and match Session::start's UTF-8 budget.
+    if (input.length > 4096 || new TextEncoder().encode(input).byteLength > 8192) {
+      throw new Rejected('invalid', t('apps.inputTooLong'))
+    }
+    if (/[\u202a-\u202e\u2066-\u2069]/.test(input)) throw new TypeError()
     const url = args.fallbackUrl === undefined ? undefined : validatedUrl(args.fallbackUrl)
     if (url) {
       requirePermission(view, 'network.readPublicSources', t)
