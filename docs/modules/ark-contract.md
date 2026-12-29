@@ -239,3 +239,11 @@ TurnRequest.request_id 为可选的 UUID。旧客户端省略时沿用原启动�
 PageSpec 新增可选 title_en，原有 title 仍为回退标题。apps.rs 定义页面视图、会话、
 任务请求、可替换任务快照、来源引用、来源读取请求和正文响应，均由 ts_export 导出。
 应用会话和来源 ID 由宿主生成，页面不持有运行时访问令牌。
+
+## 插件版本切换与卸载（当前实现）
+
+[版本切换](../requirements/plugin-upgrade.md)的预览请求复用 `PluginInstallRequest.source_path`。
+`plugin_upgrade.rs` 的 `PluginUpgradePreview` 返回插件 ID、当前与目标版本、权限增减、停用状态、
+`PluginUpgradeKind`（`upgrade`、`reinstall`、`downgrade`）和 `RunId` 类型的单次票据。
+`PluginUpgradeRequest` 只含 `ticket`、`confirm` 和 `accept_permissions`。卸载查询参数
+`PluginUninstallOptions.delete_data` 默认 `false`。这些类型随 `ts_export` 导出。

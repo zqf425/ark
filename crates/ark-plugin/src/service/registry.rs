@@ -119,6 +119,7 @@ impl LoadReport {
 struct PluginRecord {
     manifest: PluginManifest,
     registration: Registration,
+    _file_lease: super::isolation::FileLease,
 }
 
 /// The registry owns every plugin's registration handle, so dropping the
@@ -231,6 +232,7 @@ impl PluginRegistry {
         Ok(PluginRecord {
             manifest,
             registration,
+            _file_lease: ctx.file_lease,
         })
     }
 
@@ -249,6 +251,23 @@ impl PluginRegistry {
         ));
         unusable.insert(manifest.id.clone());
         report.skipped.push(manifest.id.clone());
+    }
+
+    /// The separator cannot occur in an ID, even when one plugin name is
+    /// a dotted prefix of another. Only erase state after successful removal.
+    pub(super) fn clear_private_data(&self, id: &str) -> Result<()> {
+        let prefix = format!("{id}::");
+        self.handles
+            .cfg_store
+            .lock()
+            .map_err(|_| ArkError::internal("config store poisoned"))?
+            .retain(|key, _| !key.starts_with(&prefix));
+        self.handles
+            .kv_store
+            .lock()
+            .map_err(|_| ArkError::internal("kv store poisoned"))?
+            .retain(|key, _| !key.starts_with(&prefix));
+        self.handles.vault.clear_owner(id)
     }
 
     /// Loaded plugin ids, in id order.

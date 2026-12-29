@@ -85,8 +85,11 @@ durable inbox 的方法契约: `persist_inbound_batch` 对整批消息做一次�
 - `MemoryService` 管理用户明确维护的跨会话长期偏好/事实。未注入的构建必须让 HTTP 层返回结构化
   `runtime_unavailable`，不得返回伪造的空成功结果。
 - `PluginHostService`（`base.rs`）由组合根经 `BaseServices::plugins` 注入。`report` 查询宿主报告，
-  `install`、`uninstall`、`reload`、`activate`、`deactivate` 变更[目录插件](../requirements/plugin-installation.md)
-  并返回全量报告。`provision_status` 和 `enable` 单独管理插件声明的[外部工具](../requirements/plugin-provisioning.md)。
+  `install`、`reload`、`activate`、`deactivate` 操作[目录插件](../requirements/plugin-installation.md)。
+  `preview_upgrade` 接收插件 ID 和目录，返回 `PluginUpgradePreview`。`upgrade` 只接受 ID 和
+  已确认的 `PluginUpgradeRequest`。`uninstall_with_options` 使用 `PluginUninstallOptions`，
+  兼容入口 `uninstall` 默认保留私有数据。以上变更操作均返回完整 `PluginHostReport`。
+  `provision_status` 和 `enable` 单独管理插件声明的[外部工具](../requirements/plugin-provisioning.md)。
   `ark-server` 只通过端口转发。未注入服务时 HTTP 返回 `runtime_unavailable`，已装配但无插件时返回空列表。
   报告中的贡献项从所属总线读取。
 - `TitleModel` 已删除：会话标题改为首轮启动时从首条消息开头截断（策略归 `ark-server`，见

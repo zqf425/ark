@@ -23,13 +23,16 @@
 //! plugin whose dependency was uninstalled is withdrawn, and one that was
 //! skipped because a dependency was missing starts once that dependency arrives.
 
+mod install;
 mod install_copy;
+mod package_swap;
 mod publication;
 mod reconcile;
 mod report;
+mod upgrade;
 
 use self::install_copy::{absolute_existing_dir, copy_into_root};
-use crate::domain::directory::{DirectoryManifest, ProvisionSection};
+use crate::domain::directory::DirectoryManifest;
 use crate::domain::isolation::{plan_local_load, PluginDrop};
 use crate::domain::manifest::PluginManifest;
 use crate::service::builtin::{verify_declaration, BuiltinPlugins};
@@ -59,6 +62,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 pub struct PluginHost {
     registry: Mutex<PluginRegistry>,
     operations: tokio::sync::Mutex<()>,
+    previews: upgrade::Previews,
+    recovery: Mutex<std::collections::BTreeSet<String>>,
     publication: publication::Publication,
     diagnostics: Arc<MemoryPluginDiagnostics>,
     http_diagnostics: Arc<InMemoryDiagnosticSink>,
@@ -73,12 +78,12 @@ pub struct PluginHost {
     provision: ProvisionFlow,
     report: Mutex<LoadReport>,
     root: PathBuf,
-    /// `provision` declarations of the plugins that are running, by id.
+    /// Exact declarations used for registration, including application grants.
     ///
     /// Kept apart from the registry because the report and the provision flow
     /// both need to know what a *running* plugin declared, and a plugin that
     /// did not start must contribute nothing.
-    declarations: Mutex<BTreeMap<String, Option<ProvisionSection>>>,
+    declarations: Mutex<BTreeMap<String, DirectoryManifest>>,
     /// Implementations the composition root compiled in, by plugin id.
     builtins: BuiltinPlugins,
 }
@@ -110,11 +115,8 @@ pub fn load_host(
     http_diagnostics: Arc<InMemoryDiagnosticSink>,
     builtins: BuiltinPlugins,
 ) -> Result<PluginHost> {
-    let (scanned, scan_diagnostics) = scan(root);
     let diagnostics_sink = Arc::new(MemoryPluginDiagnostics::new());
-    for record in &scan_diagnostics {
-        diagnostics_sink.record(record.clone());
-    }
+    let (scanned, blocked) = reconcile::initial_scan(root, diagnostics_sink.as_ref())?;
 
     // A directory plugin is declarative: it has no code to receive a hook
     // callback, so a `hooks` section cannot be honoured and the plugin is
@@ -132,16 +134,13 @@ pub fn load_host(
     let ready = prepare_egress(&http, &scanned, &plan.ready)?;
 
     let mut instances = instances;
-    let mut declarations: BTreeMap<String, Option<ProvisionSection>> = BTreeMap::new();
+    let mut declarations: BTreeMap<String, DirectoryManifest> = BTreeMap::new();
     let mut plugins: Vec<Arc<dyn Plugin>> = Vec::with_capacity(ready.len());
     for item in &ready {
         let Some(plugin) = instances.remove(&item.manifest.id) else {
             continue;
         };
-        declarations.insert(
-            item.manifest.id.clone(),
-            item.declarations.provision.clone(),
-        );
+        declarations.insert(item.manifest.id.clone(), item.declarations.clone());
         plugins.push(plugin);
     }
 
@@ -157,6 +156,8 @@ pub fn load_host(
     let host = PluginHost {
         registry: Mutex::new(registry),
         operations: tokio::sync::Mutex::new(()),
+        previews: upgrade::Previews::default(),
+        recovery: Mutex::new(blocked),
         publication: publication::Publication::default(),
         diagnostics: diagnostics_sink,
         http_diagnostics,
@@ -366,6 +367,7 @@ impl PluginHost {
     /// Unload one plugin now: pages, panels, tools, visibility and egress all
     /// go away.
     pub fn unload(&self, plugin_id: &str) -> bool {
+        self.previews.discard(plugin_id);
         let mut registry = self.lock();
         self.publication.withdraw(plugin_id);
         let removed = registry.unload(plugin_id);
@@ -378,91 +380,6 @@ impl PluginHost {
         removed
     }
 
-    /// Install a plugin directory that already exists on this machine.
-    ///
-    /// The source is **copied** to `<root>/<id>`, never moved or symlinked: the
-    /// source is usually the user's own working copy, and a symlink would make
-    /// the plugin root depend on an external path staying alive.
-    ///
-    /// No integrity check is performed (requirements/plugin-installation.md §5):
-    /// the caller is trusted to point at a directory the user chose. What *is*
-    /// enforced is everything the loader already enforces — the manifest must
-    /// parse and validate, and the directory name must equal the manifest id,
-    /// because the directory name is the plugin's file root.
-    pub async fn install(&self, source_path: &Path) -> Result<()> {
-        let _operation = self.operations.lock().await;
-        let source = absolute_existing_dir(source_path)?;
-        // Read before copying: a directory without a valid manifest must not
-        // leave a half-installed folder behind.
-        let manifest_path = source.join(MANIFEST_FILE);
-        let raw = self
-            .blocking(move || {
-                std::fs::read_to_string(&manifest_path).map_err(|err| {
-                    ArkError::validation(format!("cannot read {}: {err}", manifest_path.display()))
-                        .with_detail("plugin_manifest_unreadable")
-                })
-            })
-            .await?;
-        let declarations: DirectoryManifest = serde_json::from_str(&raw).map_err(|err| {
-            ArkError::validation(format!("plugin.json is not valid JSON: {err}"))
-                .with_detail("plugin_manifest_invalid")
-        })?;
-        let manifest = declarations.to_manifest()?;
-        let already_loaded = {
-            let registry = self.lock();
-            registry.is_loaded(&manifest.id)
-        };
-        if already_loaded {
-            return Err(
-                ArkError::conflict(format!("plugin {} is already loaded", manifest.id))
-                    .with_detail("plugin_already_loaded"),
-            );
-        }
-
-        let root = self.root.clone();
-        let plugin_id = manifest.id.clone();
-        let destination = self
-            .blocking(move || copy_into_root(&source, &root, &plugin_id))
-            .await?;
-        if let Err(err) = self.register_directory(&destination) {
-            // Roll back the copy: a plugin that cannot start must not leave a
-            // directory that the next boot would retry forever.
-            let target = destination.clone();
-            let _ = self
-                .blocking(move || {
-                    std::fs::remove_dir_all(&target).map_err(|err| {
-                        ArkError::store(format!("cannot remove {}: {err}", target.display()))
-                            .with_detail("plugin_dir_remove_failed")
-                    })
-                })
-                .await;
-            return Err(err);
-        }
-        self.refresh().await
-    }
-
-    /// Remove the plugin identified by `plugin_id: &str`. Returns `Result<()>`;
-    /// a failed cleanup leaves the directory disabled for an explicit retry.
-    pub async fn uninstall(&self, plugin_id: &str) -> Result<()> {
-        let _operation = self.operations.lock().await;
-        let directory = self.suspend(plugin_id).await?;
-        self.blocking(move || {
-            std::fs::remove_dir_all(&directory).map_err(|err| {
-                // A partial directory deletion may already have removed the marker.
-                if directory.is_dir() {
-                    let _ = mark_disabled(&directory);
-                }
-                ArkError::store(format!(
-                    "plugin {} was unloaded but its directory could not be removed: {err}",
-                    plugin_id_of(&directory)
-                ))
-                .with_detail("plugin_dir_remove_failed")
-            })
-        })
-        .await?;
-        self.refresh().await
-    }
-
     /// Suspend the installed `plugin_id: &str` without deleting it.
     /// Returns `Result<()>` after withdrawing dependent registrations.
     pub async fn deactivate(&self, plugin_id: &str) -> Result<()> {
@@ -473,6 +390,7 @@ impl PluginHost {
 
     async fn suspend(&self, plugin_id: &str) -> Result<PathBuf> {
         let plugin_id = validate_plugin_dir(plugin_id)?;
+        self.check_recovery(plugin_id)?;
         let directory = self.root.join(plugin_id);
         if !directory.is_dir() {
             return Err(ArkError::not_found(format!(
@@ -491,6 +409,7 @@ impl PluginHost {
     pub async fn activate(&self, plugin_id: &str) -> Result<()> {
         let _operation = self.operations.lock().await;
         let plugin_id = validate_plugin_dir(plugin_id)?.to_string();
+        self.check_recovery(&plugin_id)?;
         let directory = self.root.join(&plugin_id);
         if !directory.is_dir() {
             return Err(ArkError::not_found(format!(
@@ -499,6 +418,7 @@ impl PluginHost {
         }
         let marker = directory.join(DISABLED_MARKER);
         let had_marker = marker.is_file();
+        self.previews.discard(&plugin_id);
         if had_marker {
             let target = marker.clone();
             self.blocking(move || {
@@ -538,6 +458,7 @@ impl PluginHost {
     pub async fn reload(&self, plugin_id: &str) -> Result<()> {
         let _operation = self.operations.lock().await;
         let plugin_id = validate_plugin_dir(plugin_id)?.to_string();
+        self.check_recovery(&plugin_id)?;
         let directory = self.root.join(&plugin_id);
         if !directory.is_dir() {
             return Err(ArkError::not_found(format!(
@@ -568,6 +489,7 @@ impl PluginHost {
         let mut ids: Vec<String> = entries
             .flatten()
             .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+            .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
             .filter(|entry| entry.path().join(DISABLED_MARKER).is_file())
             .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
             .collect();
@@ -612,6 +534,7 @@ impl PluginHost {
     /// plugin that does not start keeps neither an allowlist entry nor the MCP
     /// visibility it declared on the way in.
     fn register_instance(&self, item: &ScannedPlugin, plugin: Arc<dyn Plugin>) -> Result<()> {
+        self.check_recovery(&item.manifest.id)?;
         let mut registry = self.lock();
         if registry.is_loaded(&item.manifest.id) {
             return Err(ArkError::conflict(format!(
@@ -638,10 +561,7 @@ impl PluginHost {
         }
         drop(registry);
         if let Ok(mut map) = self.declarations.lock() {
-            map.insert(
-                item.manifest.id.clone(),
-                item.declarations.provision.clone(),
-            );
+            map.insert(item.manifest.id.clone(), item.declarations.clone());
         }
         Ok(())
     }
@@ -718,7 +638,7 @@ impl ark_ports::PluginHostService for PluginHost {
         self.provision.enable(plugin_id, request).await
     }
 
-    // The five install operations answer with the whole report rather than one
+    // Directory operations answer with the whole report rather than one
     // entry: they re-plan the topology, and only the full report can say what
     // that changed.
     async fn install(&self, source_path: &std::path::Path) -> Result<PluginHostReport> {
@@ -726,8 +646,29 @@ impl ark_ports::PluginHostService for PluginHost {
         Ok(self.host_report())
     }
 
-    async fn uninstall(&self, plugin_id: &str) -> Result<PluginHostReport> {
-        PluginHost::uninstall(self, plugin_id).await?;
+    async fn preview_upgrade(
+        &self,
+        plugin_id: &str,
+        source: &Path,
+    ) -> Result<ark_contract::PluginUpgradePreview> {
+        self.preview_package(plugin_id, source).await
+    }
+
+    async fn upgrade(
+        &self,
+        plugin_id: &str,
+        request: ark_contract::PluginUpgradeRequest,
+    ) -> Result<PluginHostReport> {
+        self.confirm_package(plugin_id, request).await?;
+        Ok(self.host_report())
+    }
+
+    async fn uninstall_with_options(
+        &self,
+        plugin_id: &str,
+        options: ark_contract::PluginUninstallOptions,
+    ) -> Result<PluginHostReport> {
+        self.remove_package(plugin_id, options.delete_data).await?;
         Ok(self.host_report())
     }
 

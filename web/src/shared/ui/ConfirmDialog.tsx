@@ -11,7 +11,8 @@
  * Escape listener may be stacked on top (design §7.10.2). Initial focus lands
  * on the cancel button so a bare Enter never confirms a destructive action.
  */
-import { Button } from './Button'
+import type { ReactNode } from 'react'
+import { Button, type ButtonProps } from './Button'
 import { useDialogFocus } from './focus'
 import './confirm.css'
 
@@ -24,12 +25,17 @@ export type ConfirmDialogProps = {
   cancelLabel: string
   /** Optional longer body under the title. */
   detail?: string
+  children?: ReactNode
+  confirmDisabled?: boolean
+  confirmVariant?: ButtonProps['variant']
   /** Called with the user's choice; the dialog unmounts afterwards. */
   onResolve: (confirmed: boolean) => void
 }
 
 /** Modal confirm surface where every dismissal path but the confirm button cancels. */
-export function ConfirmDialog({ title, confirmLabel, cancelLabel, detail, onResolve }: ConfirmDialogProps): JSX.Element {
+export function ConfirmDialog({
+  title, confirmLabel, cancelLabel, detail, children, confirmDisabled = false, confirmVariant = 'danger', onResolve
+}: ConfirmDialogProps): JSX.Element {
   const cancel = (): void => onResolve(false)
   const dialog = useDialogFocus(true, cancel)
   return (
@@ -38,9 +44,10 @@ export function ConfirmDialog({ title, confirmLabel, cancelLabel, detail, onReso
       <div ref={dialog.ref} tabIndex={-1} onKeyDown={dialog.onKeyDown} className="ark-confirmdialog__panel" role="dialog" aria-modal="true" aria-label={title}>
         <strong className="ark-confirmdialog__title">{title}</strong>
         {detail ? <p className="ark-confirmdialog__detail">{detail}</p> : null}
+        {children}
         <div className="ark-confirmdialog__actions">
           <Button data-autofocus variant="ghost" size="sm" onClick={cancel}>{cancelLabel}</Button>
-          <Button variant="danger" size="sm" onClick={() => onResolve(true)}>{confirmLabel}</Button>
+          <Button variant={confirmVariant} size="sm" disabled={confirmDisabled} onClick={() => onResolve(true)}>{confirmLabel}</Button>
         </div>
       </div>
     </div>

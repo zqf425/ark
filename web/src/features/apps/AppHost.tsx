@@ -2,22 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { removeTokenFromFrameBase } from '../../shared/api/client'
 import { describeError } from '../../shared/api/error-describe'
 import type { PageSpec, PluginAppView } from '../../shared/contracts'
-import { useI18n, type MessageKey } from '../../shared/i18n'
+import { useI18n } from '../../shared/i18n'
 import { Button, ConfirmDialog, EmptyState, Icon, useToast } from '../../shared/ui'
 import { refreshCapabilities } from '../runtime'
 import { useViewStore } from '../shell'
 import { closeApp, openApp } from './api/apps-api'
 import { connectApp } from './bridge'
-import { pageTitle } from './catalog'
+import { pageTitle, permissionNames } from './catalog'
 import './apps.css'
-
-const permissionNames = new Map<string, MessageKey>([
-  ['agent.run', 'apps.perm.agent'],
-  ['network.readPublicSources', 'apps.perm.sources'],
-  ['storage.private', 'apps.perm.storage'],
-  ['files.export', 'apps.perm.files'],
-  ['clipboard.write', 'apps.perm.clipboard']
-])
 
 // The first policy permits only the trusted bootstrap. The second policy is
 // applied before the frame receives the bundle, revoking the bootstrap URL.

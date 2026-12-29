@@ -229,7 +229,12 @@
   限时、限体积和元数据规范化留在 `ark-llm` / `ark-provider`。
 - `GET /v1/runtime/plugins` 只转发 `BaseServices::plugins`（`PluginHostService::report`）的
   `PluginHostReport`；handler 不读插件 registry、不重新解释字段。插件服务未装配时返回
-  `runtime_unavailable`/503，因为空列表会与“确实没有插件”混淆。该报告只读。安装、重载和启停通过各自的插件生命周期路由完成。
+  `runtime_unavailable`/503，因为空列表会与“确实没有插件”混淆。该报告只读。
+- [插件生命周期](../requirements/plugin-installation.md)路由受运行时鉴权保护。
+  `POST /v1/runtime/plugins/{id}/upgrade/preview` 返回禁止缓存的预览。
+  安装、卸载和 `POST /v1/runtime/plugins/{id}/upgrade` 通过独立 Tokio 任务调用宿主，即使请求方断开连接，
+  已启动的切换或回滚仍可继续。`DELETE /v1/runtime/plugins/{id}` 将查询参数转给
+  `uninstall_with_options`，省略 `delete_data` 时保留数据。权限差异、版本判断和目录事务均归宿主。
 - `GET /v1/runtime/capabilities` 返回 `ark-contract` 的 `CapabilitiesResponse`。能力按宿主归属分别派生：
   `tool` 来自工具注册表、`model_provider` 来自 provider 表（handler 合成），`ui_page`/`ui_panel` 来自
   `BaseServices::ui` 的注册结果。handler 与组合根都不得保留平行能力清单或第二份导航表。未装配

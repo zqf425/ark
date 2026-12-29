@@ -9,7 +9,7 @@ export const SETTINGS_PLUGINS_MESSAGES = {
   'settings.plugins.capabilityCatalog': ['注册页面 {pages} 个，面板 {panels} 个。', '{pages} page(s) and {panels} panel(s) registered.'],
 
   'settings.plugins.title': ['插件', 'Plugins'],
-  'settings.plugins.desc': ['查看插件提供的页面、面板和工具，或重载、停用和卸载插件。', 'View plugin pages, panels and tools. Reload, deactivate or uninstall a plugin here.'],
+  'settings.plugins.desc': ['打开应用，或展开插件查看工具、升级、重载、停用和卸载。', 'Open an app or expand a plugin to inspect its tools, upgrade, reload, deactivate or uninstall it.'],
   'settings.plugins.loadFailed': ['读取失败', 'Failed to load'],
   'settings.plugins.empty': ['当前没有已加载插件。', 'No plugins are loaded.'],
   'settings.plugins.brokenTitle': ['存在加载异常的插件', 'Some plugins failed to load'],
@@ -52,6 +52,61 @@ export const SETTINGS_PLUGINS_MESSAGES = {
   'settings.plugins.install.done': ['已安装插件 {id}。', 'Installed plugin {id}.'],
   'settings.plugins.install.failed': ['安装失败', 'Install failed'],
   'settings.plugins.install.noPath': ['请先填写插件目录。', 'Enter a plugin directory first.'],
+  'settings.plugins.install.exists': [
+    '已安装同 ID 的插件。请在下方对应插件卡片中选择「升级」，再选择新包目录。',
+    'This plugin ID is already installed. Choose Upgrade on its card below and select the new package folder.'
+  ],
+  'settings.plugins.install.browse': ['选择目录', 'Choose folder'],
+  'settings.plugins.action.open': ['打开 {title}', 'Open {title}'],
+  'settings.plugins.action.upgrade': ['升级', 'Upgrade'],
+  'settings.plugins.upgrade.choose': ['更新插件 {id}', 'Update {id}'],
+  'settings.plugins.upgrade.path': ['新插件包目录', 'New package folder'],
+  'settings.plugins.upgrade.hint': [
+    '选择同一插件的新包目录。先检查版本和权限，确认后才会替换已安装的文件。',
+    'Select a package for the same plugin. Review its version and permissions before replacing the installed files.'
+  ],
+  'settings.plugins.upgrade.preview': ['检查新包', 'Review package'],
+  'settings.plugins.upgrade.previewFailed': ['无法检查新包', 'Could not inspect package'],
+  'settings.plugins.upgrade.confirm': ['确认升级', 'Confirm upgrade'],
+  'settings.plugins.reinstall.confirm': ['确认同版本重装', 'Confirm reinstall'],
+  'settings.plugins.downgrade.confirm': ['确认降级', 'Confirm downgrade'],
+  'settings.plugins.upgrade.done': ['已将 {id} 升级至 {version}。', 'Upgraded {id} to {version}.'],
+  'settings.plugins.reinstall.done': ['已重新安装 {id} {version}。', 'Reinstalled {id} {version}.'],
+  'settings.plugins.downgrade.done': ['已将 {id} 降级至 {version}。', 'Downgraded {id} to {version}.'],
+  'settings.plugins.upgrade.current': ['已安装版本', 'Installed version'],
+  'settings.plugins.upgrade.target': ['目标版本', 'Target version'],
+  'settings.plugins.upgrade.added': ['新增权限', 'Added permissions'],
+  'settings.plugins.upgrade.removed': ['移除权限', 'Removed permissions'],
+  'settings.plugins.grant.page': ['添加应用页面', 'Add an app page'],
+  'settings.plugins.grant.panel': ['添加界面面板', 'Add a panel'],
+  'settings.plugins.grant.tool': ['注册工具', 'Register tools'],
+  'settings.plugins.grant.capability': ['注册平台能力', 'Register a platform capability'],
+  'settings.plugins.grant.action': ['添加 Agent 操作', 'Add an agent action'],
+  'settings.plugins.grant.agentTool': ['允许 Agent 调用工具', 'Allow the agent to use a tool'],
+  'settings.plugins.grant.search': ['允许 Agent 联网搜索', 'Allow the agent to search the web'],
+  'settings.plugins.grant.domain': ['允许访问域名', 'Allow requests to a domain'],
+  'settings.plugins.grant.httpTool': ['通过工具发起网络请求', 'Send network requests through a tool'],
+  'settings.plugins.grant.httpRequest': ['更改工具发出的网络请求', 'Change the request made by a tool'],
+  'settings.plugins.grant.credential': ['请求时使用托管凭据', 'Use a managed credential for requests'],
+  'settings.plugins.grant.consume': ['调用 MCP 工具', 'Call MCP tools'],
+  'settings.plugins.grant.expose': ['发布 MCP 工具', 'Publish MCP tools'],
+  'settings.plugins.grant.commands': ['启用时可执行外部命令', 'Run external commands during setup'],
+  'settings.plugins.grant.server': ['注册外部 MCP 服务', 'Register an external MCP server'],
+  'settings.plugins.grant.serverTool': ['允许使用外部服务工具', 'Allow tools from the external server'],
+  'settings.plugins.grant.allTools': ['允许使用外部服务的全部工具', 'Allow all tools from the external server'],
+  'settings.plugins.upgrade.accept': ['我同意授予以上新增权限', 'I agree to grant the additional permissions listed above'],
+  'settings.plugins.upgrade.older': [
+    '我了解旧版本可能无法读取新版本的数据，仍要降级',
+    'I understand that the older version may not read newer data and want to downgrade'
+  ],
+  'settings.plugins.upgrade.keepDisabled': ['更新后插件将继续保持停用。', 'The plugin will remain disabled after this update.'],
+  'settings.plugins.upgrade.keepData': ['替换插件包会保留现有私有数据。请确保新包来源可信。', 'Replacing the package preserves private data. Only proceed with a trusted package.'],
+  'settings.plugins.upgrade.rolledBack': ['更新失败，已恢复旧版本。', 'Update failed. The previous version was restored.'],
+  'settings.plugins.upgrade.stale': ['预览已失效，请重新检查新包。', 'This preview is stale. Review the package again.'],
+  'settings.plugins.upgrade.recovery': [
+    '更新失败且自动恢复未完成。请保留插件目录和备份，检查错误详情后再操作。',
+    'The update failed and automatic recovery is incomplete. Keep the plugin directory and backup and review the error before continuing.'
+  ],
 
   'settings.plugins.action.activate': ['启用', 'Activate'],
   'settings.plugins.action.deactivate': ['停用', 'Deactivate'],
@@ -60,10 +115,20 @@ export const SETTINGS_PLUGINS_MESSAGES = {
   'settings.plugins.action.busy': ['处理中…', 'Working…'],
   'settings.plugins.action.failed': ['操作失败', 'Action failed'],
   'settings.plugins.action.uninstallConfirm': [
-    '卸载 {id} 会删除它的整个目录，此操作不可恢复。确定继续吗？',
-    'Uninstalling {id} deletes its entire directory. This cannot be undone. Continue?'
+    '将删除 {id} 的安装目录。默认保留插件私有数据，重新安装后同一 ID 的插件可再次使用。',
+    'The installed folder for {id} will be removed. Private data is kept by default and can be used again by a plugin with the same ID.'
   ],
-  'settings.plugins.action.uninstallDone': ['已卸载插件 {id}。', 'Uninstalled plugin {id}.'],
+  'settings.plugins.action.deleteData': ['同时删除插件私有数据（不可恢复）', 'Also permanently delete private plugin data'],
+  'settings.plugins.action.deleteScope': [
+    '删除范围包括该插件由 arkd 管理的配置和数据文件（如记忆文件），以及它在当前客户端的全部页面偏好。其他浏览器的偏好、导出文件和第三方程序会保留。',
+    'This removes plugin settings and data files managed by arkd, plus this plugin’s page preferences in the current client. Other browsers, exports and third-party programs are unaffected.'
+  ],
+  'settings.plugins.action.uninstallDone': ['已卸载 {id}，私有数据已保留。', 'Uninstalled {id}. Private data was kept.'],
+  'settings.plugins.action.uninstallCleared': ['已卸载 {id} 并清除私有数据。', 'Uninstalled {id} and cleared its private data.'],
+  'settings.plugins.action.clearFailed': [
+    '已卸载 {id}，但当前客户端的部分页面偏好未能清除。',
+    'Uninstalled {id}, but some page preferences could not be cleared in this client.'
+  ],
 
   'settings.plugins.disabled.title': ['已停用的插件', 'Disabled plugins'],
   'settings.plugins.disabled.desc': [

@@ -4,7 +4,7 @@
 //! plugin API has no parameter for an owner, so a plugin cannot widen its
 //! namespace even if it knows another plugin's id:
 //!
-//! * config keys are physically `{plugin_id}.{key}`;
+//! * config keys are physically `{plugin_id}::{key}`;
 //! * KV keys are prefixed with the owner inside one shared map;
 //! * files resolve under `data/plugins/<plugin_id>/` only;
 //! * credentials are qualified with the owner before they reach the vault;
@@ -23,7 +23,7 @@ use ark_ports::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard};
 
 /// Validate a plugin-local key (`route.*`, `last_thread_id`).
 fn validate_local_key(key: &str) -> Result<&str> {
@@ -46,7 +46,7 @@ fn validate_local_key(key: &str) -> Result<&str> {
 // ---------------------------------------------------------------------------
 
 /// Config view bound to one plugin. Storage stays in one map keyed by
-/// `{plugin_id}.{key}`, which is also what the config file on disk uses.
+/// `{plugin_id}::{key}`, so dotted owner prefixes cannot collide on removal.
 #[derive(Debug)]
 pub struct ScopedConfig {
     owner: String,
@@ -77,7 +77,7 @@ impl ScopedConfig {
 
     /// Physical key for a logical key; exposed for tests and diagnostics.
     pub fn physical_key(&self, key: &str) -> Result<String> {
-        Ok(format!("{}.{}", self.owner, validate_local_key(key)?))
+        Ok(format!("{}::{}", self.owner, validate_local_key(key)?))
     }
 }
 
@@ -180,6 +180,21 @@ impl KvService for ScopedKv {
 pub struct ScopedFiles {
     owner: String,
     root: PathBuf,
+    revoked: RwLock<bool>,
+}
+
+// A handler can outlive its registration, including on a blocking worker.
+// Drain current file operations and deny stale handles before reusing the path.
+pub(super) struct FileLease(pub(super) Arc<ScopedFiles>);
+
+impl Drop for FileLease {
+    fn drop(&mut self) {
+        *self
+            .0
+            .revoked
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = true;
+    }
 }
 
 impl ScopedFiles {
@@ -188,7 +203,19 @@ impl ScopedFiles {
     pub fn under(base: impl AsRef<Path>, owner: impl Into<String>) -> Self {
         let owner = owner.into();
         let root = base.as_ref().join(&owner);
-        Self { owner, root }
+        Self {
+            owner,
+            root,
+            revoked: RwLock::new(false),
+        }
+    }
+
+    fn access(&self) -> Result<RwLockReadGuard<'_, bool>> {
+        let guard = self.revoked.read().unwrap_or_else(PoisonError::into_inner);
+        if *guard {
+            return Err(ArkError::conflict("plugin file access revoked"));
+        }
+        Ok(guard)
     }
 
     pub fn owner(&self) -> &str {
@@ -202,6 +229,7 @@ impl ScopedFiles {
 
 impl FileService for ScopedFiles {
     fn read_relative(&self, rel: &str) -> Result<Vec<u8>> {
+        let _access = self.access()?;
         let path = crate::domain::resolve_within_root(&self.root, rel)?;
         std::fs::read(&path).map_err(|err| {
             ArkError::store(format!("read {} failed: {err}", path.display()))
@@ -210,6 +238,7 @@ impl FileService for ScopedFiles {
     }
 
     fn write_relative(&self, rel: &str, bytes: &[u8]) -> Result<()> {
+        let _access = self.access()?;
         // The plugin root may not exist yet on first write. Create it before
         // containment is checked, because the check canonicalizes the root.
         std::fs::create_dir_all(&self.root).map_err(|err| {
@@ -227,6 +256,7 @@ impl FileService for ScopedFiles {
     }
 
     fn remove_relative(&self, rel: &str) -> Result<()> {
+        let _access = self.access()?;
         let path = crate::domain::resolve_within_root(&self.root, rel)?;
         match std::fs::remove_file(&path) {
             Ok(()) => Ok(()),
@@ -240,6 +270,7 @@ impl FileService for ScopedFiles {
     }
 
     fn rename_relative(&self, from: &str, to: &str) -> Result<()> {
+        let _access = self.access()?;
         let source = crate::domain::resolve_within_root(&self.root, from)?;
         let target = crate::domain::resolve_within_root(&self.root, to)?;
         if let Some(parent) = target.parent() {
@@ -542,6 +573,22 @@ mod tests {
     }
 
     #[test]
+    fn an_unloaded_tool_cannot_read_or_modify_a_replacement_package() {
+        let base = tempfile::tempdir().unwrap();
+        let old = Arc::new(ScopedFiles::under(base.path(), "ark.a"));
+        let lease = FileLease(old.clone());
+        old.write_relative("file", b"old").unwrap();
+        drop(lease);
+        let current = ScopedFiles::under(base.path(), "ark.a");
+        current.write_relative("file", b"new").unwrap();
+        assert!(old.read_relative("file").is_err());
+        assert!(old.write_relative("file", b"changed").is_err());
+        assert!(old.remove_relative("file").is_err());
+        assert!(old.rename_relative("file", "other").is_err());
+        assert_eq!(current.read_relative("file").unwrap(), b"new");
+    }
+
+    #[test]
     fn config_keys_are_physically_namespaced() {
         let store = Arc::new(Mutex::new(BTreeMap::new()));
         let a = ScopedConfig::with_store("ark.a", store.clone());
@@ -550,7 +597,9 @@ mod tests {
         b.set("route.url", serde_json::json!("b")).unwrap();
         assert_eq!(a.get("route.url").unwrap(), serde_json::json!("a"));
         assert_eq!(b.get("route.url").unwrap(), serde_json::json!("b"));
-        assert_eq!(a.physical_key("route.url").unwrap(), "ark.a.route.url");
+        assert_eq!(a.physical_key("route.url").unwrap(), "ark.a::route.url");
+        let nested = ScopedConfig::with_store("ark.a.route", store);
+        assert!(nested.get("url").is_none());
         // No cross-read even when the foreign owner is spelled out.
         assert!(a.get("ark.b.route.url").is_none());
     }

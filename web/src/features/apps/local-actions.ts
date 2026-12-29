@@ -38,10 +38,32 @@ export async function exportFile(filename: string, bytes: Uint8Array, check: () 
   }
 }
 
+const STORAGE_PREFIX = 'ark.app.'
+
+function bucketKey(plugin: string, page: string): string {
+  return STORAGE_PREFIX + JSON.stringify([plugin, page])
+}
+
+/** Remove only this plugin's own page buckets, including pages retired in prior versions. */
+export function clearPluginStorage(plugin: string): void {
+  const owned: string[] = []
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i)
+    if (!key?.startsWith(STORAGE_PREFIX)) continue
+    try {
+      const pair: unknown = JSON.parse(key.slice(STORAGE_PREFIX.length))
+      if (Array.isArray(pair) && typeof pair[1] === 'string' && key === bucketKey(plugin, pair[1])) owned.push(key)
+    } catch {
+      // A malformed or foreign key does not identify a plugin-owned bucket.
+    }
+  }
+  for (const key of owned) localStorage.removeItem(key)
+}
+
 /** One capped JSON object per plugin and page. No ambient storage access from the iframe. */
 export function privateStorage(plugin: string, page: string, key: unknown, write: boolean, value: unknown): string | null {
   if (typeof key !== 'string' || !/^[a-zA-Z0-9._-]{1,64}$/.test(key)) throw new TypeError()
-  const bucket = 'ark.app.' + JSON.stringify([plugin, page])
+  const bucket = bucketKey(plugin, page)
   const entries = new Map<string, string>(Object.entries(JSON.parse(localStorage.getItem(bucket) ?? '{}')))
   if (!write) return entries.get(key) ?? null
   if (typeof value !== 'string' || value.length > 65_536) throw new TypeError()

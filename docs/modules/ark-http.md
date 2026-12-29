@@ -14,6 +14,9 @@
   但线上写入该头只由宿主完成。
 - 重定向必须逐跳重新校验目标；日志只保留脱敏 URL、凭据标签和哈希前缀。
 - 不同插件的请求身份、配额与诊断相互隔离。
+- 用户明确要求卸载并清除数据时，插件宿主调用 `CredentialVault::clear_owner`，仅删除
+  `owner` 与插件 ID 完全相同的内存凭据。撤销 HTTP 出站授权与清除凭据分别执行，
+  默认保留数据的卸载同样撤回出站授权。
 - 不受限制的 allowlist 只能经 `HostAllowlist::allow_all` +
   `EgressRegistry::register_grant` 由组合根为运行时自有出口（`ark.builtin.web`）构造；
   `parse` 永远拒绝裸 `*`，因此插件清单不可能声明全放行。

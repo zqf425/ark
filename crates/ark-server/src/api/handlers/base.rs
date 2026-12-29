@@ -651,26 +651,69 @@ pub async fn plugin_install(
     let service = state
         .base
         .plugins
-        .as_ref()
+        .clone()
         .ok_or_else(|| missing("plugin"))?;
-    Ok(Json(
+    finish_package_change(async move {
         service
             .install(std::path::Path::new(&request.source_path))
-            .await?,
-    ))
+            .await
+    })
+    .await
 }
 
-/// `DELETE /v1/runtime/plugins/{id}` — unregister and delete the directory.
-pub async fn plugin_uninstall(
+// A disconnected client must not cancel a partially applied directory change.
+async fn finish_package_change(
+    operation: impl std::future::Future<Output = ark_common::Result<PluginHostReport>> + Send + 'static,
+) -> Result<Json<PluginHostReport>, ApiError> {
+    let report = tokio::spawn(operation)
+        .await
+        .map_err(|_| ark_common::ArkError::internal("plugin package worker stopped"))??;
+    Ok(Json(report))
+}
+
+/// Inspect Json<PluginInstallRequest> for Path<String>, returning a single-use preview.
+pub async fn plugin_preview_upgrade(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<PluginHostReport>, ApiError> {
+    Json(request): Json<PluginInstallRequest>,
+) -> Result<impl IntoResponse, ApiError> {
     let service = state
         .base
         .plugins
         .as_ref()
         .ok_or_else(|| missing("plugin"))?;
-    Ok(Json(service.uninstall(&id).await?))
+    let preview = service
+        .preview_upgrade(&id, std::path::Path::new(&request.source_path))
+        .await?;
+    Ok(([(CACHE_CONTROL, "no-store")], Json(preview)))
+}
+
+/// Confirm Json<PluginUpgradeRequest> for Path<String>, returning Json<PluginHostReport>.
+pub async fn plugin_upgrade(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<ark_contract::PluginUpgradeRequest>,
+) -> Result<Json<PluginHostReport>, ApiError> {
+    let service = state
+        .base
+        .plugins
+        .clone()
+        .ok_or_else(|| missing("plugin"))?;
+    finish_package_change(async move { service.upgrade(&id, request).await }).await
+}
+
+/// Remove Path<String> with Query<PluginUninstallOptions>, returning Json<PluginHostReport>.
+pub async fn plugin_uninstall(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(options): Query<ark_contract::PluginUninstallOptions>,
+) -> Result<Json<PluginHostReport>, ApiError> {
+    let service = state
+        .base
+        .plugins
+        .clone()
+        .ok_or_else(|| missing("plugin"))?;
+    finish_package_change(async move { service.uninstall_with_options(&id, options).await }).await
 }
 
 /// `POST /v1/runtime/plugins/{id}/reload` — re-read the directory.

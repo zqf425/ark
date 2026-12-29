@@ -8,6 +8,38 @@ use super::{
 use ark_common::Result;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Recover directories before the first scan. Returns eligible plugins and
+/// ids which must remain blocked on subsequent runtime scans.
+pub(super) fn initial_scan(
+    root: &std::path::Path,
+    diagnostics_sink: &dyn PluginDiagnosticSink,
+) -> Result<(Vec<ScannedPlugin>, BTreeSet<String>)> {
+    use super::{package_swap, scan, upgrade, PluginDiagnostic};
+    let failures = package_swap::recover(root)?;
+    for (id, error) in &failures {
+        diagnostics_sink.record(PluginDiagnostic::new(
+            "plugin_recovery_failed",
+            id,
+            "",
+            &error.message,
+        ));
+    }
+    if let Err(error) = upgrade::clean_previews(root) {
+        diagnostics_sink.record(PluginDiagnostic::new(
+            "plugin_cleanup_pending",
+            "",
+            "",
+            error.message,
+        ));
+    }
+    let (mut scanned, scan_diagnostics) = scan(root);
+    scanned.retain(|item| !failures.contains_key(&item.manifest.id));
+    for record in scan_diagnostics {
+        diagnostics_sink.record(record);
+    }
+    Ok((scanned, failures.into_keys().collect()))
+}
+
 impl PluginHost {
     /// Re-derive the running set from disk. Takes no arguments and returns `Result<()>`.
     ///
@@ -123,8 +155,8 @@ impl PluginHost {
             Ok(map) => map
                 .iter()
                 .filter(|(id, _)| loaded.contains(id))
-                .filter_map(|(plugin_id, section)| {
-                    section.clone().map(|section| ProvisionSpec {
+                .filter_map(|(plugin_id, declaration)| {
+                    declaration.provision.clone().map(|section| ProvisionSpec {
                         plugin_id: plugin_id.clone(),
                         plugin_dir: self.root.join(plugin_id),
                         section,

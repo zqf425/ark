@@ -1,0 +1,40 @@
+.ark-plugin-dialog .ark-confirmdialog__panel {
+  width: min(490px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  gap: 12px;
+  padding: 18px;
+  font-size: var(--ark-fs-ui);
+}
+
+.ark-plugin-dialog .ark-confirmdialog__detail {
+  color: var(--ark-text-dim);
+}
+
+.ark-plugin-dialog .ark-check {
+  white-space: normal;
+}
+
+.ark-settings__row.ark-plugin-folder {
+  align-items: flex-end;
+}
+
+.ark-plugin-folder > .ark-field {
+  flex: 1 1 200px;
+}
+
+.ark-plugin-grants {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ark-plugin-grants code {
+  display: block;
+  color: var(--ark-text-dim);
+  font-family: var(--ark-mono);
+  font-size: var(--ark-fs-meta);
+}

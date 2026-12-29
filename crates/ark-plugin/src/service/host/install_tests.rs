@@ -402,13 +402,16 @@ async fn ownership_dependency_loss_tears_down_the_dependent_server() {
     let fixture = Fixture::new();
     let base = fixture.write_source(BASE, "base");
     let dependent = fixture.write_source(&with_server(DEPENDENT), "dependent");
+    fixture.host.install(&base).await.unwrap();
+    fixture.host.install(&dependent).await.unwrap();
     std::fs::write(
-        dependent.join("provision-state.json"),
+        fixture
+            .root
+            .path()
+            .join("ark.test.dependent/provision-state.json"),
         r#"{"state":"enabled"}"#,
     )
     .unwrap();
-    fixture.host.install(&base).await.unwrap();
-    fixture.host.install(&dependent).await.unwrap();
     let service = Arc::new(crate::service::provision::tests::FakeMcp::new());
     fixture.host.attach_mcp_servers(service.clone());
     fixture.host.uninstall("ark.test.base").await.unwrap();
@@ -429,9 +432,16 @@ async fn revoke_dependents_even_if_the_target_server_cannot_be_deleted() {
     for uninstall in [true, false] {
         let fixture = Fixture::new();
         let base = fixture.write_source(&with_server(BASE), "base");
-        std::fs::write(base.join("provision-state.json"), r#"{"state":"enabled"}"#).unwrap();
         let dep = fixture.write_source(DEPENDENT, "dep");
         fixture.host.install(&base).await.unwrap();
+        std::fs::write(
+            fixture
+                .root
+                .path()
+                .join("ark.test.base/provision-state.json"),
+            r#"{"state":"enabled"}"#,
+        )
+        .unwrap();
         fixture.host.install(&dep).await.unwrap();
         let service = Arc::new(crate::service::provision::tests::FakeMcp::new());
         *service.refuse_delete.lock().unwrap() = true;
@@ -676,3 +686,6 @@ async fn failed_application_install_never_publishes_assets() {
         assert!(f.host.app_page("test.app.home").is_none());
     }
 }
+
+#[path = "upgrade/tests.rs"]
+mod upgrades;

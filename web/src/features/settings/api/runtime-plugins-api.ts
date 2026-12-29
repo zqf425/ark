@@ -7,7 +7,11 @@
 import type {
   PluginEnableRequest,
   PluginHostReport,
-  PluginProvisionView
+  PluginInstallRequest,
+  PluginProvisionView,
+  PluginUpgradePreview,
+  PluginUpgradeRequest,
+  PluginUninstallOptions
 } from '../../../shared/contracts'
 import type { RuntimeToolsReport } from '../../../shared/contracts'
 import { del, get, post } from '../../../shared/api/client'
@@ -43,12 +47,24 @@ export function enablePlugin(
 
 /** `POST /v1/runtime/plugins/install` — copy a plugin directory in and load it. */
 export function installPlugin(sourcePath: string): Promise<PluginHostReport> {
-  return post<PluginHostReport>('/v1/runtime/plugins/install', { source_path: sourcePath })
+  return post<PluginHostReport>('/v1/runtime/plugins/install', { source_path: sourcePath } satisfies PluginInstallRequest)
 }
 
-/** `DELETE /v1/runtime/plugins/{id}` — unregister and delete the directory. */
-export function uninstallPlugin(id: string): Promise<PluginHostReport> {
-  return del<PluginHostReport>(`/v1/runtime/plugins/${encodeURIComponent(id)}`)
+/** Inspect a candidate directory without replacing the installed plugin. */
+export function previewPluginUpgrade(id: string, sourcePath: string, signal: AbortSignal): Promise<PluginUpgradePreview> {
+  const body: PluginInstallRequest = { source_path: sourcePath }
+  return post<PluginUpgradePreview>(`/v1/runtime/plugins/${encodeURIComponent(id)}/upgrade/preview`, body, { signal })
+}
+
+/** Apply exactly the reviewed ticket. The host rejects stale previews. */
+export function upgradePlugin(id: string, request: PluginUpgradeRequest): Promise<PluginHostReport> {
+  return post<PluginHostReport>(`/v1/runtime/plugins/${encodeURIComponent(id)}/upgrade`, request)
+}
+
+/** Uninstall the plugin package. Private data removal is an explicit opt-in. */
+export function uninstallPlugin(id: string, deleteData = false): Promise<PluginHostReport> {
+  const query: PluginUninstallOptions = { delete_data: deleteData }
+  return del<PluginHostReport>(`/v1/runtime/plugins/${encodeURIComponent(id)}`, { query })
 }
 
 /** `POST /v1/runtime/plugins/{id}/reload` — re-read the directory. */

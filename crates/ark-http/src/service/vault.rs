@@ -68,6 +68,15 @@ impl CredentialVault {
         Ok(())
     }
 
+    /// Remove the exact plugin owner's credentials (plugin_id: &str), returning Result<()>.
+    pub fn clear_owner(&self, plugin_id: &str) -> Result<()> {
+        self.secrets
+            .lock()
+            .map_err(|_| ArkError::internal("credential vault poisoned"))?
+            .retain(|_, secret| secret.owner != plugin_id);
+        Ok(())
+    }
+
     /// Does `plugin_id` own `name`?
     pub fn has_for(&self, plugin_id: &str, name: &str) -> bool {
         let Ok(key) = Self::key(plugin_id, name) else {

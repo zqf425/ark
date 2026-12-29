@@ -78,6 +78,9 @@ pub fn scan_with_disabled(root: &Path) -> (Vec<ScannedPlugin>, Vec<PluginDiagnos
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
+        if matches!(name.as_str(), ".ark-packages" | ".ark-previews") {
+            continue;
+        }
         if directory.join(DISABLED_MARKER).is_file() {
             disabled.push(name);
             continue;
@@ -174,7 +177,7 @@ impl DirectoryPlugin {
     ///
     /// Checked before any registration, so a mismatch never leaves a half
     /// registered plugin behind (design 7.7.3).
-    fn check_declaration(&self) -> Result<()> {
+    pub(super) fn check_declaration(&self) -> Result<()> {
         let declared: BTreeSet<&str> = self
             .manifest
             .mcp

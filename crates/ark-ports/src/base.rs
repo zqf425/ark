@@ -201,11 +201,7 @@ pub struct AppAction {
 /// The local plugin host (design §7.7).
 ///
 /// `ark-server` must answer `GET /v1/runtime/plugins` without linking the crate
-/// that loads plugins, so the read side lives behind this trait. The host loads
-/// once at startup; the only runtime mutation it serves is the governed
-/// provision enable flow (requirements/plugin-provisioning.md): detect the
-/// declared tool, optionally install it behind explicit user consent, and
-/// register the declared external MCP server.
+/// that loads plugins. Directory lifecycle and provision operations stay on the same host.
 #[async_trait]
 pub trait PluginHostService: Send + Sync {
     /// Resolve a page ID (&str) to its live registration (Option<AppPage>).
@@ -249,11 +245,35 @@ pub trait PluginHostService: Send + Sync {
     /// re-plan the topology and revalidate provision state.
     async fn install(&self, source_path: &std::path::Path) -> Result<PluginHostReport>;
 
+    /// Inspect an installed ID (&str) and local source (&Path), returning a reviewed package.
+    async fn preview_upgrade(
+        &self,
+        plugin_id: &str,
+        source: &Path,
+    ) -> Result<ark_contract::PluginUpgradePreview>;
+
+    /// Confirm a plugin ID (&str) and PluginUpgradeRequest, returning the new host report.
+    async fn upgrade(
+        &self,
+        plugin_id: &str,
+        request: ark_contract::PluginUpgradeRequest,
+    ) -> Result<PluginHostReport>;
+
+    /// Uninstall by ID (&str) and PluginUninstallOptions, returning the new host report.
+    async fn uninstall_with_options(
+        &self,
+        plugin_id: &str,
+        options: ark_contract::PluginUninstallOptions,
+    ) -> Result<PluginHostReport>;
+
     /// Remove a plugin and delete its directory.
     ///
     /// Also withdraws whatever the plugin's provision flow registered outside
     /// the plugin root, so an uninstall cannot leave a live external server.
-    async fn uninstall(&self, plugin_id: &str) -> Result<PluginHostReport>;
+    async fn uninstall(&self, plugin_id: &str) -> Result<PluginHostReport> {
+        self.uninstall_with_options(plugin_id, Default::default())
+            .await
+    }
 
     /// Re-read one plugin directory and register it again.
     async fn reload(&self, plugin_id: &str) -> Result<PluginHostReport>;

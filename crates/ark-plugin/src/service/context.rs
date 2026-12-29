@@ -13,8 +13,8 @@
 
 use crate::domain::PluginIdentity;
 use crate::service::isolation::{
-    ScopedConfig, ScopedCredentials, ScopedFiles, ScopedHttp, ScopedKv, ScopedLog, ScopedMcp,
-    ScopedMetrics, ScopedNotify, ScopedTrace,
+    FileLease, ScopedConfig, ScopedCredentials, ScopedFiles, ScopedHttp, ScopedKv, ScopedLog,
+    ScopedMcp, ScopedMetrics, ScopedNotify, ScopedTrace,
 };
 use ark_common::{ArkError, Result};
 use ark_contract::{Capability, PageSpec, PanelSlot, PanelSpec};
@@ -76,6 +76,7 @@ pub struct PluginContext {
     cred: Arc<dyn CredentialService>,
     kv: Arc<ScopedKv>,
     files: Arc<dyn FileService>,
+    pub(super) file_lease: FileLease,
     trace: Arc<dyn TraceService>,
     metrics: Arc<dyn MetricService>,
     notify: Arc<dyn NotifyService>,
@@ -96,6 +97,7 @@ impl PluginContext {
     /// create a context, so a plugin cannot build one for another plugin id.
     pub(crate) fn host_build(identity: PluginIdentity, handles: &HostHandles) -> Self {
         let owner = identity.plugin_id().to_string();
+        let files = Arc::new(ScopedFiles::under(&handles.plugins_root, &owner));
         let log = Arc::new(ScopedLog::new(&owner, handles.log.clone()));
         let cred = Arc::new(ScopedCredentials::new(&owner, handles.vault.clone()));
         // The event sink reaches every thread in the runtime, so it is only
@@ -115,7 +117,8 @@ impl PluginContext {
             cfg: ScopedConfig::with_store(&owner, handles.cfg_store.clone()),
             cred,
             kv: Arc::new(ScopedKv::with_store(&owner, handles.kv_store.clone())),
-            files: Arc::new(ScopedFiles::under(&handles.plugins_root, &owner)),
+            file_lease: FileLease(files.clone()),
+            files,
             trace: Arc::new(ScopedTrace::new(&owner, handles.trace.clone())),
             metrics: Arc::new(ScopedMetrics::new(&owner, handles.metrics.clone())),
             notify: Arc::new(ScopedNotify::new(&owner, handles.notify.clone())),

@@ -10,11 +10,12 @@
 import { useEffect, useState } from 'react'
 import type {
   PluginHostReport,
+  PluginUpgradePreview,
   PluginProvisionView
 } from '../../../shared/contracts'
 import type { RuntimeToolsReport } from '../../../shared/contracts'
 import { useI18n } from '../../../shared/i18n'
-import { Button, ConfirmDialog } from '../../../shared/ui'
+import { Button, useToast } from '../../../shared/ui'
 import {
   activatePlugin,
   deactivatePlugin,
@@ -23,10 +24,13 @@ import {
   getToolsReport,
   installPlugin,
   reloadPlugin,
-  uninstallPlugin
+  uninstallPlugin,
+  upgradePlugin
 } from '../api/runtime-plugins-api'
 import { refreshCapabilities, useCapabilities } from '../../runtime'
-import { TextField } from '../../../shared/ui/Field'
+import { appPages, clearPluginStorage, pageTitle } from '../../apps'
+import { useViewStore } from '../../shell'
+import { pluginError, PluginFolder, PluginUninstallDialog, PluginUpgradeDialog } from './PluginDialogs'
 import { Notice, SettingsSection, Skeleton } from './SectionShell'
 
 type Loadable<T> = { data: T | null; error: string | null }
@@ -41,7 +45,9 @@ function useDiagnostics<T>(
   useEffect(() => {
     const controller = new AbortController()
     load(controller.signal)
-      .then((data) => setState({ data, error: null }))
+      .then((data) => {
+        if (!controller.signal.aborted) setState({ data, error: null })
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         setState({ data: null, error: error instanceof Error ? error.message : String(error) })
@@ -77,6 +83,7 @@ function PluginProvisionBlock({
 }): JSX.Element {
   const { t } = useI18n()
   const [provision, setProvision] = useState(initial)
+  useEffect(() => { setProvision(initial) }, [initial])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -146,47 +153,69 @@ function PluginProvisionBlock({
   )
 }
 
-export function PluginsSection(): JSX.Element {
+function usePluginChanges() {
   const { t } = useI18n()
+  const { push } = useToast()
   const [refreshKey, setRefreshKey] = useState(0)
-  const [sourcePath, setSourcePath] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [pendingUninstall, setPendingUninstall] = useState<string | null>(null)
-  const capabilities = useCapabilities()
-  const plugins = useDiagnostics<PluginHostReport>(getPluginsReport, [refreshKey])
-  const tools = useDiagnostics<RuntimeToolsReport>(getToolsReport, [refreshKey])
+  const [actionError, setActionError] = useState<{ label: string; message: string }>()
 
-  /**
-   * One driver for every plugin mutation.
-   *
-   * Each call answers with the whole report, and the report is re-fetched
-   * through `refreshKey` rather than patched locally: install/activate can
-   * change the dependency topology, so a locally merged list could disagree
-   * with what the host actually serves.
-   */
-  const run = async (label: string, action: () => Promise<PluginHostReport>): Promise<void> => {
+  function refresh() {
+    setRefreshKey((key) => key + 1)
+    void refreshCapabilities()
+  }
+
+  async function run(label: string, action: () => Promise<PluginHostReport>, done?: () => void) {
     setBusy(label)
-    setActionError(null)
+    setActionError(undefined)
     try {
       await action()
-      setRefreshKey((key) => key + 1)
+      done?.()
     } catch (error: unknown) {
-      setActionError(error instanceof Error ? error.message : String(error))
+      const message = pluginError(error, t, label === 'install')
+      setActionError({ label, message })
+      push('error', t('settings.plugins.action.failed'), message)
     } finally {
+      // Failed mutations can revoke registrations or restore the old package.
+      refresh()
       setBusy(null)
-      void refreshCapabilities()
     }
   }
 
-  const runInstall = async (): Promise<void> => {
-    if (sourcePath.trim().length === 0) {
-      setActionError(t('settings.plugins.install.noPath'))
-      return
-    }
-    await run('install', () => installPlugin(sourcePath.trim()))
-    setSourcePath('')
+  function apply(preview: PluginUpgradePreview, accept: boolean) {
+    const { plugin_id: id, kind, ticket, target_version: version } = preview
+    void run('upgrade', () => upgradePlugin(id, { ticket, confirm: kind, accept_permissions: accept }), () => {
+      push('success', t(`settings.plugins.${kind}.done`, { id, version }))
+    })
   }
+
+  function uninstall(id: string, deleteData: boolean) {
+    void run('uninstall', () => uninstallPlugin(id, deleteData), () => {
+      try {
+        if (deleteData) clearPluginStorage(id)
+      } catch {
+        const message = t('settings.plugins.action.clearFailed', { id })
+        setActionError({ label: 'cleanup', message })
+        push('error', message)
+        return
+      }
+      push('success', t(deleteData ? 'settings.plugins.action.uninstallCleared' : 'settings.plugins.action.uninstallDone', { id }))
+    })
+  }
+  return { run, refreshKey, refresh, actionError, busy, apply, uninstall }
+}
+
+export function PluginsSection(): JSX.Element {
+  const { t, locale } = useI18n()
+  const { run, refreshKey, refresh, actionError, busy, apply, uninstall } = usePluginChanges()
+  const [sourcePath, setSourcePath] = useState('')
+  const [pendingUninstall, setPendingUninstall] = useState<string>()
+  const [pendingUpgrade, setPendingUpgrade] = useState<string>()
+  const capabilities = useCapabilities()
+  const pages = appPages(capabilities.data)
+  const openApp = useViewStore((s) => s.openApp)
+  const plugins = useDiagnostics<PluginHostReport>(getPluginsReport, [refreshKey])
+  const tools = useDiagnostics<RuntimeToolsReport>(getToolsReport, [refreshKey])
 
   return (
     <>
@@ -214,28 +243,25 @@ export function PluginsSection(): JSX.Element {
       <SettingsSection title={t('settings.plugins.install.title')} desc={t('settings.plugins.install.desc')}>
         <div className="ark-settings__stack">
           <p className="ark-settings__hint">{t('settings.plugins.install.required')}</p>
-          <div className="ark-settings__row">
-            <TextField
-              id="plugin-install-path"
-              label={t('settings.plugins.install.pathPlaceholder')}
-              value={sourcePath}
-              placeholder={t('settings.plugins.install.pathPlaceholder')}
-              disabled={busy !== null}
-              onChange={setSourcePath}
-            />
-            <Button disabled={busy !== null || sourcePath.trim().length === 0} onClick={() => void runInstall()}>
+          <PluginFolder id="plugin-install-path" label={t('settings.plugins.install.pathPlaceholder')}
+            path={sourcePath} setPath={setSourcePath} disabled={busy !== null}>
+            <Button disabled={busy !== null || !sourcePath.trim()}
+              onClick={() => void run('install', () => installPlugin(sourcePath.trim()), () => setSourcePath(''))}>
               {busy === 'install' ? t('settings.plugins.install.busy') : t('settings.plugins.install.action')}
             </Button>
-          </div>
-          {actionError ? (
+          </PluginFolder>
+          {actionError?.label === 'install' ? (
             <Notice tone="error" title={t('settings.plugins.install.failed')}>
-              {actionError}
+              {actionError.message}
             </Notice>
           ) : null}
         </div>
       </SettingsSection>
 
       <SettingsSection title={t('settings.plugins.title')} desc={t('settings.plugins.desc')}>
+        {actionError && actionError.label !== 'install' && (
+          <Notice tone="error" title={t('settings.plugins.action.failed')}>{actionError.message}</Notice>
+        )}
         <CardBody state={plugins} rows={3} />
         {plugins.data ? (
           <>
@@ -259,6 +285,14 @@ export function PluginsSection(): JSX.Element {
                       <span className="ark-card__meta">
                         v{plugin.version}
                       </span>
+                      {pages.filter((page) => plugin.pages.includes(page.id)).map((page) => (
+                        <Button key={page.id} size="sm" disabled={busy !== null} onClick={(event) => {
+                          event.preventDefault()
+                          openApp(page.id)
+                        }}>
+                          {t('settings.plugins.action.open', { title: pageTitle(page, locale) })}
+                        </Button>
+                      ))}
                     </summary>
                     <div className="ark-settings__stack">
                       <p className="ark-settings__hint">
@@ -278,6 +312,9 @@ export function PluginsSection(): JSX.Element {
                         <p className="ark-settings__code">{plugin.tools.join(t('common.listSeparator'))}</p>
                       ) : null}
                       <div className="ark-settings__row">
+                        <Button size="sm" disabled={busy !== null} onClick={() => setPendingUpgrade(plugin.id)}>
+                          {t('settings.plugins.action.upgrade')}
+                        </Button>
                         <Button
                           size="sm"
                           disabled={busy !== null}
@@ -305,10 +342,7 @@ export function PluginsSection(): JSX.Element {
                         <PluginProvisionBlock
                           pluginId={plugin.id}
                           initial={plugin.provision}
-                          onChanged={() => {
-                            setRefreshKey((key) => key + 1)
-                            void refreshCapabilities()
-                          }}
+                          onChanged={refresh}
                         />
                       ) : null}
                     </div>
@@ -316,27 +350,6 @@ export function PluginsSection(): JSX.Element {
                 ))}
               </div>
             )}
-          </>
-        ) : null}
-      </SettingsSection>
-
-      <SettingsSection title={t('settings.plugins.tools.title')} desc={t('settings.plugins.tools.desc')}>
-        <CardBody state={tools} rows={3} />
-        {tools.data ? (
-          <>
-            <p className="ark-settings__hint">
-              {t('settings.plugins.toolsCount', { count: tools.data.tools.length, version: tools.data.version })}
-            </p>
-            <div className="ark-settings__list">
-              {tools.data.tools.map((tool) => (
-                <details key={tool.name} className="ark-card">
-                  <summary className="ark-card__head">
-                    <span className="ark-card__name ark-settings__code">{tool.name}</span>
-                  </summary>
-                  <pre className="ark-tool__output">{JSON.stringify(tool.schema, null, 2)}</pre>
-                </details>
-              ))}
-            </div>
           </>
         ) : null}
       </SettingsSection>
@@ -353,6 +366,9 @@ export function PluginsSection(): JSX.Element {
                   <span className="ark-card__name">{id}</span>
                   <span className="ark-chip ark-chip--muted">{t('settings.plugins.action.deactivate')}</span>
                   <div className="ark-settings__row">
+                    <Button size="sm" disabled={busy !== null} onClick={() => setPendingUpgrade(id)}>
+                      {t('settings.plugins.action.upgrade')}
+                    </Button>
                     <Button
                       size="sm"
                       disabled={busy !== null}
@@ -376,25 +392,42 @@ export function PluginsSection(): JSX.Element {
         </SettingsSection>
       ) : null}
 
-      {actionError ? (
-        <Notice tone="error" title={t('settings.plugins.action.failed')}>
-          {actionError}
-        </Notice>
-      ) : null}
+      <SettingsSection title={t('settings.plugins.tools.title')} desc={t('settings.plugins.tools.desc')}>
+        <CardBody state={tools} rows={3} />
+        {tools.data ? (
+          <>
+            <p className="ark-settings__hint">
+              {t('settings.plugins.toolsCount', { count: tools.data.tools.length, version: tools.data.version })}
+            </p>
+            <div className="ark-settings__list">
+              {tools.data.tools.map((tool) => (
+                <details key={tool.name} className="ark-card">
+                  <summary className="ark-card__head">
+                    <span className="ark-card__name ark-settings__code">{tool.name}</span>
+                  </summary>
+                  <pre className="ark-tool__output">{JSON.stringify(tool.schema, null, 2)}</pre>
+                </details>
+              ))}
+            </div>
+          </>
+        ) : null}
+      </SettingsSection>
 
-      {pendingUninstall !== null ? (
-        <ConfirmDialog
-          title={t('settings.plugins.action.uninstall')}
-          detail={t('settings.plugins.action.uninstallConfirm', { id: pendingUninstall })}
-          confirmLabel={t('settings.plugins.action.uninstall')}
-          cancelLabel={t('common.cancel')}
-          onResolve={(confirmed) => {
-            const id = pendingUninstall
-            setPendingUninstall(null)
-            if (confirmed) void run(`uninstall:${id}`, () => uninstallPlugin(id))
+      {pendingUpgrade && (
+        <PluginUpgradeDialog id={pendingUpgrade}
+          onCancel={() => setPendingUpgrade(undefined)}
+          onApply={(preview, accept) => {
+            setPendingUpgrade(undefined)
+            apply(preview, accept)
           }}
         />
-      ) : null}
+      )}
+      {pendingUninstall && (
+        <PluginUninstallDialog id={pendingUninstall} onResolve={(confirmed, deleteData) => {
+          setPendingUninstall(undefined)
+          if (confirmed) uninstall(pendingUninstall, deleteData)
+        }} />
+      )}
     </>
   )
 }

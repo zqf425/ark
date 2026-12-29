@@ -39,7 +39,7 @@ fn verify(routes: &[Operation], tools: &[McpToolDoc]) -> Result<(), String> {
 fn every_operation_has_an_explicit_discovery_policy_and_the_raw_catalog_agrees() {
     let tools = mcp_tools::tools();
     let routes = [OPEN, UPLOAD, PROTECTED].concat();
-    assert_eq!(routes.len(), 123);
+    assert_eq!(routes.len(), 125);
     assert_eq!(OPEN.len(), 2);
     assert_eq!(tools.len(), 83);
     assert_eq!(
@@ -47,7 +47,7 @@ fn every_operation_has_an_explicit_discovery_policy_and_the_raw_catalog_agrees()
             .iter()
             .filter(|route| matches!(route.discovery, PendingReview(_)))
             .count(),
-        19
+        21
     );
     assert_eq!(
         routes

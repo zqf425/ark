@@ -1,5 +1,13 @@
 import type { CapabilitiesResponse, PageSpec } from '../../shared/contracts'
-import type { UiLocale } from '../../shared/i18n'
+import type { MessageKey, UiLocale } from '../../shared/i18n'
+
+export const permissionNames: ReadonlyMap<string, MessageKey> = new Map([
+  ['agent.run', 'apps.perm.agent'],
+  ['network.readPublicSources', 'apps.perm.sources'],
+  ['storage.private', 'apps.perm.storage'],
+  ['files.export', 'apps.perm.files'],
+  ['clipboard.write', 'apps.perm.clipboard']
+])
 
 /** Only registered local page bundles can enter the app host. */
 export function appPages(data: CapabilitiesResponse | null): PageSpec[] {

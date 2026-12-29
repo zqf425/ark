@@ -18,6 +18,7 @@ pub mod dto;
 pub mod event;
 pub mod im;
 pub mod item;
+pub mod plugin_upgrade;
 pub mod schedule;
 pub mod trace_stats;
 pub mod trace_timeline;
@@ -87,6 +88,9 @@ pub use im::{
     UpdateImChannelRequest, DEFAULT_IM_AUTONOMY, IM_TITLE_MAX_BYTES, MAX_IM_CHANNELS,
 };
 pub use item::{ItemKind, ItemMarker, ItemStatus, ThreadItem};
+pub use plugin_upgrade::{
+    PluginUninstallOptions, PluginUpgradeKind, PluginUpgradePreview, PluginUpgradeRequest,
+};
 pub use schedule::{
     CreateScheduleRequest, RunStatus, ScheduleKind, ScheduledRunRecord, ScheduledTask,
     ScheduledTaskListResponse, TaskSchedule, UpdateScheduleRequest, DEFAULT_SCHEDULE_AUTONOMY,

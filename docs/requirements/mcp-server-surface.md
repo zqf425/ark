@@ -64,8 +64,8 @@
 - 平台管理面（providers、skills、workspace、mcp servers、plugins、runtime info/tools/capabilities、
   config、subagents、sessions resume、debug llm-rounds、`usage_total`、shutdown）。
 
-当前显式注册 123 个 HTTP 操作，按方法和路径计数，不含自动处理的 HEAD 与 OPTIONS。
-其中 83 个列入发现，21 个明确排除，19 个待审。逐项策略与原因以路由声明为准。
+当前显式注册 125 个 HTTP 操作，按方法和路径计数，不含自动处理的 HEAD 与 OPTIONS。
+其中 83 个列入发现，21 个明确排除，21 个待审。逐项策略与原因以路由声明为准。
 
 明确排除的 21 项包括以下操作。
 
@@ -81,8 +81,9 @@
 - `GET /v1/threads/{id}/todos`（读）：todos 的读侧与 goal 共用 `thread_plan` 投影，目录以
   `thread_plan` 承载读取、以 `thread_todos_set/clear` 承载写入。
 
-待审的 19 项包括两种链路分析、工作区文件预览、持续目标控制、7 项插件生命周期与外部服务启用、
-8 项 IM 渠道、绑定与登录操作。审批范围和敏感信息边界确认前保持不发布。
+待审的 21 项包括两种链路分析、工作区文件预览、持续目标控制、9 项插件生命周期与外部服务启用、
+8 项 IM 渠道、绑定与登录操作。插件的升级预览与确认均在待审范围内，卸载的可选查询参数不增加操作数。
+审批范围和敏感信息边界确认前保持不发布。
 
 ## 非目标（一期不做，后续需求另立）
 

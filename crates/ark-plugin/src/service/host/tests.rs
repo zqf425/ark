@@ -444,3 +444,26 @@ fn an_empty_directory_loads_cleanly() {
     assert!(host.report().is_healthy());
     assert!(host.host_report().plugins.is_empty());
 }
+
+#[tokio::test]
+async fn unresolved_journal_blocks_only_its_owner_even_after_a_rescan() {
+    let f = Fixture::new();
+    let id = "ark.example.hello";
+    f.write(id, hello_plugin());
+    f.write(
+        "ark.other",
+        serde_json::json!({"id":"ark.other","version":"1.0.0","kind":"tool"}),
+    );
+    let journal = f.root.path().join(".ark-packages").join(id);
+    std::fs::create_dir_all(&journal).unwrap();
+    std::fs::write(journal.join("pending"), b"not a directory").unwrap();
+    let (host, _) = f.load();
+    assert_eq!(host.report().loaded, ["ark.other"]);
+    assert!(host
+        .diagnostics()
+        .iter()
+        .any(|d| d.kind == "plugin_recovery_failed" && d.plugin_id == id));
+    assert!(host.activate(id).await.is_err());
+    host.refresh().await.unwrap();
+    assert_eq!(host.report().loaded, ["ark.other"]);
+}
