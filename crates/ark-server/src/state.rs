@@ -140,11 +140,26 @@ pub enum SteerError {
 pub trait TurnRunner: Send + Sync {
     /// Run the turn to a terminal state. `Err` means the turn could not start.
     async fn run_turn(&self, job: TurnJob) -> Result<TurnEnd>;
+
+    /// Bind a transient ThreadId and TurnId to a model and optional read-only
+    /// search (bool). Returns Result<PluginAgent> only on capable hosts.
+    fn plugin_agent(
+        &self,
+        _thread: ThreadId,
+        _turn: TurnId,
+        _search: bool,
+    ) -> Result<crate::service::plugin_agent::PluginAgent> {
+        Err(ark_common::ArkError::new(
+            ark_common::ArkErrorCode::RuntimeUnavailable,
+            "plugin agent unavailable",
+        ))
+    }
 }
 
 /// Everything a route needs. Constructed once by `arkd` and cloned per request.
 #[derive(Clone)]
 pub struct AppState {
+    pub(crate) apps: Arc<crate::service::apps::AppSessions>,
     /// Immutable attachment storage injected by the composition root.
     pub attachments: Option<Arc<dyn AttachmentStore>>,
     pub store: Arc<dyn SessionStore>,
@@ -225,6 +240,7 @@ impl AppState {
     ) -> Self {
         let (shutdown, _) = broadcast::channel(4);
         Self {
+            apps: Arc::default(),
             attachments: None,
             store,
             tools,

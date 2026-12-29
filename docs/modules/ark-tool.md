@@ -203,6 +203,21 @@
   `to_lowercase`，不受此取舍约束（长 needle 能命中 U+212A），因此"同一个 `k` 能否命中
   Kelvin 符号"取决于 needle 长度是否超过 32 字节——这是有意的边界，不是漂移。
 
+## 插件任务只读搜索（当前实现）
+
+`PluginWebSearch` 仅在获准的短期任务内暴露为 `web_search`，不进入普通父子回合的工具表。
+只接受 `{query: string}`，检索词最长 256 个字符。检查对 `web_search` 和专用 MCP 工具的拒绝规则。
+
+- 手工配置并启用服务 `web-search`，仅放行 `allow_tools=["web_search"]`，可指定受信任的只读
+  搜索服务。其输入为上述对象，输出为 JSON 数组或含 `results` 数组的对象，每项包含 `url`
+  和可选 `title`。配置或服务出错不转交第三方。
+- 未登记时，检索词先送往 DuckDuckGo 的 HTML 搜索，未得到可用结果再查询 Bing RSS。请求经
+  `ark.builtin.web` 的 HTTP 能力和公网 DNS 校验，仅固定 HTTPS 端点，禁止跟随重定向。单端点
+  最长等待 10 秒。页面格式、访问限制和搜索收录范围会影响结果。
+- 只解析不超过 512 KiB 的结果，单次保留至多 12 个去重的 HTTPS 域名链接和精简标题。
+  排除查询串、凭据、非常规端口和疑似密钥路径，不传递页面正文。此步骤不访问结果链接，
+  不能认定链接已获下载权限或内容有效。下载必须另行校验来源、解析地址及每次跳转。
+
 ## 工具输出重取
 
 见 [token 消耗优化需求](../requirements/token-optimization.md)。`read_tool_output` 按持久化

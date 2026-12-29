@@ -7,6 +7,8 @@ use ark_agent::Recovery;
 /// One turn, driven by the real reactor (`ark-agent`), with the real store and
 /// the real tool registry behind the ports.
 pub(super) struct AgentTurnRunner {
+    pub(super) http: Arc<dyn ark_ports::HttpCapability>,
+    pub(super) mcp: Arc<ark_mcp::McpServerRegistry>,
     /// Kept so a turn can resolve its model from the **current** provider table
     /// and config snapshot. Holding one client for the process lifetime made
     /// `Applied` a lie: editing a provider or `tuning` never reached the next
@@ -235,6 +237,33 @@ pub(crate) fn gate_broker_for_turn(
 
 #[async_trait::async_trait]
 impl TurnRunner for AgentTurnRunner {
+    fn plugin_agent(
+        &self,
+        thread: ThreadId,
+        turn: TurnId,
+        search: bool,
+    ) -> Result<ark_server::PluginAgent> {
+        let config = self.config.snapshot();
+        let (provider, _) = resolve_thread_provider(&self.providers, None, None, None)?;
+        let provider = provider.or_else(|| model::http_provider(&config));
+        let search = if search {
+            let selected = self.mcp.dedicated_tool("web-search", "web_search")?;
+            Some(Arc::new(ark_tool::PluginWebSearch::new(
+                Arc::clone(&self.http),
+                selected,
+                config.approvals.clone(),
+            )) as Arc<dyn ark_ports::Tool>)
+        } else {
+            None
+        };
+        Ok(ark_server::PluginAgent {
+            seed: super::turn_common::model_seed(vec![], vec![], vec![], provider.as_ref()),
+            limits: super::turn_common::limits_for_turn(&config, provider.as_ref()),
+            model: provider.map(|p| self.model_for_turn(&config, Some(p), thread, turn)),
+            search,
+        })
+    }
+
     async fn run_turn(&self, job: TurnJob) -> Result<TurnEnd> {
         let is_auto = matches!(&job.source, TurnSource::AutoContinuation);
         let inbox = if is_auto {

@@ -257,6 +257,11 @@ button.console-chip:hover {
   align-items: center;
 }
 
+/* Open menus must sit above the stage's own stacking context. */
+.console-topbar:has(.console-helpmenu) {
+  z-index: 2;
+}
+
 .console-helpbtn {
   display: inline-flex;
   align-items: center;
@@ -330,6 +335,24 @@ button.console-chip:hover {
 .console-helpmenu__item:disabled {
   color: var(--ark-text-faint);
   cursor: default;
+}
+
+.console-app-menu {
+  overflow-y: auto;
+  max-height: min(60vh, 420px);
+  max-width: min(80vw, 340px);
+}
+
+.console-app-menu bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-app-menu > :last-child {
+  margin-top: 4px;
+  border-top: 1px solid var(--console-line);
+  color: var(--ark-text-dim);
 }
 
 .console-divider {

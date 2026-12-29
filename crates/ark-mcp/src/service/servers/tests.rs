@@ -619,6 +619,30 @@ async fn product_version_survives_probe_discovery_and_reconnect() {
 }
 
 #[tokio::test]
+async fn plugin_agent_dedicated_tool_requires_explicit_manual_grant() {
+    let mock = MockMcp::start();
+    let dir = temp_dir("dedicated");
+    let registry = registry_at(dir.clone());
+    let mut entry = http_entry("search", &mock.url);
+    assert!(registry.dedicated_tool("search", "echo").unwrap().is_none());
+    registry.upsert(entry.clone()).unwrap();
+    assert!(registry.dedicated_tool("search", "echo").is_err());
+    entry.allow_tools = vec!["echo".into()];
+    registry.upsert(entry.clone()).unwrap();
+    assert!(registry.dedicated_tool("search", "echo").is_err());
+    let live = registry.connect_all().await;
+    let tool = registry.dedicated_tool("search", "echo").unwrap().unwrap();
+    assert_eq!(tool.upgrade().unwrap().name(), "search.echo");
+    assert!(registry.dedicated_tool("search", "boom").is_err());
+    registry.delete("search").unwrap();
+    drop(live);
+    assert!(tool.upgrade().is_none());
+    registry.upsert_for_plugin("ark.test", entry).unwrap();
+    assert!(registry.dedicated_tool("search", "echo").is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
 async fn test_and_connect_all_reach_a_live_server() {
     let server = MockMcp::start();
     let registry = registry_at(temp_dir("live"));

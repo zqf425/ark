@@ -1,0 +1,109 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box }
+  :root { color-scheme: light; --paper: #f7f9f9; --ink: #173047; --soft: #536677; --line: #d5e1e6; --accent: #016a66 }
+  :root[data-theme=dark] { color-scheme: dark; --paper: #172330; --ink: #edf5fc; --soft: #b3c5d4; --line: #3d5266; --accent: #90e1d2 }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.7 "Segoe UI", "Microsoft YaHei UI", sans-serif }
+  main { margin: 0 auto; max-width: 800px; padding: clamp(18px, 6vw, 60px) }
+  h1 { font-size: 28px; margin: 0 }
+  p { margin: 0 0 18px; color: var(--soft) }
+  .form { display: flex; gap: 8px; flex-wrap: wrap }
+  button, input { font: inherit; padding: 8px 15px; border: 1px solid var(--line); border-radius: 8px; min-width: 0 }
+  button { background: #016a66; color: white; font-weight: 600; cursor: pointer }
+  input { flex: 1 1 170px }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+  #story { margin-top: 24px; white-space: pre-wrap; overflow-wrap: anywhere }
+  ul { padding: 0; list-style: none }
+  li { border-top: 1px solid var(--line); padding: 13px 0; overflow-wrap: anywhere }
+  small { color: var(--accent); display: block }
+</style>
+</head><body>
+<main>
+  <h1></h1>
+  <p></p>
+  <div class="form">
+    <input maxlength="120" id="topic">
+    <button id="run"></button>
+    <button id="cancel" hidden></button>
+  </div>
+  <article id="story" role="status"></article>
+  <ul></ul>
+</main>
+<script>
+  const client = window.ark
+  const copy = (zh, en) => client.locale === 'en' ? en : zh
+  const $ = selector => document.querySelector(selector)
+  const story = $('#story')
+  const input = $('#topic')
+  const start = $('#run')
+  const cancel = $('#cancel')
+  let attempt = null
+
+  $('h1').textContent = copy('资讯速览', 'News digest')
+  $('p').textContent = copy('搜索公开报道，快速了解你关心的话题。', 'Search public reporting about a topic you follow.')
+  input.setAttribute('aria-label', copy('话题', 'Topic'))
+  input.value = copy('开源软件', 'Open source software')
+  start.textContent = copy('查看最新资讯', 'Find news')
+  cancel.textContent = copy('取消', 'Cancel')
+
+  function render({ text, sources }) {
+    story.textContent = text || (sources.length ? copy('相关来源', 'Relevant sources') : copy('未找到报道。', 'No stories found.'))
+    for (const { title, host } of sources) {
+      const item = document.createElement('li')
+      const publisher = document.createElement('small')
+      publisher.textContent = host
+      item.append(title, publisher)
+      $('ul').append(item)
+    }
+  }
+
+  function busy(value) {
+    input.disabled = value
+    start.hidden = value
+    cancel.hidden = !value
+  }
+
+  cancel.onclick = () => {
+    const task = attempt?.task
+    attempt = null
+    if (task) task.cancel().catch(() => {})
+    busy(false)
+    story.textContent = copy('已取消。', 'Cancelled.')
+  }
+
+  start.onclick = async () => {
+    if (attempt) return
+    const topic = input.value.trim()
+    if (!topic) {
+      input.focus()
+      return
+    }
+    const current = {}
+    attempt = current
+    $('ul').replaceChildren()
+    story.textContent = copy('正在检索…', 'Searching…')
+    busy(true)
+    try {
+      current.task = await client.agent.run({
+        action: 'discover', input: { query: topic + copy(' 最新资讯', ' latest news'), locale: client.locale }
+      })
+      if (current !== attempt) return await current.task.cancel()
+      const result = await current.task.result()
+      if (current === attempt) render(result)
+    } catch (error) {
+      if (current === attempt) story.textContent = error.code === 'denied'
+        ? copy('未获授权。', 'Permission declined.')
+        : copy('无法获取资讯，请稍后重试。', 'Could not get news. Try again later.')
+    } finally {
+      if (current === attempt) {
+        attempt = null
+        busy(false)
+      }
+    }
+  }
+  input.onkeydown = event => {
+    if (event.key === 'Enter' && !event.isComposing) start.click()
+  }
+</script>
+</body></html>

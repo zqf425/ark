@@ -44,6 +44,10 @@ pub struct DirectoryManifest {
     pub mcp: McpSection,
     #[serde(default)]
     pub ui: UiSection,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permissions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentSection>,
     #[serde(default)]
     pub tools: Vec<ToolDecl>,
     /// Parsed so the loader can see the declaration and skip the plugin (fail
@@ -89,12 +93,30 @@ pub struct UiSection {
     pub panels: Vec<PanelDecl>,
 }
 
+/// A directory can request named, user-triggered tasks only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentSection {
+    pub actions: Vec<ActionDecl>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActionDecl {
+    pub id: String,
+    pub prompt: String,
+    #[serde(default)]
+    pub tools: Vec<String>,
+}
+
 /// One navigation page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageDecl {
     pub id: String,
     pub route: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_en: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     #[serde(default = "default_placement")]
@@ -111,6 +133,7 @@ impl PageDecl {
             id: PageId::new(&self.id),
             route: self.route.clone(),
             title: self.title.clone(),
+            title_en: self.title_en.clone(),
             icon: self.icon.clone(),
             placement: self.placement,
             bundle: self.bundle.clone(),

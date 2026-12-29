@@ -15,7 +15,7 @@
 - `service/directory.rs` 的 `DirectoryPlugin` 实现 `Plugin`：它把声明式贡献（`ui.pages`、`ui.panels`、
   `tools`）在 `register` 中落到既有句柄，因此目录插件不能比编译期插件更宽松。
 - `ToolAction` 只允许两种宿主提供的动作：`static`（原样返回声明载荷）与受治理的 `http`（一次
-  `HttpCapability` 请求）。插件因此永远拿不到执行任意代码的入口。
+  `HttpCapability` 请求）。arkd 不加载目录里的原生代码。页面脚本只在 Web 宿主隔离环境运行。
 
 `service/host.rs` 的 `load_host` 是唯一把目录变成运行中插件集合的地方，顺序固定为
 “扫描 → 拓扑规划（`plan_local_load`）→ 逐个 `PluginRegistry::load`”，并在任何插件代码运行前声明
@@ -157,3 +157,12 @@ manifest 必须描述稳定 ID、版本、kind、能力、依赖和配置 schema
   wire 视图），记录钩子点、决策、延迟与 diff；`PluginHostReport` 相应扩展可选字段。
 - **回合计入与定时**：followup 经 `CompletionInbox` plugin 来源条目（空闲优先，不抢占）；
   `on_tick` 为插件可选生命周期回调。二者与配额、`TurnSource::Plugin` 归因同批落地（P3）。
+
+## 独立应用注册（当前实现）
+
+参见[应用插件与 SDK](../requirements/plugin-apps.md)。/apps/ 页面 ID 必须位于插件自己的命名空间，
+路由为单段短名，bundle 必须是目录内相对 HTML 文件。最多 8 页，每页 2 MiB，合计 4 MiB。
+agent.actions 最多 16 个，读取包内 Markdown 提示（每份不超过 8128 字节，预留输入预算）并限制工具声明。缺失文件、越界、未知权限、
+同名动作或未声明 agent.run 将导致整包注册失败。内置实现不能通过同名声明添加应用授权。
+Registration 持有不可变资源快照和撤销信号。停用、重载、依赖失效和卸载均通过 Drop 撤权，
+新装同名插件不会继承会话。普通工具的静态和固定 HTTP 行为保持不变。

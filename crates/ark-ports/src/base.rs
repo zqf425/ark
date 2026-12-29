@@ -174,6 +174,30 @@ pub trait MemoryService: Send + Sync {
     fn diagnostics(&self) -> Result<MemoryDiagnosticsResponse>;
 }
 
+/// Host-internal public response. Its effective URL is used for relative
+/// references only and must not be serialized into the guest's progress.
+pub struct PublicSource {
+    pub final_url: String,
+    pub content: String,
+}
+
+/// Trusted registration snapshot. Only the registering host can mint or revoke it.
+/// Never serialize the prompts or the shared cancellation signal to a webview.
+#[derive(Clone)]
+pub struct AppPage {
+    pub plugin_id: String,
+    pub html: Arc<str>,
+    pub permissions: Vec<String>,
+    pub actions: std::collections::BTreeMap<String, AppAction>,
+    pub revoked: crate::CancelToken,
+}
+
+#[derive(Clone)]
+pub struct AppAction {
+    pub prompt: Arc<str>,
+    pub search: bool,
+}
+
 /// The local plugin host (design §7.7).
 ///
 /// `ark-server` must answer `GET /v1/runtime/plugins` without linking the crate
@@ -184,6 +208,18 @@ pub trait MemoryService: Send + Sync {
 /// register the declared external MCP server.
 #[async_trait]
 pub trait PluginHostService: Send + Sync {
+    /// Resolve a page ID (&str) to its live registration (Option<AppPage>).
+    fn app_page(&self, _page: &str) -> Option<AppPage> {
+        None
+    }
+
+    /// Read one approved public source (owner and URL as &str) as bounded UTF-8 text.
+    async fn read_public_source(&self, _plugin_id: &str, _url: &str) -> Result<PublicSource> {
+        Err(ark_common::ArkError::validation(
+            "public source access unavailable",
+        ))
+    }
+
     /// Every plugin the host currently serves, plus startup and egress
     /// diagnostics. Contributions are read from the buses that own them, so a
     /// page or tool appears only while it is actually resolvable.

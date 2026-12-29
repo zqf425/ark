@@ -9,6 +9,7 @@
  * (settings) moved to the top bar's right cluster.
  */
 import { useEffect, type ReactNode } from 'react'
+import type { PageSpec } from '../../shared/contracts'
 import { useViewStore } from '../shell'
 import type { ConsoleMeta } from './hooks/use-console-meta'
 import { CommandPalette } from './components/CommandPalette'
@@ -16,7 +17,9 @@ import { ConsoleStatusBar } from './components/ConsoleStatusBar'
 import { ConsoleTopBar } from './components/ConsoleTopBar'
 import './console.css'
 
-export function ConsoleShell({ meta, children }: { meta: ConsoleMeta; children: ReactNode }): JSX.Element {
+type ShellProps = { meta: ConsoleMeta; pages: PageSpec[]; children: ReactNode }
+
+export function ConsoleShell({ meta, pages, children }: ShellProps): JSX.Element {
   const toggleCommand = useViewStore((s) => s.toggleCommand)
   const setCommandOpen = useViewStore((s) => s.setCommandOpen)
 
@@ -35,14 +38,14 @@ export function ConsoleShell({ meta, children }: { meta: ConsoleMeta; children: 
 
   return (
     <div className="console-shell">
-      <ConsoleTopBar meta={meta} />
+      <ConsoleTopBar meta={meta} pages={pages} />
       <div className="console-body">
         <div className="console-stage">
           <div className="console-stage__view">{children}</div>
         </div>
       </div>
       <ConsoleStatusBar meta={meta} />
-      <CommandPalette />
+      <CommandPalette pages={pages} />
     </div>
   )
 }

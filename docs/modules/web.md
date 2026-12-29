@@ -613,7 +613,8 @@
   权限档位），wire 键保持 `TuningSettings` 不变；子代理文案同样对齐（启用子 Agent 委派、单会话并行
   子 Agent 上限）。`SubagentSection` 直接展示运行时 `auto_continue` 与 `default_background` 值，两者默认均为
   `true`；中英文说明明确主会话默认后台委派并自动汇总，关闭 auto-continue 后只保留通知、等待用户再次
-  输入，不在前端另算默认策略。设置页新增只读「插件与能力」section：`GET /v1/runtime/capabilities`（能力 pills 与
+  输入，不在前端另算默认策略。设置页「插件与能力」支持本地安装、重载、启用、停用和卸载。页面读取
+  `GET /v1/runtime/capabilities`（能力 pills 与
   页面/面板目录计数）、`GET /v1/runtime/plugins`（插件贡献与失败/跳过警示）、`GET /v1/runtime/tools`
   （消费生成的 `RuntimeToolsReport` 和 `RuntimeToolEntry`）。`/v1/runtime/tuning` 与 `/v1/runtime/model-providers` 是运行时的 501 占位路由，不是缺口。
 - **当前实现**：`Composer` 统一处理 Enter 与按钮提交，路由目标命令、排队、新建会话、普通发送及追加。
@@ -748,6 +749,35 @@
   背景层由 `ChatBackdrop` 渲染在 `.ark-stream` 内（`isolation: isolate` + 子节点 `z-index: 1`），
   图片/遮罩/模糊以 `--ark-backdrop-*` 内联变量传入，颜色全部来自 `styles/backdrop.css`；四种内置皮肤
   由 accent 派生，因此换能量色时背景跟着重绘。
+
+## 插件应用页面（当前实现）
+
+顶栏「应用」和命令面板从 `useCapabilities` 的同一份 `catalog.pages` 派生入口。可见应用需要
+`/apps/` 前缀、相对路径的页面包和满足条件的 `required_caps`。英文用 `title_en`，缺少时回退
+到 `title`。内置场景和面板继续走已有组件。没有安装应用时隐藏应用菜单。设置页操作和窗口
+重新获得焦点都会刷新目录。当前应用从目录消失后卸下页面并关闭会话。
+
+`features/apps` 通过 typed client 打开 `/v1/runtime/apps/{page_id}`。宿主保留 `instance` 和
+运行时鉴权信息，先从地址栏移除已保存的 `ark_token`，避免 `srcdoc` 的基地址包含令牌。
+沙箱 iframe 仅授权 `allow-scripts`，主文档用 `frame-src 'none'` 阻止子页面自行导航。
+固定引导文档加载本机 `public/ark-app-sdk.js`，随后将脚本来源收紧到沙箱内部生成的 blob。
+禁止外部资源、直接联网、表单提交、Worker 与同源访问。宿主只给当前 iframe 的
+`contentWindow` 传递一次 MessagePort。引导脚本只接收来自父窗口的初始化消息，页面请求
+只通过该端口处理。脚本异常或引导超时仅终止当前页面。隔离不保证第三方脚本的 CPU 或内存消耗有界。
+
+开发者把样式与经典脚本预打包到单个 HTML。页面标记挂载后脚本按顺序执行，可直接使用
+`window.ark`，无需等待 `DOMContentLoaded`。不支持外部脚本和标签内联事件。SDK 提供
+`locale`、`theme`、`agent.run`、`sources.read/inspect`、`sources.readUrl/inspectUrl/cancel`、
+`storage.get/set`、`clipboard.writeText` 和 `files.export`。切换语言、明暗主题或应用时
+重建页面。离开时关闭端口、中断请求并通知后端释放实例，迟到的打开响应同样释放。
+
+每次启动任务都由宿主显示应用身份、动作、待发送的输入和外部服务提示，用户确认后才调用
+`run`。任务按 SSE 快照报告进度，断线有限重连，用户可以在应用或宿主工具条取消。
+读取来源引用只传后端签发的句柄，读取指定 HTTPS 地址需要单独确认。剪贴板写入和文件导出
+均需用户确认，单次最多 2 MiB UTF-8 文本。桌面经原生目录选择器保存，宿主生成带随机标识的
+安全文件名。浏览器使用下载。偏好按插件与页面隔离保存到本机，单页序列化后最多 65536 个
+UTF-16 代码单元。目录卸载不清除浏览器偏好。每次本机操作前调用 `check` 验证实例，原生目录
+选择返回后再次核实。收到 `app_inactive` 立即撤销页面并刷新目录。
 
 ## 桌面宿主边界
 

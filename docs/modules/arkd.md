@@ -95,6 +95,13 @@ playwright 浏览器类），并规定 web_fetch 404/SSRF/反爬失败时重新�
 仍会让模型在回合内 sleep 空转（该失败模式跨会话复发两次，情节与分钟数口径见 modules/ark-tool.md
 的 delegate 条目）。
 
+## 插件页面发起的任务（当前实现）
+
+组合根实现 `TurnRunner::plugin_agent`。每次按当前默认 provider 和配置快照创建有用量计量的模型，
+兼容旧的 `model_providers`。无可用配置时不把本地回显当作模型答案。任务使用独立的线程与回合
+标识，只向 `ark-server` 交付模型、生成参数、预算及可选的只读搜索适配器，Code 工具目录和
+工作区句柄不进入任务。装配只有在宿主批准了搜索时才解析专用 MCP 绑定。
+
 ## 子代理装配
 
 child executor 在此复用同一个 `ark-agent` `Reactor`，并桥接 cancel/steer、工具集和会话 writer。

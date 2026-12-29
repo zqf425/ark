@@ -9,7 +9,7 @@ export const SETTINGS_PLUGINS_MESSAGES = {
   'settings.plugins.capabilityCatalog': ['注册页面 {pages} 个，面板 {panels} 个。', '{pages} page(s) and {panels} panel(s) registered.'],
 
   'settings.plugins.title': ['插件', 'Plugins'],
-  'settings.plugins.desc': ['已加载插件及其向页面、面板和工具总线的贡献；只读。', 'Loaded plugins and their contributions to the page, panel and tool buses; read-only.'],
+  'settings.plugins.desc': ['查看插件提供的页面、面板和工具，或重载、停用和卸载插件。', 'View plugin pages, panels and tools. Reload, deactivate or uninstall a plugin here.'],
   'settings.plugins.loadFailed': ['读取失败', 'Failed to load'],
   'settings.plugins.empty': ['当前没有已加载插件。', 'No plugins are loaded.'],
   'settings.plugins.brokenTitle': ['存在加载异常的插件', 'Some plugins failed to load'],
@@ -17,7 +17,7 @@ export const SETTINGS_PLUGINS_MESSAGES = {
   'settings.plugins.contributions': ['页面 {pages} · 面板 {panels} · 工具 {tools}', 'Pages {pages} · panels {panels} · tools {tools}'],
 
   'settings.plugins.tools.title': ['工具目录', 'Tool catalog'],
-  'settings.plugins.tools.desc': ['内置工具注册表的快照，展开查看参数 schema；只读。', 'A snapshot of the built-in tool registry; expand an entry for its schema. Read-only.'],
+  'settings.plugins.tools.desc': ['展开工具，查看当前注册的参数定义。', 'Expand a tool to inspect its registered parameters.'],
   'settings.plugins.toolsCount': ['共 {count} 个工具（注册表版本 {version}）。', '{count} tools (registry version {version}).'],
 
   'settings.plugins.provision.desc': ['声明了 provision 段的插件可在此启用：自动检测本机安装；未安装时经你确认后安装；成功后注册其 MCP 服务。未启用前插件不可用。', 'Plugins declaring a provision section can be enabled here: the host detects the local install, installs behind your consent, then registers their MCP server. The plugin stays unusable until enabled.'],
@@ -32,8 +32,8 @@ export const SETTINGS_PLUGINS_MESSAGES = {
 
   'settings.plugins.install.title': ['安装插件', 'Install a plugin'],
   'settings.plugins.install.desc': [
-    'arkd 在启动时读取插件目录，本版本没有热装载：把插件文件夹放入下列目录后重启 arkd 即生效，卸载同理。',
-    'arkd reads the plugin directory at startup and has no hot-reload in this build: drop a plugin folder into the directory below and restart arkd to load it; removing one works the same way.'
+    '安装后立即生效。可用的应用页面会出现在顶栏「应用」和命令面板中。请只安装来自可信来源的插件。',
+    'Installation takes effect immediately. Available app pages appear in Apps and the command palette. Only install plugins from trusted sources.'
   ],
   'settings.plugins.install.path': [
     '插件目录是 arkd 启动日志中 “loaded local plugins” 一行记录的 root；本版本没有通过 API 暴露它。',

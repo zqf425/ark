@@ -20,6 +20,52 @@ async fn runtime(root: &std::path::Path) -> Wiring {
 }
 
 #[tokio::test]
+async fn plugin_agent_isolated_from_code_catalog_and_local_echo() {
+    let root = tempfile::tempdir().unwrap();
+    let wiring = runtime(root.path()).await;
+    let runner = &wiring.state.runner;
+    let plain = runner
+        .plugin_agent(ThreadId::new(), TurnId::new(), false)
+        .unwrap();
+    assert!(plain.model.is_none());
+    assert!(plain.search.is_none());
+    assert!(plain.seed.messages.is_empty() && plain.seed.tools.is_empty());
+    let granted = runner
+        .plugin_agent(ThreadId::new(), TurnId::new(), true)
+        .unwrap();
+    assert_eq!(granted.search.unwrap().name(), "web_search");
+    assert!(!wiring.tools.contains("web_search"));
+    assert!(!wiring.child_tools.contains("web_search"));
+}
+
+#[tokio::test]
+#[ignore = "requires internet access to public search engines"]
+async fn plugin_agent_live_search() {
+    let root = tempfile::tempdir().unwrap();
+    let wiring = runtime(root.path()).await;
+    let ctx = context();
+    let granted = wiring
+        .state
+        .runner
+        .plugin_agent(ctx.thread_id, ctx.turn_id, true)
+        .unwrap();
+    let output = granted
+        .search
+        .unwrap()
+        .execute(
+            &ctx,
+            ToolArgs(serde_json::json!({"query": "rust language"})),
+        )
+        .await
+        .unwrap();
+    assert!(output.ok, "{}", output.content);
+    let results: Vec<serde_json::Value> = serde_json::from_str(&output.content).unwrap();
+    assert!(results.iter().any(|item| item["url"]
+        .as_str()
+        .is_some_and(|url| url.starts_with("https://"))));
+}
+
+#[tokio::test]
 async fn dynamic_catalog_keeps_boot_plugin_purpose_outside_parameters() {
     let root = tempfile::tempdir().unwrap();
     let folder = root.path().join("data/plugins").join(PLUGIN);

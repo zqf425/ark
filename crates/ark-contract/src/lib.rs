@@ -8,6 +8,7 @@
 
 #![deny(clippy::all)]
 
+pub mod apps;
 pub mod attachment;
 pub mod base;
 pub mod capability;
@@ -27,6 +28,10 @@ pub mod trace_timeline;
 #[cfg(test)]
 pub mod ts_export;
 
+pub use apps::{
+    PluginAppContent, PluginAppReadRequest, PluginAppRunRequest, PluginAppSession, PluginAppSource,
+    PluginAppTask, PluginAppView,
+};
 pub use attachment::{
     AttachmentAssociationRequest, AttachmentAssociationResponse, AttachmentDiagnostics,
     AttachmentEntry, AttachmentUploadRequest, AttachmentUploadResponse,

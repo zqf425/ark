@@ -13,6 +13,7 @@ pub mod state;
 
 pub use api::{error::ApiError, routes::router};
 pub use gates::InteractiveGates;
+pub use service::plugin_agent::PluginAgent;
 pub use service::serve::{bind, AppHandle};
 pub use service::{
     deliver_child_notice_now, plan, schedule_auto_continuation, sync_auto_continue_policy,

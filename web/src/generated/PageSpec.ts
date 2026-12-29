@@ -7,4 +7,4 @@ import type { Placement } from "./Placement";
  * A page contributed to the UI bus. `plugin-code-ui` registers exactly one of
  * these, so the Code screen has no privileged path in the shell.
  */
-export type PageSpec = { id: PageId, route: string, title: string, icon?: string, placement: Placement, bundle?: string, required_caps: Array<Capability>, };
+export type PageSpec = { id: PageId, route: string, title: string, title_en?: string, icon?: string, placement: Placement, bundle?: string, required_caps: Array<Capability>, };

@@ -110,6 +110,12 @@ export type {
   TerminalEntriesResponse,
   TerminalEntry,
   PluginEnableRequest,
+  PluginAppView,
+  PluginAppRunRequest,
+  PluginAppTask,
+  PluginAppSession,
+  PluginAppReadRequest,
+  PluginAppContent,
   PluginHostReport,
   PluginProvisionView,
   ToolPayload,
@@ -160,6 +166,7 @@ export type {
   ImWeixinLoginStartResponse,
   ImWeixinLoginWaitResponse
 } from '../../generated'
+export type { PageSpec } from '../../generated/PageSpec'
 export type {
   DictationPhase,
   DictationProgress,

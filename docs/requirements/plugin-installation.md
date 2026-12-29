@@ -131,7 +131,7 @@ manifest 完全一致且不得声明 `tools`/`ui`/`provision`，否则 `plugin_d
 
 用户明确选择不校验。必须把后果写清楚，而不是隐去：
 
-1. **`plugin.json` 是不可信输入。** 虽然目录插件不执行代码，但它的 `http.allow`
+1. **`plugin.json` 是不可信输入。** [应用插件](plugin-apps.md)的脚本可在隔离页面内运行，普通工具的 `http.allow`
    会让 arkd 代它发起外呼、`ui.pages`/`panels` 会占据界面、`tools[].action` 会暴露
    给模型。装入一个恶意 manifest 相当于把这些能力交出去。
 2. **`provision.install` 会把命令加进白名单可执行集。** 装了带 `provision` 段的插件

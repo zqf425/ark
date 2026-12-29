@@ -57,6 +57,15 @@ export function readToken(): string | null {
   }
 }
 
+/** srcdoc inherits the embedding page URL as its base, even with no-referrer. */
+export function removeTokenFromFrameBase(): void {
+  const url = new URL(window.location.href)
+  if (!url.searchParams.has(TOKEN_QUERY_KEY)) return
+  readToken()
+  url.searchParams.delete(TOKEN_QUERY_KEY)
+  window.history.replaceState(window.history.state, '', url)
+}
+
 export function buildUrl(path: string, query?: Query): string {
   const url = `${BASE_URL}${path}`
   if (!query) return url
@@ -73,6 +82,7 @@ type SendOptions = {
   body?: unknown
   query?: Query
   signal?: AbortSignal
+  keepalive?: boolean
   headers?: Record<string, string>
 }
 
@@ -83,6 +93,7 @@ async function send(method: string, path: string, options: SendOptions = {}): Pr
 
   const init: RequestInit = { method, headers }
   if (options.signal) init.signal = options.signal
+  if (options.keepalive) init.keepalive = true
   if (options.body !== undefined) {
     headers['content-type'] = 'application/json'
     init.body = JSON.stringify(options.body)

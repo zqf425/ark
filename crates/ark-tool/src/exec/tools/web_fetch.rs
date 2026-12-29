@@ -8,6 +8,7 @@
 //! targets resolving to non-global addresses) and turning the response body
 //! into model-readable text.
 
+use ark_common::is_public_ip;
 use std::net::IpAddr;
 use std::sync::Arc;
 
@@ -217,7 +218,7 @@ fn render(status: u16, headers: &ark_ports::HeaderMap, body: &str) -> ToolOutput
 /// The check runs at the tool because the bus allowlist is string-based; the
 /// known TOCTOU gap between this resolution and the actual connection is
 /// accepted for the builtin path (design: requirements/web-fetch-tool.md §3).
-async fn ensure_public_host(host: &str) -> std::result::Result<(), String> {
+pub(super) async fn ensure_public_host(host: &str) -> std::result::Result<(), String> {
     // An IP literal needs no DNS: resolving e.g. `fe80::1` through
     // `lookup_host` is platform-dependent (some stacks fail, others return a
     // scoped address), which made the guard flaky. Judge literals directly so
@@ -242,59 +243,6 @@ async fn ensure_public_host(host: &str) -> std::result::Result<(), String> {
     Ok(())
 }
 
-/// Whether an address is in a globally routable range.
-fn is_public_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            // `is_private` misses 0.0.0.0/8 and 100.64/10 (carrier NAT); both
-            // must stay internal.
-            !(v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-                || v4.is_documentation()
-                || v4.is_multicast()
-                || v4.octets()[0] == 0
-                || (v4.octets()[0] == 100 && v4.octets()[1] & 0b1100_0000 == 64))
-        }
-        IpAddr::V6(v6) => {
-            if let Some(mapped) = mapped_v4(v6) {
-                return is_public_ip(IpAddr::V4(mapped));
-            }
-            !(v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || unique_local_v6(v6)
-                || link_local_v6(v6))
-        }
-    }
-}
-
-fn mapped_v4(v6: std::net::Ipv6Addr) -> Option<std::net::Ipv4Addr> {
-    let segments = v6.segments();
-    if segments[0..5] == [0, 0, 0, 0, 0] && segments[5] == 0xffff {
-        Some(std::net::Ipv4Addr::new(
-            (segments[6] >> 8) as u8,
-            segments[6] as u8,
-            (segments[7] >> 8) as u8,
-            segments[7] as u8,
-        ))
-    } else {
-        None
-    }
-}
-
-/// fc00::/7 unique-local addresses.
-fn unique_local_v6(v6: std::net::Ipv6Addr) -> bool {
-    v6.segments()[0] & 0xfe00 == 0xfc00
-}
-
-/// fe80::/10 link-local addresses.
-fn link_local_v6(v6: std::net::Ipv6Addr) -> bool {
-    v6.segments()[0] & 0xffc0 == 0xfe80
-}
-
 /// Reduce an HTML document to readable text.
 ///
 /// A hand-rolled scanner instead of a HTML crate: the model needs the words,
@@ -302,7 +250,7 @@ fn link_local_v6(v6: std::net::Ipv6Addr) -> bool {
 /// `script`/`style` bodies are dropped, block boundaries become line breaks
 /// (the whitespace that follows them is swallowed), remaining tags are
 /// stripped and entities are decoded.
-fn extract_text(html: &str) -> String {
+pub(super) fn extract_text(html: &str) -> String {
     let lower = html.to_ascii_lowercase();
     let mut kept = String::with_capacity(html.len());
     let mut cursor = 0;
@@ -392,7 +340,7 @@ fn collapse_whitespace(text: &str) -> String {
 }
 
 /// Decode the entities a fetched page plausibly carries.
-fn decode_entities(text: &str) -> String {
+pub(super) fn decode_entities(text: &str) -> String {
     if !text.contains('&') {
         return text.to_string();
     }

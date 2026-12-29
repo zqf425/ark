@@ -15,8 +15,10 @@ import { BrandMark, Icon } from '../../../shared/ui'
 import { useViewStore } from '../../shell'
 import type { ConsoleMeta } from '../hooks/use-console-meta'
 import { HelpMenu } from './HelpMenu'
+import { AppMenu } from './AppMenu'
+import type { PageSpec } from '../../../shared/contracts'
 
-export function ConsoleTopBar({ meta: _meta }: { meta: ConsoleMeta }): JSX.Element {
+export function ConsoleTopBar({ pages }: { meta: ConsoleMeta; pages: PageSpec[] }): JSX.Element {
   const { t, theme, setTheme } = useI18n()
   const setView = useViewStore((s) => s.setView)
   const view = useViewStore((s) => s.view)
@@ -57,6 +59,7 @@ export function ConsoleTopBar({ meta: _meta }: { meta: ConsoleMeta }): JSX.Eleme
       </button>
 
       <div className="console-topbar__right">
+        {pages.length > 0 && <AppMenu pages={pages} />}
         <HelpMenu />
 
         <button

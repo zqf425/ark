@@ -138,6 +138,7 @@ fn invalid(plugin_id: &str, version: &str, detail: impl Into<String>) -> PluginD
 /// loader, the isolation rules and `Registration` drop semantics are identical.
 pub struct DirectoryPlugin {
     manifest: PluginManifest,
+    root: PathBuf,
     declarations: DirectoryManifest,
     http: Arc<ScopedHttp>,
 }
@@ -158,6 +159,7 @@ impl DirectoryPlugin {
     pub fn new(scanned: &ScannedPlugin, http: Arc<ScopedHttp>) -> Self {
         Self {
             manifest: scanned.manifest.clone(),
+            root: scanned.directory.clone(),
             declarations: scanned.declarations.clone(),
             http,
         }
@@ -272,6 +274,7 @@ impl Plugin for DirectoryPlugin {
     fn register(&self, ctx: &mut PluginContext) -> Result<Registration> {
         self.check_declaration()?;
         let mut registration = Registration::new();
+        registration.apps = super::apps::load(&self.root, &self.declarations)?;
         for page in &self.declarations.ui.pages {
             registration.push_page(ctx.register_page(page.spec())?);
         }

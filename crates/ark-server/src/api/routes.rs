@@ -137,6 +137,15 @@ const PROTECTED: &[Operation] = endpoints! {
     delete "/v1/mcp/servers/{id}" => handlers::base::mcp_delete, Listed("mcp_server_delete");
     post "/v1/mcp/servers/{id}/test" => handlers::base::mcp_test, Listed("mcp_server_test");
 
+    get "/v1/runtime/apps/{page}" => handlers::apps::open, LOCAL_INTERACTION;
+    post "/v1/runtime/apps/{page}/run" => handlers::apps::run, LOCAL_INTERACTION;
+    get "/v1/runtime/apps/{page}/tasks/{task}/events" => handlers::apps::events, LOCAL_INTERACTION;
+    post "/v1/runtime/apps/{page}/tasks/{task}/cancel" => handlers::apps::cancel, LOCAL_INTERACTION;
+    post "/v1/runtime/apps/{page}/read" => handlers::apps::read, LOCAL_INTERACTION;
+    post "/v1/runtime/apps/{page}/cancel-reads" => handlers::apps::cancel_reads, LOCAL_INTERACTION;
+    post "/v1/runtime/apps/{page}/check" => handlers::apps::check, LOCAL_INTERACTION;
+    post "/v1/runtime/apps/{page}/close" => handlers::apps::close, LOCAL_INTERACTION;
+
     get "/v1/runtime/plugins" => handlers::base::plugins_report, Listed("plugins_report");
     post "/v1/runtime/plugins/install" => handlers::base::plugin_install, PENDING_PLUGINS;
     delete "/v1/runtime/plugins/{id}" => handlers::base::plugin_uninstall, PENDING_PLUGINS;

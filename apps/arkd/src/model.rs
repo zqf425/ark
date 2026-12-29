@@ -103,7 +103,7 @@ pub fn context_limit_tokens(provider: Option<&ProviderConfig>) -> u64 {
 ///
 /// Accepted shapes: `{"provider_id","model","api_key","base_url"}` or an array
 /// whose first entry is such an object. Anything else is "not configured".
-fn http_provider(config: &RuntimeConfig) -> Option<ProviderConfig> {
+pub(crate) fn http_provider(config: &RuntimeConfig) -> Option<ProviderConfig> {
     let value = &config.model_providers;
     let object = match value {
         serde_json::Value::Object(map) => map,

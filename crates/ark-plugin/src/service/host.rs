@@ -239,6 +239,8 @@ fn instantiate(
     let version = item.manifest.version.to_string();
     if let Some(factory) = builtins.get(id) {
         let declares_contributions = !item.declarations.tools.is_empty()
+            || item.declarations.agent.is_some()
+            || !item.declarations.permissions.is_empty()
             || !item.declarations.ui.pages.is_empty()
             || !item.declarations.ui.panels.is_empty()
             || item.declarations.provision.is_some();
@@ -678,6 +680,23 @@ impl PluginHost {
 
 #[async_trait]
 impl ark_ports::PluginHostService for PluginHost {
+    fn app_page(&self, page: &str) -> Option<ark_ports::AppPage> {
+        let registry = self.lock();
+        registry
+            .loaded_ids()
+            .iter()
+            .find_map(|id| registry.registration(id)?.apps.get(page).cloned())
+    }
+
+    async fn read_public_source(
+        &self,
+        plugin_id: &str,
+        url: &str,
+    ) -> Result<ark_ports::PublicSource> {
+        self.require_loaded(plugin_id)?;
+        self.http.read_public_source(plugin_id, url).await
+    }
+
     fn report(&self) -> PluginHostReport {
         self.host_report()
     }

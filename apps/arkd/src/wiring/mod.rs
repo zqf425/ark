@@ -291,6 +291,8 @@ fn assemble_turn_pipeline(
         .attach_mcp_servers(Arc::clone(&mcp_adapter) as Arc<dyn ark_ports::McpServerService>);
 
     let runner = Arc::new(AgentTurnRunner {
+        http: plugins.http().clone(),
+        mcp: Arc::clone(&platform.mcp),
         providers: Arc::clone(&platform.providers),
         config: Arc::clone(&ctx.config),
         usage: Arc::clone(&ctx.usage),

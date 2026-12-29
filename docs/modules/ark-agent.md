@@ -5,6 +5,13 @@
 `ark-agent` 是全进程唯一的模型决策循环。它只依赖 `ark-ports` 定义的模型、工具、事件、
 会话和闸门端口；模型调用、文件、网络和持久化实现由 `arkd` 注入。
 
+## 插件页面发起的任务（当前实现）
+
+页面由宿主代开短期任务。`ark-server` 复用同一个 `Reactor` 和 `TurnMachine`，用
+`MemoryWriter` 承接事件并在结束后释放。普通文本任务的工具表为空，获准搜索时仅提供
+`web_search`。工具目录、沙箱和执行器均受限，`DenyAllGates` 拒绝不可在此任务中进行的交互。
+Agent 不认识页面、插件业务或下载文件，不自行请求互联网。
+
 ## 回合状态机
 
 回合使用显式状态而非布尔标记：`Preparing`、`AwaitingModel`、`DispatchingTools`、

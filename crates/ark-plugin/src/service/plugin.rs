@@ -26,6 +26,7 @@ pub trait Plugin: Send + Sync {
 /// Everything one plugin registered. Drop = unregister, in reverse order.
 #[derive(Default)]
 pub struct Registration {
+    pub(crate) apps: std::collections::BTreeMap<String, ark_ports::AppPage>,
     pages: Vec<PageRegistration>,
     panels: Vec<PanelRegistration>,
     exposures: Vec<ExposureHandle>,
@@ -38,6 +39,14 @@ impl std::fmt::Debug for Registration {
             .field("panels", &self.panels.len())
             .field("exposures", &self.exposures.len())
             .finish()
+    }
+}
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        for app in self.apps.values() {
+            app.revoked.cancel();
+        }
     }
 }
 

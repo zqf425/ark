@@ -18,6 +18,7 @@ pub mod request_user_input;
 pub mod search;
 pub mod shell_session;
 pub mod web_fetch;
+mod web_search;
 pub mod write;
 
 pub use bash::BashTool;
@@ -29,6 +30,7 @@ pub use request_user_input::RequestUserInputTool;
 pub use search::GrepTool;
 pub use shell_session::{BashKillTool, BashOutputTool, BashSessionTool, ShellSessionManager};
 pub use web_fetch::WebFetchTool;
+pub use web_search::PluginWebSearch;
 pub use write::{EditTool, WriteTool};
 
 use std::sync::Arc;

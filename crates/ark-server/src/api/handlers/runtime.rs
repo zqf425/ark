@@ -65,6 +65,10 @@ pub async fn tools(State(state): State<AppState>) -> Json<RuntimeToolsReport> {
 /// A build without a UI bus reports no pages and no `ui_page` instead of
 /// claiming navigation nothing can produce.
 pub async fn capabilities(State(state): State<AppState>) -> Json<CapabilitiesResponse> {
+    Json(capability_snapshot(&state))
+}
+
+pub(super) fn capability_snapshot(state: &AppState) -> CapabilitiesResponse {
     let mut capabilities = Vec::new();
 
     if !state.tools.names().is_empty() {
@@ -89,11 +93,11 @@ pub async fn capabilities(State(state): State<AppState>) -> Json<CapabilitiesRes
     capabilities.sort();
     capabilities.dedup();
 
-    Json(CapabilitiesResponse {
+    CapabilitiesResponse {
         version: state.config.version(),
         capabilities,
         catalog,
-    })
+    }
 }
 
 /// `GET /v1/usage`.

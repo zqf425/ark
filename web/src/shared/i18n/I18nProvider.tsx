@@ -15,6 +15,7 @@ import {
 } from './preferences'
 
 type I18nContextValue = UiPreferences & {
+  resolvedTheme: 'light' | 'dark'
   setLocale: (locale: UiLocale) => void
   setFontSize: (fontSize: UiFontSize) => void
   setTheme: (theme: UiTheme) => void
@@ -85,6 +86,7 @@ export function I18nProvider({ children }: { children: ReactNode }): JSX.Element
   const value = useMemo<I18nContextValue>(
     () => ({
       ...preferences,
+      resolvedTheme: resolveTheme(preferences.theme, systemPrefersDark),
       setLocale: (locale) => setPreferences((current) => ({ ...current, locale })),
       setFontSize: (fontSize) => setPreferences((current) => ({ ...current, fontSize })),
       setTheme: (theme) => setPreferences((current) => ({ ...current, theme })),
@@ -94,7 +96,7 @@ export function I18nProvider({ children }: { children: ReactNode }): JSX.Element
         setPreferences((current) => ({ ...current, backdrop: { ...current.backdrop, ...patch } })),
       t: (key, params) => translate(preferences.locale, key, params)
     }),
-    [preferences]
+    [preferences, systemPrefersDark]
   )
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>

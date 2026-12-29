@@ -21,6 +21,8 @@ import { desktopRuntimeConflict } from './shared/desktop'
 import { useI18n } from './shared/i18n'
 import { PanelSlot, WorkbenchLayout } from './features/workbench'
 import { SettingsPage } from './features/settings'
+import { AppHost, appPages } from './features/apps'
+import { useCapabilities } from './features/runtime'
 import {
   ConsoleShell,
   NewTaskPage,
@@ -72,6 +74,9 @@ export function App(): JSX.Element {
 function Workspace(): JSX.Element {
   const { t } = useI18n()
   const view = useViewStore((state) => state.view)
+  const appPageId = useViewStore((state) => state.appPageId)
+  const pages = appPages(useCapabilities().data)
+  const activePage = pages.find((page) => page.id === appPageId)
   const activeThreadId = useActiveThreadId()
   const { refresh, create } = useThreadList()
   const meta = useConsoleMeta()
@@ -85,8 +90,12 @@ function Workspace(): JSX.Element {
   useThreadStream(activeThreadId)
 
   return (
-    <ConsoleShell meta={meta}>
-      {view === 'settings' ? (
+    <ConsoleShell meta={meta} pages={pages}>
+      {view === 'app' ? (
+        <ErrorBoundary label={t('apps.title')}>
+          <AppHost page={activePage} />
+        </ErrorBoundary>
+      ) : view === 'settings' ? (
         <ErrorBoundary label={t('workbench.boundary.settings')}>
           <SettingsPage />
         </ErrorBoundary>

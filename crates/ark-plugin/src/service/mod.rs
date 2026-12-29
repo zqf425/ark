@@ -1,5 +1,6 @@
 //! Service layer: host wiring, isolation handles, loader and registry.
 
+mod apps;
 pub mod builtin;
 pub mod context;
 pub mod directory;

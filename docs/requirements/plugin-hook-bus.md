@@ -163,5 +163,5 @@ files，零改造。器官自举（AI 自写 TS 器官热装载）与自动审�
 - 第三方 Decide 插件的运行形态（wasm vs loopback webhook 入站面）与时机。
 - 器官自举（受限子进程 + 器官 manifest 能力白名单映射）、`approval.auto_approve`（放宽方向）。
 - `EventKind::PluginIntervention` 是否引入（GUI 展示干预记录；至多一个 variant，P2+ 再裁）。
-- web 前端动态渲染插件 page/panel（服务端 UiCatalog 契约已就绪，前端缺口）。
+- 第三方动态 panel。独立应用 page 已由[应用 SDK](plugin-apps.md)支持。
 - 插件 KV 落盘持久化（本需求不依赖；数字生命走 files 自持久化）。

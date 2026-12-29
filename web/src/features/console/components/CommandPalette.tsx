@@ -10,6 +10,8 @@ import { useLayoutStore, useViewStore } from '../../shell'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../../../shared/i18n'
 import { BrandMark, Icon } from '../../../shared/ui'
+import type { PageSpec } from '../../../shared/contracts'
+import { pageTitle } from '../../apps'
 
 type Command = {
   id: string
@@ -19,8 +21,9 @@ type Command = {
   run: () => void
 }
 
-export function CommandPalette(): JSX.Element | null {
-  const { t } = useI18n()
+export function CommandPalette({ pages }: { pages: PageSpec[] }): JSX.Element | null {
+  const { t, locale } = useI18n()
+  const openApp = useViewStore((s) => s.openApp)
   const open = useViewStore((s) => s.commandOpen)
   const setOpen = useViewStore((s) => s.setCommandOpen)
   const setView = useViewStore((s) => s.setView)
@@ -45,8 +48,15 @@ export function CommandPalette(): JSX.Element | null {
     { id: 'review', icon: 'diff', label: t('console.palette.actionReview'), run: () => setView('review') },
     { id: 'workbench', icon: 'chat', label: t('console.palette.actionWorkbench'), run: () => setView('code') },
     { id: 'inspector', icon: 'panel', label: t('console.palette.actionInspector'), run: () => toggleRight() },
-    { id: 'settings', icon: 'settings', label: t('console.palette.actionSettings'), run: () => setView('settings') }
-  ], [t, setView, toggleRight])
+    { id: 'settings', icon: 'settings', label: t('console.palette.actionSettings'), run: () => setView('settings') },
+    ...pages.map((page) => ({
+      id: 'app:' + page.id,
+      icon: 'plugin',
+      label: pageTitle(page, locale),
+      sub: t('apps.title'),
+      run: () => openApp(page.id)
+    }))
+  ], [t, setView, toggleRight, pages, locale, openApp])
 
   const threadCommands = useMemo<Command[]>(() => threads
     .filter((thread) => !thread.archived)

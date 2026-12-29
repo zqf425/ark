@@ -201,6 +201,7 @@ mod tests {
             id: PageId::new(id),
             route: route.to_string(),
             title: "Title".into(),
+            title_en: None,
             icon: None,
             placement: Placement::PrimaryNav,
             bundle: None,

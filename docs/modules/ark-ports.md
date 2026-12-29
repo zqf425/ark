@@ -144,3 +144,8 @@ EventSink::publish_child 带父回合标识，支持回退的持久宿主在同�
 ## 当前实现 · 回合输入边界
 
 ProviderService::endpoint_available 仅返回端点可用性。模型连接参数和凭据留在 provider 与调用模型的组合根之间。
+
+## 应用页面（当前实现）
+
+PluginHostService 通过 app_page 提供已注册的 AppPage、AppAction 和撤销信号，缺少实现时不返回页面。
+read_public_source 由宿主代用户读取已经授权的公开资源，返回正文和最终地址，默认拒绝。最终地址仅供解析相对链接。调用方须依据页面注册取得身份。

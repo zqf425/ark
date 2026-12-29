@@ -88,6 +88,8 @@ test('Tauri configuration owns the window and delegates web development to Vite'
   // handler disabled; on Windows the default handler swallows page drop events.
   assert.match(runtimeRs, /\.disable_drag_drop_handler\(\)/)
   assert.match(config.app.security.csp, /connect-src[^;]*http:\/\/127\.0\.0\.1:18891/)
+  assert.match(config.app.security.csp, /script-src 'self' blob:;/)
+  assert.match(config.app.security.csp, /frame-src 'none';/)
   assert.equal(config.bundle.externalBin, undefined, 'development must not require a release sidecar artifact')
 
   const viteConfig = readFileSync(resolve(repositoryRoot, 'web', 'vite.config.ts'), 'utf8')

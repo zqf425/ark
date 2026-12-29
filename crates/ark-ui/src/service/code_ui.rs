@@ -32,6 +32,7 @@ pub fn code_page() -> PageSpec {
         id: PageId::new(CODE_PAGE_ID),
         route: CODE_ROUTE.to_string(),
         title: "Code".to_string(),
+        title_en: None,
         icon: Some("code".to_string()),
         placement: Placement::PrimaryNav,
         bundle: Some(CODE_BUNDLE.to_string()),

@@ -46,7 +46,7 @@ use ark_http::{HttpBus, HttpPolicy, InMemoryDiagnosticSink};
 use ark_ports::{Tool, ToolPublisher, ToolSource};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 pub use tool::McpToolAdapter;
@@ -62,6 +62,7 @@ pub(crate) const CONNECT_TIMEOUT_MS: u64 = 15_000;
 #[derive(Default)]
 struct Runtime {
     discovery: Option<Arc<()>>,
+    dedicated: Option<Weak<dyn Tool>>,
     session: Option<Arc<ServerSession>>,
     connected: bool,
     tool_count: u64,
@@ -382,11 +383,39 @@ impl McpServerRegistry {
                 return Err(error);
             }
         }
+        runtime.dedicated = match tools.as_slice() {
+            [only] => Some(Arc::downgrade(only)),
+            _ => None,
+        };
         runtime.session = Some(connected.session);
         runtime.connected = true;
         runtime.tool_count = tools.len() as u64;
         runtime.last_error = None;
         Ok(tools)
+    }
+
+    /// Resolve a user-managed single-tool grant by server and tool (&str).
+    /// Returns Result<Option<Weak<dyn Tool>>>. Absence permits another backend.
+    /// A configured but unusable grant fails closed to prevent silent rerouting.
+    pub fn dedicated_tool(&self, server: &str, tool: &str) -> Result<Option<Weak<dyn Tool>>> {
+        let state = self.lock()?;
+        let Some(entry) = state.entries.iter().find(|entry| entry.id == server) else {
+            return Ok(None);
+        };
+        state.require_owner(server, None)?;
+        if !entry.enabled || entry.allow_tools != [tool] {
+            return Err(ArkError::validation(
+                "dedicated MCP tool requires an explicit single-tool grant",
+            ));
+        }
+        let selected = state
+            .runtime
+            .get(server)
+            .and_then(|runtime| runtime.dedicated.as_ref())
+            .and_then(Weak::upgrade)
+            .filter(|selected| selected.name() == qualified(server, tool))
+            .ok_or_else(|| ArkError::not_found("dedicated MCP tool unavailable"))?;
+        Ok(Some(Arc::downgrade(&selected)))
     }
 
     /// Discover all enabled servers. Returns healthy tool adapters, isolating failed sources.

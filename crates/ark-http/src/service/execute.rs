@@ -92,6 +92,30 @@ impl Executor {
         Ok(Self { client, policy })
     }
 
+    /// Build a single-hop HTTPS executor for a dynamically discovered public
+    /// source. Pinning DNS and disabling proxy-side resolution are inseparable.
+    pub(super) fn pinned(
+        mut policy: HttpPolicy,
+        host: &str,
+        addrs: &[std::net::SocketAddr],
+    ) -> Result<Self> {
+        if policy.proxy.is_some() {
+            return Err(ArkError::validation(
+                "public reads require direct DNS binding",
+            ));
+        }
+        policy.max_body_bytes = policy.max_body_bytes.min(2 * 1024 * 1024);
+        let client = reqwest::Client::builder()
+            .https_only(true)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .resolve_to_addrs(host, addrs)
+            .user_agent("ark-plugin/public-source")
+            .build()
+            .map_err(|_| ArkError::internal("failed to prepare public source transport"))?;
+        Ok(Self { policy, client })
+    }
+
     pub fn policy(&self) -> &HttpPolicy {
         &self.policy
     }

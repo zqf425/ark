@@ -1,0 +1,83 @@
+.ark-app-host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--ark-bg-canvas);
+}
+
+.ark-app-host > iframe {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  border: none;
+  background: var(--ark-bg);
+}
+
+.ark-app-host > p {
+  margin: auto;
+  color: var(--ark-text-faint);
+  font-size: var(--ark-fs-body);
+}
+
+.ark-app-host__bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ark-border);
+  color: var(--ark-text);
+  font-size: var(--ark-fs-ui);
+}
+
+.ark-app-host__bar > strong,
+.ark-app-host__bar > code {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ark-app-host__bar > code {
+  font-family: var(--ark-mono);
+  color: var(--ark-text-faint);
+  font-size: var(--ark-fs-meta);
+}
+
+.ark-app-host__permissions {
+  position: relative;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.ark-app-host__permissions summary {
+  cursor: pointer;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--ark-text-dim);
+}
+
+.ark-app-host__permissions ul {
+  position: absolute;
+  right: 0;
+  z-index: 10;
+  min-width: 200px;
+  list-style: none;
+  padding: 10px 14px;
+  line-height: 2;
+  background: var(--ark-bg-raised);
+  border: 1px solid var(--ark-border-strong);
+  box-shadow: var(--ark-shadow-card);
+  border-radius: var(--ark-radius);
+}
+
+.ark-app-host .ark-confirmdialog__panel {
+  width: min(460px, 100%);
+}
+
+.ark-app-host .ark-confirmdialog__detail {
+  overflow: auto;
+  max-height: 48vh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ark-text-dim);
+}

@@ -15,7 +15,7 @@
 import { create } from 'zustand'
 import type { MessageKey } from '../../../shared/i18n'
 
-export type AppView = 'code' | 'settings' | 'review' | 'new'
+export type AppView = 'code' | 'settings' | 'review' | 'new' | 'app'
 
 /** The two views offered by the legacy ViewSwitch (kept for compatibility). */
 export const APP_VIEWS: AppView[] = ['code', 'settings']
@@ -25,11 +25,14 @@ export const APP_VIEW_LABEL_KEYS: Record<AppView, MessageKey> = {
   code: 'workbench.view.code',
   settings: 'workbench.view.settings',
   review: 'console.review.title',
-  new: 'console.new.title'
+  new: 'console.new.title',
+  app: 'apps.title'
 }
 
 export type ViewSlice = {
   view: AppView
+  appPageId: string | null
+  openApp: (pageId: string) => void
   setView: (view: AppView, settingsSection?: string) => void
   /** The settings section requested by the last `setView('settings', …)`. */
   settingsSection: string | null
@@ -42,6 +45,8 @@ export type ViewSlice = {
 /** A module-level slice keeps the view out of the code-session store. */
 export const useViewStore = create<ViewSlice>()((set) => ({
   view: 'code',
+  appPageId: null,
+  openApp: (appPageId) => set({ view: 'app', appPageId }),
   setView: (view, settingsSection) =>
     set(
       settingsSection === undefined

@@ -64,11 +64,12 @@
 - 平台管理面（providers、skills、workspace、mcp servers、plugins、runtime info/tools/capabilities、
   config、subagents、sessions resume、debug llm-rounds、`usage_total`、shutdown）。
 
-当前显式注册 115 个 HTTP 操作，按方法和路径计数，不含自动处理的 HEAD 与 OPTIONS。
-其中 83 个列入发现，13 个明确排除，19 个待审。逐项策略与原因以路由声明为准。
+当前显式注册 123 个 HTTP 操作，按方法和路径计数，不含自动处理的 HEAD 与 OPTIONS。
+其中 83 个列入发现，21 个明确排除，19 个待审。逐项策略与原因以路由声明为准。
 
-明确排除的 13 项包括以下操作。
+明确排除的 21 项包括以下操作。
 
+- 本地应用的打开、状态确认、任务发起、订阅、取消、读取来源、撤回来源和关闭共八项。
 - `/health` 和 `/v1/mcp-info` 两个开放入口。
 - 桌面听写的连接读取与默认语音模型设置、返回完整凭据的单个供应商编辑读取。
 - 原生选择目录、打开日志目录两项本地桌面交互。

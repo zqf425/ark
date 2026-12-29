@@ -1,5 +1,6 @@
 //! Transport services: the listener and its graceful shutdown path.
 
+pub(crate) mod apps;
 pub mod attachment_auth;
 pub mod compaction;
 pub mod continuation;
@@ -7,6 +8,7 @@ pub mod im;
 pub mod im_inbound;
 pub mod mcp_info;
 pub mod mcp_tools;
+pub mod plugin_agent;
 pub mod recovery;
 pub mod scheduler;
 pub mod serve;

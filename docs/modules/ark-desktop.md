@@ -229,3 +229,9 @@ target 会按 `bundle.icon` 找第一个 `.png` 条目（找不到就回退硬�
 - NSIS hook 用 `makensis` 编译包含 `NSIS_HOOK_PREINSTALL`/`NSIS_HOOK_PREUNINSTALL` 的最小安装脚本检查语法；
   同一 Windows harness 还验证临时脚本实际生成、PowerShell 可解析，以及只结束目标安装路径的进程。真实升级
   仍需在 Windows 交付环境验证文件占用与回滚。
+
+## 应用页隔离（当前实现）
+
+桌面延用同一 Web 渲染层和本地 HTTP 鉴权。主文档 CSP 限制 frame-src，允许脚本加载本机资源
+与 blob，应用页再通过 srcdoc、独立 CSP 和 sandbox 限制外部资源及导航。未增加 Tauri 命令。
+页面没有原生 IPC，导出由宿主在确认和目录选择后处理。

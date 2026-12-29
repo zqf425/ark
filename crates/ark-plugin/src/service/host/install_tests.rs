@@ -161,11 +161,12 @@ impl Fixture {
             )
             .unwrap(),
         );
+        let ui = Arc::new(UiBus::new());
         let handles = HostHandles {
             http: Arc::clone(&http) as Arc<dyn ark_ports::HttpCapability>,
             mcp: Arc::clone(&mcp) as Arc<dyn ark_ports::McpCapability>,
-            ui: Arc::new(UiBus::new()) as Arc<dyn ark_ports::UiCapability>,
-            ui_bus: None,
+            ui: ui.clone(),
+            ui_bus: Some(ui),
             mcp_bus: Some(Arc::clone(&mcp)),
             vault: Arc::new(ark_http::CredentialVault::new()),
             log: Arc::new(NoLog),
@@ -616,4 +617,62 @@ fn a_source_with_a_link_is_refused() {
         !root.path().join("ark.test.installed").exists(),
         "a refused copy must not leave a directory behind"
     );
+}
+
+const APPLICATION: &str = r#"{
+    "id": "test.app", "version":"1.0.0","kind":"ui_page",
+    "capabilities":["ui_page"],"permissions":["agent.run"],
+    "ui":{"pages":[{"id":"test.app.home","title":"App","route":"/apps/app","bundle":"app.html"}]},
+    "agent":{"actions":[{"id":"discover","prompt":"prompt.md","tools":["web_search"]}]}
+}"#;
+
+#[tokio::test]
+async fn application_snapshots_are_revoked_even_on_same_name_reload() {
+    use ark_ports::PluginHostService;
+    let f = Fixture::new();
+    let source = f.write_source(APPLICATION, "test.app");
+    std::fs::write(source.join("app.html"), "<p>v1</p>").unwrap();
+    std::fs::write(source.join("prompt.md"), "Find sources").unwrap();
+    f.host.install(&source).await.unwrap();
+    let page = || f.host.app_page("test.app.home").unwrap();
+    let first = page();
+    assert_eq!(&*first.html, "<p>v1</p>");
+    assert_eq!(first.plugin_id, "test.app");
+    assert!(first.actions["discover"].search);
+    assert!(f.tool_names().is_empty());
+    std::fs::write(f.root.path().join("test.app/app.html"), "<p>v2</p>").unwrap();
+    assert_eq!(&*page().html, "<p>v1</p>");
+    f.host.reload("test.app").await.unwrap();
+    assert!(first.revoked.is_cancelled());
+    let next = page();
+    assert_eq!(&*next.html, "<p>v2</p>");
+    f.host.deactivate("test.app").await.unwrap();
+    assert!(next.revoked.is_cancelled());
+    assert!(f.host.app_page("test.app.home").is_none());
+    f.host.activate("test.app").await.unwrap();
+    let restored = page();
+    f.host.uninstall("test.app").await.unwrap();
+    assert!(restored.revoked.is_cancelled());
+}
+
+#[tokio::test]
+async fn failed_application_install_never_publishes_assets() {
+    use ark_ports::PluginHostService;
+    let f = Fixture::new();
+    for (from, to) in [
+        ("app.html", "../app.html"),
+        ("app.html", "https://example.org/page.html"),
+        ("app.html", "missing.html"),
+        ("prompt.md", "../prompt.md"),
+        ("web_search", "bash"),
+        ("agent.run", "agent.anything"),
+        ("test.app.home", "somebody.home"),
+    ] {
+        let source = f.write_source(&APPLICATION.replace(from, to), "test.app");
+        std::fs::write(source.join("app.html"), "<p>v1</p>").unwrap();
+        std::fs::write(source.join("prompt.md"), "Find sources").unwrap();
+        assert!(f.host.install(&source).await.is_err(), "{to}");
+        assert!(!f.root.path().join("test.app").exists());
+        assert!(f.host.app_page("test.app.home").is_none());
+    }
 }

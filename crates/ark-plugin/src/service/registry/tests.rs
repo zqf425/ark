@@ -84,6 +84,7 @@ impl Plugin for PagePlugin {
             id: PageId::new(&self.page_id),
             route: format!("/{}", self.page_id.replace('.', "-")),
             title: "Test".into(),
+            title_en: None,
             icon: None,
             placement: Placement::PrimaryNav,
             bundle: None,

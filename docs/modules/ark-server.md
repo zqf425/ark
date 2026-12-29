@@ -12,6 +12,17 @@
 `AppState.version` 由组合根注入产品版本。`/health`、运行时信息和 IM 传输层都使用该值。
 渠道启动、重连和手动校验时，服务端将版本传给 `ark_im::build_transport`，无需向调用方新增参数。
 
+## 插件任务内部执行（当前实现）
+
+`service::plugin_agent::run` 接收宿主确认过的搜索权限、提示词和初始检索词。每次调用产生临时
+线程及回合标识，使用内存事件，不读取 Code 历史、项目指令、技能、记忆、附件或工作区。限时 90 秒，
+退出服务和任务取消均终止等待。在现有配置预算上再收紧至最多 4 个模型轮次、累计 24,000 token
+预算、每次请求最多 2,048 输出 token、3 次串行查询，聚合最多 24 个去重来源。进度按阶段回调。
+
+候选由宿主保存实际搜索返回的 URL 和标题，模型生成的链接不能获得下载授权。模型缺席或未查得
+来源且仍有检索预算时，只使用调用方提交的初始检索词兜底，返回空摘要和真实来源。搜索无可用
+来源时失败。纯文本任务无模型时返回 `runtime_unavailable`，禁用搜索及其兜底。
+
 ## SSE 与生命周期
 
 - `GET /v1/mcp-info` 是原子能力的自描述发现文档（[mcp-server-surface 需求](../requirements/mcp-server-surface.md)）：
@@ -218,8 +229,7 @@
   限时、限体积和元数据规范化留在 `ark-llm` / `ark-provider`。
 - `GET /v1/runtime/plugins` 只转发 `BaseServices::plugins`（`PluginHostService::report`）的
   `PluginHostReport`；handler 不读插件 registry、不重新解释字段。插件服务未装配时返回
-  `runtime_unavailable`/503，因为空列表会与“确实没有插件”混淆。该路由只读：没有
-  enable/disable/reload，插件只在启动时装载一次。
+  `runtime_unavailable`/503，因为空列表会与“确实没有插件”混淆。该报告只读。安装、重载和启停通过各自的插件生命周期路由完成。
 - `GET /v1/runtime/capabilities` 返回 `ark-contract` 的 `CapabilitiesResponse`。能力按宿主归属分别派生：
   `tool` 来自工具注册表、`model_provider` 来自 provider 表（handler 合成），`ui_page`/`ui_panel` 来自
   `BaseServices::ui` 的注册结果。handler 与组合根都不得保留平行能力清单或第二份导航表。未装配
@@ -505,3 +515,12 @@ unknown，不读取当前线程设置回填。该计划尚未实现。
 
 - POST /v1/threads/{id}/turns 携带 request_id 时，在当前服务进程最近 2048 个请求的有界窗口内按线程和请求键共享启动回执。并发重复提交等待同一启动结果，已接收时返回最初的回执，当前运行状态以 SSE 和回合查询为准。同键不同内容拒绝。冲突或注册失败可重试，删除线程回收其回执。服务重启、缓存淘汰后不保证去重，客户端遇到交付不明仍应暂停。
 - 移动会话的 runtime PATCH 和批量删除使用同一把 `workspace_gate`。批量删除在锁内重新读取候选会话的工作区归属，再检查事件序号并提交删除。元数据 PATCH 不递增事件序号，不能只看序号。
+
+## 应用会话与来源（当前实现）
+
+受保护的 /v1/runtime/apps/{page} 以 GET 打开页面，其余操作为 POST run、check、close、read、cancel-reads、
+tasks/{id}/cancel 和 GET tasks/{id}/events。打开时校验当前 catalog 和注册快照。
+最多 32 个实例，每个一小时，每分钟最多 8 个任务和 40 次来源读取，单实例同时只有一个任务。
+SSE 只返回阶段快照，晚订阅可读终态。关闭、退出或注册撤销会终止等待。旧实例请求返回 app_inactive。
+来源引用按实例维护，最多 512 个，只接受搜索适配器返回的来源和正文的实际链接。
+手工地址由宿主页面独立确认。响应不缓存，原文不写入会话。八个交互接口从 MCP 发现中排除。

@@ -1,0 +1,34 @@
+{
+  "id": "ark.plugins.news",
+  "version": "1.0.0",
+  "kind": "ui_page",
+  "capabilities": [
+    "ui_page"
+  ],
+  "permissions": [
+    "agent.run"
+  ],
+  "ui": {
+    "pages": [
+      {
+        "id": "ark.plugins.news.home",
+        "route": "/apps/news",
+        "title": "资讯速览",
+        "title_en": "News digest",
+        "placement": "primary_nav",
+        "bundle": "ui/index.html"
+      }
+    ]
+  },
+  "agent": {
+    "actions": [
+      {
+        "id": "discover",
+        "prompt": "prompts/discover.md",
+        "tools": [
+          "web_search"
+        ]
+      }
+    ]
+  }
+}

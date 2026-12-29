@@ -73,6 +73,8 @@ pub struct PageSpec {
     pub id: PageId,
     pub route: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_en: Option<String>,
     #[serde(default)]
     pub icon: Option<String>,
     pub placement: Placement,
