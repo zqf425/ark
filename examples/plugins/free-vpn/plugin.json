@@ -1,0 +1,38 @@
+{
+  "id": "ark.plugins.free-vpn",
+  "version": "1.0.0",
+  "kind": "ui_page",
+  "capabilities": [
+    "ui_page"
+  ],
+  "permissions": [
+    "agent.run",
+    "network.readPublicSources",
+    "storage.private",
+    "files.export",
+    "clipboard.write"
+  ],
+  "ui": {
+    "pages": [
+      {
+        "id": "ark.plugins.free-vpn.home",
+        "route": "/apps/free-vpn",
+        "title": "免费节点助手",
+        "title_en": "Free VPN nodes",
+        "placement": "primary_nav",
+        "bundle": "ui/index.html"
+      }
+    ]
+  },
+  "agent": {
+    "actions": [
+      {
+        "id": "discover",
+        "prompt": "prompts/discover.md",
+        "tools": [
+          "web_search"
+        ]
+      }
+    ]
+  }
+}
