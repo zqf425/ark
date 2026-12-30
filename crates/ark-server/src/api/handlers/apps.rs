@@ -44,6 +44,19 @@ pub async fn open(
     Ok(private(view))
 }
 
+/// Apply one trusted CodeRunRequest to a bound Path<String> page in AppState.
+/// Returns a private CodeRunResponse or an ApiError on stale or unauthorized requests.
+pub async fn code(
+    State(state): State<AppState>,
+    Path(page): Path<String>,
+    Json(request): Json<ark_contract::CodeRunRequest>,
+) -> Result<Response, ApiError> {
+    let session = state.apps.get(&page, request.instance)?;
+    Ok(private(
+        crate::service::apps::code::request(state, session, request).await?,
+    ))
+}
+
 /// Start a declared action from Json<PluginAppRunRequest>, returning its initial PluginAppTask.
 pub async fn run(
     State(state): State<AppState>,

@@ -1,0 +1,131 @@
+.code-run__dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  width: min(780px, 100%);
+  max-height: calc(100dvh - 64px);
+  background: var(--ark-bg-canvas);
+  border: 1px solid var(--ark-border-strong);
+  border-radius: var(--ark-radius-lg);
+  box-shadow: var(--ark-shadow-2);
+  font-size: var(--ark-fs-ui);
+  color: var(--ark-text);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+
+.code-run__head,
+.code-run__footer,
+.code-run__row,
+.code-run__identity,
+.code-run__notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.code-run__head,
+.code-run__footer {
+  flex: none;
+  justify-content: space-between;
+  padding: 12px 20px;
+  background: var(--ark-bg-raised);
+}
+
+.code-run__head { border-bottom: 1px solid var(--ark-border); }
+.code-run__head strong { font-family: var(--ark-display); font-size: var(--ark-fs-read); }
+.code-run__head bdi { margin-left: 6px; }
+.code-run__identity { color: var(--ark-accent); gap: 5px; font-size: var(--ark-fs-meta); margin-bottom: 4px; }
+.code-run__identity code { color: var(--ark-text-dim); margin-left: 6px; }
+.code-run__head > button { flex: none; }
+.code-run__footer { border-top: 1px solid var(--ark-border); justify-content: flex-end; flex-wrap: wrap; }
+.code-run__spacer { flex: 1; }
+.code-run__body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.code-run__body > * { flex: none; }
+.code-run__body p { margin: 0; }
+.code-run__body summary { cursor: pointer; }
+.code-run__body .ark-check { white-space: normal; align-items: flex-start; }
+.code-run__body .ark-check input { margin-top: 3px; flex-shrink: 0; }
+.code-run__row { flex-wrap: wrap; color: var(--ark-text-dim); }
+.code-run__row strong { color: var(--ark-text); font-size: var(--ark-fs-body); }
+.code-run__row input { flex: 1 1 220px; min-width: 0; }
+.code-run__status {
+  border-radius: var(--ark-radius-sm);
+  padding: 2px 7px;
+  font-size: var(--ark-fs-meta);
+  color: var(--ark-accent);
+  background: var(--ark-accent-soft);
+}
+.code-run__status[data-status="blocked"],
+.code-run__status[data-status="approval"] {
+  color: var(--ark-warn);
+  background: var(--ark-bg-hover);
+}
+.code-run__facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 16px;
+}
+.code-run__facts dt { color: var(--ark-text-faint); }
+.code-run__facts dd { margin: 0; }
+.code-run__dialog code,
+.code-run__dialog pre,
+.code-run__dialog #code-test-command { font-family: var(--ark-mono); }
+.code-run__body pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: min(32vh, 360px);
+  min-height: 4em;
+  margin: 8px 0 0;
+  padding: 11px 14px;
+  border-radius: var(--ark-radius);
+  background: var(--ark-bg-inset);
+  border: 1px solid var(--ark-border);
+  color: var(--ark-text);
+  font-size: var(--ark-fs-ui);
+  line-height: 1.65;
+  user-select: text;
+}
+.code-run__body .code-run__intake { max-height: 14vh; font-family: inherit; }
+.code-run__body .code-run__warning {
+  padding: 9px 12px;
+  color: var(--ark-text-dim);
+  background: var(--ark-bg-raised);
+  border-left: 2px solid var(--ark-warn);
+}
+.code-run__scope ul { margin: 6px 0 0; padding-left: 22px; }
+.code-run__dialog [role="alert"] { color: var(--ark-error-strong); }
+.code-run__notice { justify-content: space-between; padding: 10px 20px; overflow: auto; max-height: 20vh; }
+.code-run__docs button { max-width: 100%; }
+.code-run__docs select { min-width: 0; flex: 1 1 190px; max-width: 100%; }
+.code-run__docs bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.code-run__docs [aria-pressed="true"] { color: var(--ark-accent); border-color: var(--ark-accent-dim); }
+.code-run__body textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  padding: 8px;
+  border-radius: var(--ark-radius);
+  border: 1px solid var(--ark-border-strong);
+  background: var(--ark-bg-inset);
+  color: var(--ark-text);
+}
+.code-run__body :focus-visible { outline: 2px solid var(--ark-accent); outline-offset: 1px; }
+@media (max-width: 580px) {
+  .code-run__body, .code-run__head, .code-run__footer { padding: 10px 12px; }
+  .code-run__footer { gap: 6px; }
+  .code-run__spacer { display: none; }
+  .code-run__dialog { max-height: calc(100dvh - 36px); }
+}

@@ -3,6 +3,10 @@ export const APP_MESSAGES = {
   'apps.manage': ['管理插件', 'Manage plugins'],
   'apps.permissions': ['应用权限', 'App permissions'],
   'apps.perm.agent': ['让 Agent 执行任务', 'Run agent tasks'],
+  'apps.perm.code': [
+    '请求 Code 会话。授权后可修改指定文件并执行真实测试命令',
+    'Request Code sessions. Approval allows edits to specified files and runs a real test command'
+  ],
   'apps.perm.sources': ['读取公开来源', 'Read public sources'],
   'apps.perm.storage': ['在本机保存偏好', 'Store local preferences'],
   'apps.perm.files': ['导出文本文件', 'Export text files'],

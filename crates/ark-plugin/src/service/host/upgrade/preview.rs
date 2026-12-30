@@ -179,7 +179,7 @@ fn read(path: &Path) -> Result<ScannedPlugin> {
 
 fn checked_source(path: &Path) -> Result<ScannedPlugin> {
     let candidate = read(path)?;
-    crate::service::apps::load(path, &candidate.declarations)?;
+    crate::service::apps::load(path, &candidate.declarations, &candidate.manifest_sha256)?;
     Ok(candidate)
 }
 

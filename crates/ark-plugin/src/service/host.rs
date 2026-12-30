@@ -245,6 +245,7 @@ fn instantiate(
     if let Some(factory) = builtins.get(id) {
         let declares_contributions = !item.declarations.tools.is_empty()
             || item.declarations.agent.is_some()
+            || item.declarations.code.is_some()
             || !item.declarations.permissions.is_empty()
             || !item.declarations.ui.pages.is_empty()
             || !item.declarations.ui.panels.is_empty()

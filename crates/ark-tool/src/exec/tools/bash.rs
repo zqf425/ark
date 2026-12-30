@@ -330,40 +330,7 @@ pub(super) fn git_bash_path() -> ark_common::Result<std::path::PathBuf> {
         })
 }
 
-/// Minimal environment a shell needs to resolve its own executables.
-///
-/// Values come from the host process (never from the model), and are only
-/// forwarded when present. On Windows `SystemRoot`/`USERPROFILE` keep Git Bash
-/// and standard utilities usable.
-///
-/// `RUSTUP_HOME`/`CARGO_HOME`/`RUSTUP_TOOLCHAIN` are not conveniences: `cargo`
-/// and `rustc` on PATH are rustup proxies that resolve their toolchain from
-/// these variables and otherwise fall back to `%USERPROFILE%\.rustup`. When the
-/// real toolchain lives elsewhere (this repository's `verify.ps1` bootstraps
-/// exactly that layout) that fallback is an interrupted install, and every
-/// `cargo` call in a shell died with "missing manifest in toolchain
-/// 'stable-…'" while the daemon's own cargo worked. They are paths, never
-/// credentials, so `SECRET_MARKERS` does not apply.
-pub(super) fn default_shell_env() -> Vec<(&'static str, String)> {
-    const KEYS: &[&str] = &[
-        "PATH",
-        "HOME",
-        "TMPDIR",
-        "TEMP",
-        "TMP",
-        "SystemRoot",
-        "USERPROFILE",
-        "COMSPEC",
-        "LANG",
-        "LC_ALL",
-        "RUSTUP_HOME",
-        "CARGO_HOME",
-        "RUSTUP_TOOLCHAIN",
-    ];
-    KEYS.iter()
-        .filter_map(|key| std::env::var(key).ok().map(|value| (*key, value)))
-        .collect()
-}
+pub(super) use ark_common::process::default_shell_env;
 
 /// Copy the context snapshot into the child, dropping obvious secrets.
 fn sanitize_env(command: &mut tokio::process::Command, ctx: &ToolContext) {

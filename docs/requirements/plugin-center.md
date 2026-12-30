@@ -14,7 +14,9 @@ ark 内置发现、详情、下载和授权安装入口。所有业务应用由�
 [投稿指南](https://github.com/zqf425/ark-plugins/blob/main/CONTRIBUTING.md)与校验脚本随分发仓库维护。
 每个 `plugins/<slug>/` 目录代表一个插件，包含 `listing.json`、`plugin.json`、`README.md`、
 `package.zip`，并可提供 `CHANGELOG.md`、`icon.png` 和 `screenshots/*.png`。
-包内根目录包含清单及其引用的 HTML 和提示文件。发布者负责构建，客户端不执行构建脚本。
+插件仓库还要求每项提交 `source/` 可编辑源码，打包和校验方法见投稿指南。
+包内根目录包含清单及其引用的 HTML 和提示文件。独占 code.session 的包还包含声明的技能入口和六个角色，
+最低版本为 0.4.9，宿主核验清单和内容。发布者负责构建，客户端不执行构建脚本。
 
 PR 由基准分支的校验脚本只读检查。审核合并后，GitHub Actions 扫描插件目录，
 校验文件、版本和权限并生成 `catalog.json`。`schema_version` 为 1，

@@ -186,7 +186,7 @@ fn unavailable(message: &str) -> ArkError {
     ArkError::new(ArkErrorCode::RuntimeUnavailable, message)
 }
 
-async fn model_answer(reactor: &mut Reactor) -> Result<String> {
+pub(super) async fn model_answer(reactor: &mut Reactor) -> Result<String> {
     match reactor.run().await? {
         TurnOutcome::Completed => reactor
             .history()

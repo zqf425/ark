@@ -3,6 +3,7 @@ import type { MessageKey, UiLocale } from '../../shared/i18n'
 
 export const permissionNames: ReadonlyMap<string, MessageKey> = new Map([
   ['agent.run', 'apps.perm.agent'],
+  ['code.session', 'apps.perm.code'],
   ['network.readPublicSources', 'apps.perm.sources'],
   ['storage.private', 'apps.perm.storage'],
   ['files.export', 'apps.perm.files'],

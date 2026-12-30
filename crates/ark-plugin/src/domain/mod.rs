@@ -1,5 +1,6 @@
 //! Pure plugin rules: manifest, identity, topology, path containment.
 
+pub mod code;
 pub mod directory;
 pub mod identity;
 pub mod isolation;

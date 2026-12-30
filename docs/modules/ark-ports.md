@@ -153,6 +153,16 @@ ProviderService::endpoint_available 仅返回端点可用性。模型连接参�
 PluginHostService 通过 app_page 提供已注册的 AppPage、AppAction 和撤销信号，缺少实现时不返回页面。
 read_public_source 由宿主代用户读取已经授权的公开资源，返回正文和最终地址，默认拒绝。最终地址仅供解析相对链接。调用方须依据页面注册取得身份。
 
+### Code 工单快照（当前实现）
+
+`AppPage.code: Option<Arc<AppCode>>` 承载[应用绑定的 Code 工单](../requirements/plugin-code-session.md)
+所需的宿主内存快照。普通页面的值为 `None`。声明 `code.session` 的页面仅含这一项权限，
+普通 `actions` 为空。`AppCode` 保存已读取的 `skill`、按角色名索引的 `roles`、修复次数上限
+`max_fixes`、相对目录 `run_directory`、包版本 `version` 和内容摘要 `digest`。
+
+快照与所在页面共用 `AppPage.revoked` 撤销信号。消费方在使用快照时仍需检查当前实例与注册有效性，
+不能把版本号或摘要当作授权。端口不负责读取包路径、选择工作区、执行命令或把指令正文序列化给页面。
+
 ## GitHub 插件中心（当前实现）
 
 `PluginHostService::plugin_center` 提供可选的 `PluginCenterService`。

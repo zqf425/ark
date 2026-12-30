@@ -60,6 +60,12 @@
     const inspectUrl = (url) => call('inspectUrl', { url })
     return {
       agent: { run },
+      code: {
+        list: () => call('code.list', {}),
+        create: ({ ticket, intake }) => call('code.create', { ticket, intake }),
+        open: (id) => call('code.open', { id }),
+        pause: (id) => call('code.pause', { id })
+      },
       sources: {
         inspect,
         inspectUrl,

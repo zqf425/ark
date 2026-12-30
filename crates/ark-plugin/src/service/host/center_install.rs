@@ -61,7 +61,8 @@ impl Package {
             || actual.windows(2).any(|pair| pair[0] == pair[1])
             || !declaration.ui.panels.is_empty()
             || declaration.ui.pages.is_empty()
-            || crate::service::apps::load(&path, declaration)?.len() != declaration.ui.pages.len()
+            || crate::service::apps::load(&path, declaration, &candidate.manifest_sha256)?.len()
+                != declaration.ui.pages.len()
         {
             return Err(invalid());
         }

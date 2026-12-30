@@ -8,6 +8,7 @@ import { exportFile, exportName, privateStorage, textBytes } from './local-actio
 import * as api from './api/apps-api'
 
 vi.mock('./api/apps-api', () => ({
+  codeRun: vi.fn(),
   checkApp: vi.fn(),
   cancelReads: vi.fn(),
   readSource: vi.fn(),
@@ -22,6 +23,7 @@ function bridge(permissions: string[]) {
     permissions, plugin_id: 'registered', instance: 'session', actions: ['discover'], html: ''
   }
   const ui = {
+    code: vi.fn(),
     t: (key: string, params?: Record<string, string | number>) => key + JSON.stringify(params ?? {}),
     ask: vi.fn(async () => true),
     onInactive: vi.fn(), onRunning: vi.fn(), onReady: vi.fn(), onError: vi.fn()
@@ -44,6 +46,56 @@ beforeEach(() => {
 })
 
 describe('isolated SDK bridge', () => {
+  const summary = {
+    id: 'run1', ticket: 'ISSUE-1', stage: 'spec', status: 'running', revision: 2, task_index: 0, task_count: 1,
+    fixes: 0, max_fixes: 2, updated_at: '2026-10-10'
+  }
+  const detail = {
+    summary: { ...summary, extra: 'secret' }, thread_id: 'secret', intake: 'secret', workspace: 'secret',
+    test_command: 'secret', documents: { 'spec.md': 'secret' }, error: 'secret', scope: ['secret'], rebind: false
+  }
+
+  it('projects only allowed summary fields for list, create, open and pause', async () => {
+    const { call, ui, postMessage } = bridge(['code.session'])
+    vi.mocked(api.codeRun).mockResolvedValue({ runs: [detail.summary], detail })
+    ui.code.mockResolvedValue(detail.summary)
+    expect(await call('code.list', {})).toEqual({ id: 1, value: [summary] })
+    expect(await call('code.create', { ticket: 'ISSUE-1', intake: 'fix me' })).toEqual({ id: 2, value: summary })
+    expect(ui.code).toHaveBeenCalledWith({ kind: 'create', ticket: 'ISSUE-1', intake: 'fix me' })
+    expect(await call('code.open', { id: 'run1' })).toEqual({ id: 3, value: summary })
+    expect(ui.code).toHaveBeenCalledWith({ kind: 'open', id: 'run1' })
+    expect(await call('code.pause', { id: 'run1' })).toEqual({ id: 4, value: summary })
+    expect(api.codeRun).toHaveBeenLastCalledWith('home', { instance: 'session', action: 'pause', id: 'run1' }, expect.any(AbortSignal))
+    expect(JSON.stringify(postMessage.mock.calls)).not.toContain('secret')
+  })
+
+  it('refuses authority, workspaces, commands and invalid input supplied by the frame', async () => {
+    expect(await bridge([]).call('code.list', {})).toMatchObject({ code: 'denied' })
+    const { call, ui } = bridge(['code.session'])
+    const args = { ticket: 'item', intake: 'test' }
+    for (const action of ['approve', 'revise', 'resume', 'detail', 'retry_test']) {
+      expect(await call('code.' + action, { id: 'run1' })).toMatchObject({ code: 'denied' })
+    }
+    for (const fields of [{ workspace: '/other' }, { test_command: 'run' }, { ticket: '../bad' }, { intake: '字'.repeat(4001) }]) {
+      expect((await call('code.create', { ...args, ...fields })).error).toBeTruthy()
+    }
+    expect(ui.code).not.toHaveBeenCalled()
+    expect(api.codeRun).not.toHaveBeenCalled()
+    ui.code.mockResolvedValue(null)
+    expect((await call('code.create', args)).value).toBeNull()
+  })
+
+  it('never exposes server error bodies, user feedback or session identifiers to a code app', async () => {
+    const { call, ui } = bridge(['code.session'])
+    vi.mocked(api.codeRun).mockRejectedValue(new ApiError({
+      code: 'not_found', status: 404, message: 'secret', detail: 'app_inactive'
+    }))
+    const reply = await call('code.list', {})
+    expect(reply.error).toBeTruthy()
+    expect(JSON.stringify(reply)).not.toContain('secret')
+    expect(ui.onInactive).toHaveBeenCalledOnce()
+  })
+
   it('rejects undeclared operations and unknown actions before asking the user', async () => {
     const { call, ui } = bridge(['agent.run'])
     for (const [method, args] of [

@@ -21,6 +21,7 @@ use ark_ports::McpToolSpec;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+use crate::domain::code::CodeSection;
 use crate::domain::manifest::{
     HookSection, HttpSection, McpSection, PluginKind, PluginManifest, Version,
 };
@@ -48,6 +49,12 @@ pub struct DirectoryManifest {
     pub permissions: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentSection>,
+    #[serde(
+        default,
+        deserialize_with = "super::code::section",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub code: Option<CodeSection>,
     #[serde(default)]
     pub tools: Vec<ToolDecl>,
     /// Parsed so the loader can see the declaration and skip the plugin (fail
@@ -77,6 +84,7 @@ impl DirectoryManifest {
             hooks: self.hooks.clone(),
         };
         manifest.validate()?;
+        self.validate_code()?;
         if let Some(provision) = &self.provision {
             provision.validate()?;
         }

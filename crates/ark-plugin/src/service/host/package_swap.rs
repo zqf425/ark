@@ -50,6 +50,13 @@ fn legacy_assets(dir: &Path) -> Result<BTreeSet<PathBuf>> {
                     assets.insert(bundle);
                 }
             }
+            if let Some(code) = plugin.declarations.code {
+                // Code paths are exact, package-relative names checked by read_one.
+                assets.insert(PathBuf::from(code.skill));
+                for (_, role) in code.roles.entries() {
+                    assets.insert(PathBuf::from(role));
+                }
+            }
             if let Some(agent) = plugin.declarations.agent {
                 for action in agent.actions {
                     if let Ok(prompt) = sanitize_relative(&action.prompt) {

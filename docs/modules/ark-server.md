@@ -528,10 +528,18 @@ tasks/{id}/cancel 和 GET tasks/{id}/events。打开时校验当前 catalog 和�
 最多 32 个实例，每个一小时，每分钟最多 8 个任务和 40 次来源读取，单实例同时只有一个任务。
 SSE 只返回阶段快照，晚订阅可读终态。关闭、退出或注册撤销会终止等待。旧实例请求返回 app_inactive。
 来源引用按实例维护，最多 512 个，只接受搜索适配器返回的来源和正文的实际链接。
-手工地址由宿主页面独立确认。响应不缓存，原文不写入会话。八个交互接口从 MCP 发现中排除。
+手工地址由宿主页面独立确认。响应不缓存，原文不写入会话。九个交互接口从 MCP 发现中排除。
 
 ## GitHub 插件中心（当前实现）
 
 [目录、资源和安装接口](../requirements/plugin-center.md)使用既有运行时鉴权，
 `handlers/plugin_center.rs` 委托 `PluginCenterService`。响应禁止缓存，二进制与文档指定媒体类型并禁止嗅探。
 安装确认沿用独立任务，连接关闭后仍完成提交或回滚。
+
+## Code 工单（当前实现）
+
+`POST /v1/runtime/apps/{page}/code` 为宿主私有入口，排除 MCP 发现。list、create、detail、pause
+处理工单和查询，approve、revise、resume、retry_test 按工单修订校验。Session 与 AppPage 同时有效才允许操作。
+应用服务持有工单索引和工作区租约，线程注册表排斥并发回合。执行器、受限工具、文件对照、
+命令验证、阶段推进和持久化分开维护。长时间的模型和命令调用不持有工作区全局锁。
+工单记录位于 data/code-runs，独立 Code 线程通过会话 writer 追加阶段通知。见[工单设计](../requirements/plugin-code-session.md)。

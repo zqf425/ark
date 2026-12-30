@@ -138,6 +138,7 @@ const PROTECTED: &[Operation] = endpoints! {
     post "/v1/mcp/servers/{id}/test" => handlers::base::mcp_test, Listed("mcp_server_test");
 
     get "/v1/runtime/apps/{page}" => handlers::apps::open, LOCAL_INTERACTION;
+    post "/v1/runtime/apps/{page}/code" => handlers::apps::code, LOCAL_INTERACTION;
     post "/v1/runtime/apps/{page}/run" => handlers::apps::run, LOCAL_INTERACTION;
     get "/v1/runtime/apps/{page}/tasks/{task}/events" => handlers::apps::events, LOCAL_INTERACTION;
     post "/v1/runtime/apps/{page}/tasks/{task}/cancel" => handlers::apps::cancel, LOCAL_INTERACTION;

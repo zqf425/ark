@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { removeTokenFromFrameBase } from '../../shared/api/client'
 import { describeError } from '../../shared/api/error-describe'
-import type { PageSpec, PluginAppView } from '../../shared/contracts'
+import type { CodeRunSummary, PageSpec, PluginAppView } from '../../shared/contracts'
 import { useI18n } from '../../shared/i18n'
 import { Button, ConfirmDialog, EmptyState, Icon, useToast } from '../../shared/ui'
 import { refreshCapabilities } from '../runtime'
 import { useViewStore } from '../shell'
 import { closeApp, openApp } from './api/apps-api'
-import { connectApp } from './bridge'
+import { connectApp, type CodePrompt } from './bridge'
+import { CodeSessionDialog } from './code/CodeSessionDialog'
 import { pageTitle, permissionNames } from './catalog'
 import './apps.css'
 
@@ -26,8 +27,10 @@ function frameDocument(): string {
 }
 
 type Prompt = { title: string; detail: string; resolve: (allowed: boolean) => void }
+type SessionPrompt = { request: CodePrompt; resolve: (result: CodeRunSummary | null) => void }
+type Navigation = { onOpenThread?: (id: string) => void }
 
-function AppFrame({ page }: { page: PageSpec }): JSX.Element {
+function AppFrame({ page, onOpenThread }: { page: PageSpec } & Navigation): JSX.Element {
   const { t, locale, resolvedTheme } = useI18n()
   const { push } = useToast()
   const [view, setView] = useState<PluginAppView>()
@@ -38,6 +41,8 @@ function AppFrame({ page }: { page: PageSpec }): JSX.Element {
   const session = useRef<AbortController>()
   const cancel = useRef<() => Promise<void>>()
   const request = useRef<Prompt>()
+  const sessionPrompt = useRef<SessionPrompt>()
+  const [code, setCode] = useState<SessionPrompt>()
   const title = pageTitle(page, locale)
   const setViewMode = useViewStore((s) => s.setView)
 
@@ -64,12 +69,15 @@ function AppFrame({ page }: { page: PageSpec }): JSX.Element {
       window.removeEventListener('pagehide', close)
       close()
       request.current?.resolve(false)
+      sessionPrompt.current?.resolve(null)
     }
   }, [page.id])
 
   const fail = (message: string) => {
     session.current?.abort()
     request.current?.resolve(false)
+    sessionPrompt.current?.resolve(null)
+    setCode(undefined)
     setPrompt(undefined)
     setRunning(false)
     setError(message)
@@ -81,10 +89,18 @@ function AppFrame({ page }: { page: PageSpec }): JSX.Element {
     return () => window.clearTimeout(timer)
   }, [view, ready, error, t])
 
+  const unavailable = () => request.current || sessionPrompt.current || session.current?.signal.aborted || document.hidden
+  const inactive = () => { fail(t('apps.inactive')); void refreshCapabilities() }
   const ask = (heading: string, detail: string) => new Promise<boolean>((resolve) => {
-    if (request.current || session.current?.signal.aborted || document.hidden) return resolve(false)
+    if (unavailable()) return resolve(false)
     request.current = { title: heading, detail, resolve }
     setPrompt(request.current)
+  })
+
+  const askCode = (next: CodePrompt) => new Promise<CodeRunSummary | null>((resolve) => {
+    if (unavailable()) return resolve(null)
+    sessionPrompt.current = { request: next, resolve }
+    setCode(sessionPrompt.current)
   })
 
   const attach = (frame: HTMLIFrameElement) => {
@@ -95,9 +111,9 @@ function AppFrame({ page }: { page: PageSpec }): JSX.Element {
     cancel.current = connectApp({
       signal, view, page: page.id, port: port1,
       ui: {
-        t, ask,
+        t, ask, code: askCode,
         onRunning: setRunning,
-        onInactive: () => { fail(t('apps.inactive')); void refreshCapabilities() },
+        onInactive: inactive,
         onReady: () => setReady(true),
         onError: () => fail(t('apps.failed'))
       }
@@ -150,7 +166,7 @@ function AppFrame({ page }: { page: PageSpec }): JSX.Element {
               referrerPolicy="no-referrer"
               srcDoc={frameDocument()}
               onLoad={(event) => attach(event.currentTarget)}
-              hidden={!ready}
+              hidden={!ready || !!code}
             />
           )}
         </>
@@ -166,12 +182,22 @@ function AppFrame({ page }: { page: PageSpec }): JSX.Element {
           }}
         />
       )}
+      {code && view && session.current && (
+        <CodeSessionDialog page={page.id} instance={view.instance} plugin={view.plugin_id}
+          signal={session.current.signal} request={code.request} onInactive={inactive}
+          openThread={(id) => onOpenThread?.(id)}
+          dismiss={(value) => {
+            sessionPrompt.current = undefined
+            setCode(undefined)
+            code.resolve(value)
+          }} />
+      )}
     </section>
   )
 }
 
 /** Leave the old frame and its permissions behind on page, locale or theme changes. */
-export function AppHost({ page }: { page?: PageSpec }): JSX.Element {
+export function AppHost({ page, onOpenThread }: { page?: PageSpec } & Navigation): JSX.Element {
   const { locale, resolvedTheme, t } = useI18n()
   const setView = useViewStore((s) => s.setView)
   if (!page) return (
@@ -179,5 +205,6 @@ export function AppHost({ page }: { page?: PageSpec }): JSX.Element {
       <Button onClick={() => setView('code')}>{t('console.top.backToWorkbench')}</Button>
     } />
   )
-  return <AppFrame key={JSON.stringify([page.id, page.bundle, locale, resolvedTheme])} page={page} />
+  return <AppFrame key={JSON.stringify([page.id, page.bundle, locale, resolvedTheme])}
+    page={page} onOpenThread={onOpenThread} />
 }

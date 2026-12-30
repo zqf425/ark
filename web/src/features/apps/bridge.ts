@@ -1,11 +1,14 @@
 import { ApiError } from '../../shared/api/client'
 import type { Translator } from '../../shared/api/error-describe'
-import type { PluginAppView } from '../../shared/contracts'
+import type { CodeRunSummary, PluginAppView } from '../../shared/contracts'
 import { copyText } from '../../shared/ui'
-import { cancelAction, cancelReads, checkApp, readSource, runAction, watchAction } from './api/apps-api'
+import { cancelAction, cancelReads, checkApp, codeRun, readSource, runAction, watchAction } from './api/apps-api'
 import { exportFile, exportName, privateStorage, textBytes } from './local-actions'
 
+export type CodePrompt = { kind: 'create'; ticket: string; intake: string } | { kind: 'open'; id: string }
+
 type UI = {
+  code: (prompt: CodePrompt) => Promise<CodeRunSummary | null>
   t: Translator
   ask: (title: string, detail: string) => Promise<boolean>
   onRunning: (running: boolean) => void
@@ -53,6 +56,45 @@ type Context = {
 async function authorize(ctx: Context, title: string, detail: string): Promise<void> {
   if (!await ctx.ui.ask(title, detail)) throw denied(ctx.ui.t)
   ctx.signal.throwIfAborted()
+}
+
+// Never spread a run or a detail into a reply. Extra fields may contain host-only data.
+function summaryOf(run: CodeRunSummary): CodeRunSummary {
+  const { id, ticket, stage, status, revision, task_index, task_count, fixes, max_fixes, updated_at } = run
+  return { id, ticket, stage, status, revision, task_index, task_count, fixes, max_fixes, updated_at }
+}
+
+async function dispatchCode(ctx: Context, method: string, args: Args) {
+  const { view, ui, page, signal } = ctx
+  requirePermission(view, 'code.session', ui.t)
+  const { instance } = view
+  if (method === 'code.list' && !Object.keys(args).length) {
+    return (await codeRun(page, { instance, action: 'list' }, signal)).runs.map(summaryOf)
+  }
+  let prompt: CodePrompt
+  if (method === 'code.create') {
+    const { ticket, intake } = args
+    if (Object.keys(args).length !== 2 || typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(ticket)
+      || typeof intake !== 'string' || !intake.trim() || intake.length > 8000 || [...intake].length > 4000) {
+      throw new TypeError()
+    }
+    prompt = { kind: 'create', ticket, intake }
+  } else if (method === 'code.open' || method === 'code.pause') {
+    const { id } = args
+    if (Object.keys(args).length !== 1 || typeof id !== 'string' || !id || id.length > 128) throw new TypeError()
+    if (method === 'code.pause') {
+      const { detail } = await codeRun(page, { instance, action: 'pause', id }, signal)
+      if (detail?.summary.id !== id) throw new TypeError()
+      return summaryOf(detail.summary)
+    }
+    prompt = { kind: 'open', id }
+  } else {
+    throw denied(ui.t)
+  }
+  await checkApp(page, instance, signal)
+  signal.throwIfAborted()
+  const result = await ui.code(prompt)
+  return result ? summaryOf(result) : null
 }
 
 async function inspect(ctx: Context, args: Args, byUrl: boolean, approved: Set<string>) {
@@ -194,7 +236,9 @@ export function connectApp(ctx: Context) {
     pending++
     try {
       if (pending > 12 && data.method !== 'cancel') throw denied(ui.t)
-      const value = await dispatch(id, data.method, object(data.args))
+      const value = data.method.startsWith('code.')
+        ? await dispatchCode(ctx, data.method, object(data.args))
+        : await dispatch(id, data.method, object(data.args))
       if (!signal.aborted) port.postMessage({ id, value })
     } catch (error) {
       if (!signal.aborted) port.postMessage({ id, ...failure(error, ui) })

@@ -17,6 +17,7 @@ use ark_contract::Capability;
 use ark_mcp::{CallContext, McpHandler};
 use ark_ports::{McpCallResult, McpToolSpec, OutboundRequest};
 use async_trait::async_trait;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -41,6 +42,8 @@ pub struct ScannedPlugin {
     pub declarations: DirectoryManifest,
     /// Authoritative manifest derived from those declarations.
     pub manifest: PluginManifest,
+    /// Digest of the original bytes, including fields not interpreted by this host.
+    pub(crate) manifest_sha256: [u8; 32],
 }
 
 /// Read every plugin directory under `root`.
@@ -126,6 +129,7 @@ pub(crate) fn read_one(directory: &Path) -> std::result::Result<ScannedPlugin, P
         .map_err(|err| invalid(&name, &declarations.version, err.message.clone()))?;
     Ok(ScannedPlugin {
         directory: directory.to_path_buf(),
+        manifest_sha256: Sha256::digest(raw.as_bytes()).into(),
         declarations,
         manifest,
     })
@@ -142,6 +146,7 @@ fn invalid(plugin_id: &str, version: &str, detail: impl Into<String>) -> PluginD
 pub struct DirectoryPlugin {
     manifest: PluginManifest,
     root: PathBuf,
+    manifest_sha256: [u8; 32],
     declarations: DirectoryManifest,
     http: Arc<ScopedHttp>,
 }
@@ -163,6 +168,7 @@ impl DirectoryPlugin {
         Self {
             manifest: scanned.manifest.clone(),
             root: scanned.directory.clone(),
+            manifest_sha256: scanned.manifest_sha256,
             declarations: scanned.declarations.clone(),
             http,
         }
@@ -277,7 +283,8 @@ impl Plugin for DirectoryPlugin {
     fn register(&self, ctx: &mut PluginContext) -> Result<Registration> {
         self.check_declaration()?;
         let mut registration = Registration::new();
-        registration.apps = super::apps::load(&self.root, &self.declarations)?;
+        registration.apps =
+            super::apps::load(&self.root, &self.declarations, &self.manifest_sha256)?;
         for page in &self.declarations.ui.pages {
             registration.push_page(ctx.register_page(page.spec())?);
         }

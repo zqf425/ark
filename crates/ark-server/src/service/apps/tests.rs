@@ -3,6 +3,7 @@ use ark_contract::PluginAppReadRequest;
 
 fn app() -> AppPage {
     AppPage {
+        code: None,
         plugin_id: "test.app".into(),
         html: "<p>v1</p>".into(),
         permissions: vec!["agent.run".into()],

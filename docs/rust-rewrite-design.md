@@ -133,6 +133,8 @@ HTTP 路由 + 设置页）。
   事件 sink，也没有 Decide/Supply 或后台自主开回合能力。
   应用页的显式操作通过[应用 SDK](requirements/plugin-apps.md)交给宿主，使用受限的临时 ark-agent 回合。
   页面不接管 Code 线程，不能指定任意工具。应用进度使用独立的快照流。
+  [Code 工单](requirements/plugin-code-session.md)经受信界面授权后由宿主创建独立线程，
+  按角色启动受限回合。页面仅接收摘要，不能直接操作线程、命令或审批。
 - **已批准计划（未实施）**：干预型钩子使用独立 `hook_abi`，按点授权、有硬预算与熔断，且不得在持有
   `workspace_gate` 或 registry 锁时回调插件。插件驱动 agent 只能经“开回合”通道（空闲优先），仍由
   ark-agent 的同一个决策循环执行。完整边界见 `docs/requirements/plugin-hook-bus.md`。

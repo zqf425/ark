@@ -649,6 +649,7 @@ async fn application_snapshots_are_revoked_even_on_same_name_reload() {
     assert_eq!(&*first.html, "<p>v1</p>");
     assert_eq!(first.plugin_id, "test.app");
     assert!(first.actions["discover"].search);
+    assert!(first.code.is_none());
     assert!(f.tool_names().is_empty());
     std::fs::write(f.root.path().join("test.app/app.html"), "<p>v2</p>").unwrap();
     assert_eq!(&*page().html, "<p>v1</p>");
@@ -686,6 +687,9 @@ async fn failed_application_install_never_publishes_assets() {
         assert!(f.host.app_page("test.app.home").is_none());
     }
 }
+
+#[path = "code_session_tests.rs"]
+mod code_session;
 
 #[path = "upgrade/tests.rs"]
 mod upgrades;

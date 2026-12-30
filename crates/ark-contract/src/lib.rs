@@ -31,8 +31,9 @@ pub mod trace_timeline;
 pub mod ts_export;
 
 pub use apps::{
-    PluginAppContent, PluginAppReadRequest, PluginAppRunRequest, PluginAppSession, PluginAppSource,
-    PluginAppTask, PluginAppView,
+    CodeRunDetail, CodeRunRequest, CodeRunResponse, CodeRunSummary, PluginAppContent,
+    PluginAppReadRequest, PluginAppRunRequest, PluginAppSession, PluginAppSource, PluginAppTask,
+    PluginAppView,
 };
 pub use attachment::{
     AttachmentAssociationRequest, AttachmentAssociationResponse, AttachmentDiagnostics,

@@ -11,12 +11,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
+pub(crate) mod code;
 mod sources;
 #[cfg(test)]
 mod tests;
 
 #[derive(Default)]
-pub(crate) struct AppSessions(Mutex<BTreeMap<RunId, Arc<Session>>>);
+pub(crate) struct AppSessions {
+    pages: Mutex<BTreeMap<RunId, Arc<Session>>>,
+    code_runs: code::Sessions,
+}
 
 pub(crate) struct Session {
     page_id: String,
@@ -43,7 +47,7 @@ pub(crate) struct Task {
 
 impl AppSessions {
     pub(crate) fn open(&self, page_id: String, page: AppPage) -> Result<PluginAppView> {
-        let mut sessions = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let mut sessions = self.pages.lock().unwrap_or_else(|p| p.into_inner());
         sessions.retain(|_, s| s.live());
         if sessions.len() >= 32 || page.revoked.is_cancelled() {
             return Err(ArkError::conflict(
@@ -72,7 +76,7 @@ impl AppSessions {
     }
 
     pub(crate) fn get(&self, page: &str, id: RunId) -> Result<Arc<Session>> {
-        let mut sessions = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let mut sessions = self.pages.lock().unwrap_or_else(|p| p.into_inner());
         sessions.retain(|_, s| s.live());
         sessions
             .get(&id)
@@ -84,7 +88,7 @@ impl AppSessions {
     }
 
     pub(crate) fn close(&self, page: &str, id: RunId) {
-        let mut sessions = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let mut sessions = self.pages.lock().unwrap_or_else(|p| p.into_inner());
         if sessions.get(&id).is_some_and(|s| s.page_id == page) {
             if let Some(session) = sessions.remove(&id) {
                 session.closed.cancel();

@@ -7,6 +7,7 @@
  * styling decisions beyond choosing a scene.
  */
 import {
+  selectThread,
   useActiveThreadId,
   useActiveChildCount,
   useThreadList,
@@ -93,7 +94,11 @@ function Workspace(): JSX.Element {
     <ConsoleShell meta={meta} pages={pages}>
       {view === 'app' ? (
         <ErrorBoundary label={t('apps.title')}>
-          <AppHost page={activePage} />
+          <AppHost page={activePage} onOpenThread={(threadId) => {
+            selectThread(threadId)
+            useViewStore.getState().setView('code')
+            void refresh()
+          }} />
         </ErrorBoundary>
       ) : view === 'settings' ? (
         <ErrorBoundary label={t('workbench.boundary.settings')}>

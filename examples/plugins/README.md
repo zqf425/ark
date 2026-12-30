@@ -10,6 +10,7 @@
 - [清单和权限](#清单和权限)
 - [页面和 SDK](#页面和-sdk)
 - [Agent 任务和搜索](#agent-任务和搜索)
+- [Code 工单](#code-工单)
 - [读取公开来源](#读取公开来源)
 - [声明式工具](#声明式工具)
 - [构建和发布](#构建和发布)
@@ -232,6 +233,7 @@
 | `network.readPublicSources` | 读取宿主签发的引用或指定公开 HTTPS 地址 | 引用可直接读。指定地址单独确认，提前获准的一次性备用地址除外 |
 | `storage.private` | 当前客户端、当前插件和页面的字符串偏好 | 读写时核验实例，无逐次确认框 |
 | `files.export` | 保存非空 UTF-8 文本 | 每次确认，保存位置由用户或浏览器控制 |
+| `code.session` | 请求宿主启动专属 Code 工单 | 独占权限。宿主确认项目、命令、规格与设计 |
 | `clipboard.write` | 写入非空 UTF-8 文本 | 每次确认，不提供读取接口 |
 
 所有页面都能得到 SDK 对象，判断权限要处理调用结果。某些方法存在不代表当前插件获准调用。
@@ -360,6 +362,46 @@ JSON 数组，或带 `results` 数组的对象。建议只返回一个文本块�
 
 **如果已登记专用服务，停用它不会恢复默认搜索。** 即使服务断开、授权不符、格式错误或被审批规则拒绝，
 宿主也不会将查询转发到其他搜索服务。请修复该登记。只有未登记时才走默认搜索。
+
+## Code 工单
+
+ark 0.4.9 起，研发类应用可以使用 `window.ark.code`。从
+[完整源码](https://github.com/zqf425/ark-plugins/tree/main/plugins/ai-flow/source)查看可安装示例。
+只声明一个应用页与 `permissions: ["code.session"]`。删除普通 `agent` 动作，在顶层增加 `code`。
+
+```json
+{
+  "skill": "skills/example/SKILL.md",
+  "run_directory": ".example/runs",
+  "max_fixes": 3,
+  "roles": {
+    "spec": "skills/example/agents/spec.md",
+    "context": "skills/example/agents/context.md",
+    "design": "skills/example/agents/design.md",
+    "implement": "skills/example/agents/implement.md",
+    "review": "skills/example/agents/review.md",
+    "fix": "skills/example/agents/fix.md"
+  }
+}
+```
+
+七份文件各不超过 8 KiB，使用 UTF-8 无 BOM。技能仅随当前包版本加载。角色名称和相对路径须精确匹配。
+无需安装全局技能。参考示例中的输出格式，规格和调研输出 Markdown，设计输出有序任务，
+实施与修复返回状态、报告和受限文件的完整文本，审查提供合规性和各级问题计数。
+
+```js
+const code = window.ark.code
+const tickets = await code.list()
+// 在用户点击处理器里操作。取消新建会返回 null。
+const run = await code.create({ ticket: 'DEMO-1', intake: '为已有列表增加筛选功能' })
+if (run) await code.open(run.id)
+```
+
+工单编号使用 1 至 64 位英文字母、数字、连字符或下划线，需避开设备保留名。需求最多 4,000 字符。
+`open(id)` 打开宿主详情。`pause(id)` 请求暂停，在下次 list 中核对终态。SDK 只返回工单摘要。
+页面不能提交项目路径、测试命令、审批或重试。关闭应用会停止在途任务，保留已落盘文件和进度。
+宿主在项目目录执行用户明确授权的命令。测试脚本可以执行项目代码，用户应核对插件、项目和命令。
+详见[交接、限制和恢复策略](../../docs/requirements/plugin-code-session.md)。
 
 ## 读取公开来源
 

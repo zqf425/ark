@@ -9,6 +9,7 @@
 import type { UiLocale } from './preferences'
 import { COMMON_MESSAGES } from './catalogs/common'
 import { APP_MESSAGES } from './catalogs/apps'
+import { CODE_RUN_MESSAGES } from './catalogs/code-run'
 import { ERROR_MESSAGES } from './catalogs/errors'
 import { SESSION_MESSAGES } from './catalogs/session'
 import { SESSION_CANVAS_MESSAGES } from './catalogs/session-canvas'
@@ -31,6 +32,7 @@ import { CONSOLE_MESSAGES } from './catalogs/console'
 export const MESSAGES = {
   ...COMMON_MESSAGES,
   ...APP_MESSAGES,
+  ...CODE_RUN_MESSAGES,
   ...ERROR_MESSAGES,
   ...SESSION_MESSAGES,
   ...SESSION_CANVAS_MESSAGES,

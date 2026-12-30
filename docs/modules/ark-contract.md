@@ -253,3 +253,9 @@ PageSpec 新增可选 title_en，原有 title 仍为回退标题。apps.rs 定�
 `plugin_center.rs` 描述目录、插件状态、预览和确认。`PluginCenterAction` 比本地版本切换多
 `install`，首装没有 `current_version`。`PluginCenterRequest` 携带来源提交，确认使用
 `PluginCenterConfirm`。二进制资源与 Markdown 直接返回原始字节，分发仓库自己的索引格式由宿主解析。
+
+## Code 工单（当前实现）
+
+`apps.rs` 定义 CodeRunRequest、CodeRunResponse、CodeRunSummary、CodeRunDetail。
+仅 CodeRunSummary 可向插件页面投影。宿主请求携带实例、操作、工单标识和决策所用修订号。
+详情包含线程、工作区、测试命令、文档及重新授权提示。

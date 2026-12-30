@@ -1,5 +1,6 @@
 import { ApiError, get, post, stream } from '../../../shared/api/client'
 import type {
+  CodeRunRequest, CodeRunResponse,
   PluginAppView, PluginAppRunRequest, PluginAppTask, PluginAppReadRequest, PluginAppContent, PluginAppSession
 } from '../../../shared/contracts'
 
@@ -10,6 +11,11 @@ function path(page: string): string {
 /** Open one registered page. Keep the instance credential in the parent. */
 export function openApp(page: string): Promise<PluginAppView> {
   return get<PluginAppView>(path(page))
+}
+
+/** The trusted host owns details, mutation revisions and the session credential. */
+export function codeRun(page: string, request: CodeRunRequest, signal: AbortSignal): Promise<CodeRunResponse> {
+  return post<CodeRunResponse>(path(page) + '/code', request, { signal })
 }
 
 /** Release even a late open result when the user switched pages. */

@@ -189,7 +189,21 @@ pub struct AppPage {
     pub html: Arc<str>,
     pub permissions: Vec<String>,
     pub actions: std::collections::BTreeMap<String, AppAction>,
+    /// Present only for a code.session page, which has no ordinary actions.
+    pub code: Option<Arc<AppCode>>,
     pub revoked: crate::CancelToken,
+}
+
+/// Immutable, host-only instructions for a user-authorized Code session.
+/// The digest binds the manifest, page and exact skill/role text loaded together.
+#[derive(Clone)]
+pub struct AppCode {
+    pub skill: Arc<str>,
+    pub roles: std::collections::BTreeMap<String, Arc<str>>,
+    pub max_fixes: u32,
+    pub run_directory: String,
+    pub version: String,
+    pub digest: String,
 }
 
 #[derive(Clone)]

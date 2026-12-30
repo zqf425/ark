@@ -1,8 +1,10 @@
 //! Load bounded immutable assets only at registration. A reload creates a new
 //! identity even if the page names and package version do not change.
+use crate::domain::code::{CodeSection, PERMISSION};
 use crate::domain::{resolve_within_root, DirectoryManifest};
 use ark_common::{ArkError, Result};
-use ark_ports::{AppAction, AppPage, CancelToken};
+use ark_ports::{AppAction, AppCode, AppPage, CancelToken};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
@@ -10,13 +12,19 @@ use std::sync::Arc;
 
 const PERMISSIONS: &[&str] = &[
     "agent.run",
+    PERMISSION,
     "network.readPublicSources",
     "storage.private",
     "files.export",
     "clipboard.write",
 ];
 
-pub(super) fn load(root: &Path, manifest: &DirectoryManifest) -> Result<BTreeMap<String, AppPage>> {
+pub(super) fn load(
+    root: &Path,
+    manifest: &DirectoryManifest,
+    manifest_sha256: &[u8; 32],
+) -> Result<BTreeMap<String, AppPage>> {
+    manifest.validate_code()?;
     let mut pages = BTreeMap::new();
     if manifest
         .permissions
@@ -50,6 +58,13 @@ pub(super) fn load(root: &Path, manifest: &DirectoryManifest) -> Result<BTreeMap
             page.id.clone(),
             AppPage {
                 plugin_id: manifest.id.clone(),
+                code: manifest
+                    .code
+                    .as_ref()
+                    .map(|code| {
+                        code_snapshot(root, code, &manifest.version, manifest_sha256, &html)
+                    })
+                    .transpose()?,
                 html,
                 actions: actions.clone(),
                 permissions: manifest.permissions.clone(),
@@ -61,6 +76,45 @@ pub(super) fn load(root: &Path, manifest: &DirectoryManifest) -> Result<BTreeMap
         return Err(ArkError::validation("application requires an /apps/ page"));
     }
     Ok(pages)
+}
+
+fn code_snapshot(
+    root: &Path,
+    code: &CodeSection,
+    version: &str,
+    manifest_sha256: &[u8; 32],
+    html: &str,
+) -> Result<Arc<AppCode>> {
+    let mut digest = Sha256::new();
+    digest.update(b"ark.code.session.v1\0");
+    digest.update(manifest_sha256);
+    // Length-prefix each asset so redistributing bytes between roles invalidates approvals.
+    let mut bind = |text: &str| {
+        digest.update((text.len() as u64).to_be_bytes());
+        digest.update(text.as_bytes());
+    };
+    bind(html);
+    let mut instruction = |path: &str| -> Result<Arc<str>> {
+        let text = asset(root, path, 8192)?;
+        if text.contains('\0') {
+            return Err(ArkError::validation("invalid code instruction"));
+        }
+        bind(&text);
+        Ok(text)
+    };
+    let skill = instruction(&code.skill)?;
+    let mut roles = BTreeMap::new();
+    for (role, path) in code.roles.entries() {
+        roles.insert(role.to_owned(), instruction(path)?);
+    }
+    Ok(Arc::new(AppCode {
+        skill,
+        roles,
+        max_fixes: code.max_fixes,
+        run_directory: code.run_directory.clone(),
+        version: version.to_owned(),
+        digest: format!("{:x}", digest.finalize()),
+    }))
 }
 
 fn valid_name(name: &str) -> bool {
