@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { removeTokenFromFrameBase } from '../../shared/api/client'
 import { describeError } from '../../shared/api/error-describe'
 import type { CodeRunSummary, PageSpec, PluginAppView } from '../../shared/contracts'
+import { hasEmbeddedFrameSdk } from '../../shared/desktop'
 import { useI18n } from '../../shared/i18n'
 import { Button, ConfirmDialog, EmptyState, Icon, useToast } from '../../shared/ui'
 import { refreshCapabilities } from '../runtime'
@@ -15,13 +16,13 @@ import './apps.css'
 // The first policy permits only the trusted bootstrap. The second policy is
 // applied before the frame receives the bundle, revoking the bootstrap URL.
 function frameDocument(): string {
-  const sdk = new URL('/ark-app-sdk.js', window.location.href).href
+  const sdk = hasEmbeddedFrameSdk() ? '' : new URL('/ark-app-sdk.js', window.location.href).href
   return `<!doctype html><html><head>
     <meta charset="utf-8">
     <meta name="referrer" content="no-referrer">
     <meta http-equiv="x-dns-prefetch-control" content="off">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${sdk} blob:; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; worker-src 'none'">
-    <script src="${sdk}"></script>
+    ${sdk ? `<script src="${sdk}"></script>` : ''}
     <meta http-equiv="Content-Security-Policy" content="script-src blob:">
   </head><body></body></html>`
 }
@@ -85,7 +86,7 @@ function AppFrame({ page, onOpenThread }: { page: PageSpec } & Navigation): JSX.
 
   useEffect(() => {
     if (!view || ready || error) return
-    const timer = window.setTimeout(() => fail(t('apps.failed')), 10_000)
+    const timer = window.setTimeout(() => fail(t('apps.startTimeout')), 10_000)
     return () => window.clearTimeout(timer)
   }, [view, ready, error, t])
 
@@ -106,7 +107,7 @@ function AppFrame({ page, onOpenThread }: { page: PageSpec } & Navigation): JSX.
   const attach = (frame: HTMLIFrameElement) => {
     const signal = session.current?.signal
     if (!view || !signal || signal.aborted) return
-    if (cancel.current || !frame.contentWindow) return fail(t('apps.failed'))
+    if (cancel.current || !frame.contentWindow) return fail(t('apps.channel'))
     const { port1, port2 } = new MessageChannel()
     cancel.current = connectApp({
       signal, view, page: page.id, port: port1,
@@ -115,7 +116,7 @@ function AppFrame({ page, onOpenThread }: { page: PageSpec } & Navigation): JSX.
         onRunning: setRunning,
         onInactive: inactive,
         onReady: () => setReady(true),
-        onError: () => fail(t('apps.failed'))
+        onError: (reason) => fail(t(`apps.${reason}`))
       }
     })
     // Opaque origins require '*'. Only this frame reference gets the port.

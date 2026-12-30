@@ -86,7 +86,11 @@ fn open_external(app: tauri::AppHandle, url: String) -> Result<(), String> {
 /// Runs the desktop event loop with the supplied `tauri::Context<tauri::Wry>`.
 /// Returns `()` after the host and any owned runtime have shut down.
 pub fn run(context: tauri::Context<tauri::Wry>) {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // WebView2 injects Tauri's main-frame scripts into our srcdoc too.
+    #[cfg(windows)]
+    let builder = builder.invoke_system(include_str!("windows-ipc.js"));
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())

@@ -108,15 +108,29 @@
     }
   }
 
+  // Check the actual property locks before handing the frame any plugin
+  // code. A missing, writable or accessor property cannot attest isolation.
+  function locked(obj, key, value) {
+    const d = Object.getOwnPropertyDescriptor(obj, key)
+    return d?.configurable === false && d.writable === false && d.value === value
+  }
+
+  function isolated() {
+    if (window.__TAURI__) return false
+    const host = window.__TAURI_INTERNALS__
+    if (!host) return !window.ipc && !window.chrome?.webview
+    return locked(host, 'postMessage', null) && locked(window, 'chrome', undefined)
+  }
+
   function initialize(event) {
     if (event.source !== parent || event.data?.type !== 'ark:open' || event.ports.length !== 1) return
     window.removeEventListener('message', initialize)
     const [port] = event.ports
     const { html, locale, theme } = event.data
     // Capture the port in a closure. There are no credentials or parent handles on the SDK.
-    const fail = () => port.postMessage({ type: 'ark:error' })
+    const fail = () => port.postMessage({ type: 'ark:error', reason: 'script' })
     try {
-      if (window.__TAURI_INTERNALS__ || window.__TAURI__) return fail()
+      if (!isolated()) return port.postMessage({ type: 'ark:error', reason: 'isolation' })
       // WebRTC is independent of fetch/connect-src in some browsers.
       for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection']) {
         Object.defineProperty(window, key, { value: undefined, configurable: false })

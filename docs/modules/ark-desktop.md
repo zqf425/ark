@@ -234,4 +234,15 @@ target 会按 `bundle.icon` 找第一个 `.png` 条目（找不到就回退硬�
 
 桌面延用同一 Web 渲染层和本地 HTTP 鉴权。主文档 CSP 限制 frame-src，允许脚本加载本机资源
 与 blob，应用页再通过 srcdoc、独立 CSP 和 sandbox 限制外部资源及导航。未增加 Tauri 命令。
-页面没有原生 IPC，导出由宿主在确认和目录选择后处理。
+页面没有可用的原生 IPC，导出由宿主在确认和目录选择后处理。
+
+Windows 的 WebView2 也会在子框架中运行 Tauri 初始化脚本。桌面使用 `invoke_system`，
+只在顶层窗口建立带调用密钥的 JSON 消息通道，沿用 Tauri 的命令、请求校验和回调。
+子框架在文档创建期将 `__TAURI_INTERNALS__.postMessage` 固定为空值，将 Wry 转发所依赖的
+`window.chrome` 固定为 undefined。两者必须不可写且不可配置，否则 SDK 拒绝挂载页面。
+后续升级 Wry 时应一并核对原生转发实现以及沙箱的实机回归。
+
+Windows 端把 Web 使用的同一份 `ark-app-sdk.js` 编入桌面程序，主文档声明内置引导能力，
+子文档在 DOM 就绪时初始化。这样不依赖不透明来源向 tauri.localhost 发起资源请求。
+页面只在来源为 null 的 srcdoc 中接受来自父窗口的一次端口交接。非 Windows 的桌面通道保持原实现。
+验收需用真实 WebView2 打开应用，验证顶层命令、子页面拒绝原生访问和重复进入。

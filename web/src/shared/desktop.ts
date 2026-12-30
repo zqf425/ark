@@ -22,6 +22,11 @@ export function isDesktopShell(): boolean {
   return internals() !== null
 }
 
+/** WebView2 supplies the SDK at document creation, before the frame loads. */
+export function hasEmbeddedFrameSdk(): boolean {
+  return (window as { __ARK_FRAME_SDK__?: boolean }).__ARK_FRAME_SDK__ === true
+}
+
 // Only the fixed arkd loopback endpoint receives this token. The voice
 // service has its own optional credential stored with the provider config.
 function runtimeAuth(): { runtimeToken: string } | undefined {

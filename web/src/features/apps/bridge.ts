@@ -14,7 +14,7 @@ type UI = {
   onRunning: (running: boolean) => void
   onInactive: () => void
   onReady: () => void
-  onError: () => void
+  onError: (reason: 'isolation' | 'script' | 'channel') => void
 }
 
 type Args = Record<string, unknown>
@@ -229,7 +229,7 @@ export function connectApp(ctx: Context) {
   port.onmessage = async ({ data }) => {
     if (signal.aborted) return
     if (data?.type === 'ark:ready') return ui.onReady()
-    if (data?.type === 'ark:error') return ui.onError()
+    if (data?.type === 'ark:error') return ui.onError(data.reason === 'isolation' ? 'isolation' : 'script')
     const id = data?.id
     if (!Number.isSafeInteger(id) || id <= lastId || typeof data.method !== 'string') return
     lastId = id
@@ -246,7 +246,7 @@ export function connectApp(ctx: Context) {
       pending--
     }
   }
-  port.onmessageerror = ui.onError
+  port.onmessageerror = () => ui.onError('channel')
   signal.addEventListener('abort', () => port.close(), { once: true })
   return cancel
 }

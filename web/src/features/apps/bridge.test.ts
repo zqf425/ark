@@ -37,7 +37,7 @@ function bridge(permissions: string[]) {
     await port.onmessage!(new MessageEvent('message', { data: { id: ++id, method, args } }))
     return postMessage.mock.lastCall?.[0]
   }
-  return { ui, controller, call, close, postMessage, cancel }
+  return { ui, controller, call, close, postMessage, cancel, port }
 }
 
 beforeEach(() => {
@@ -46,6 +46,15 @@ beforeEach(() => {
 })
 
 describe('isolated SDK bridge', () => {
+  it('only reports recognized failure categories from the sandbox', async () => {
+    const { port, ui } = bridge([])
+    for (const reason of ['isolation', 'arbitrary text']) {
+      await port.onmessage!(new MessageEvent('message', { data: { type: 'ark:error', reason } }))
+    }
+    port.onmessageerror!(new MessageEvent('messageerror'))
+    expect(ui.onError.mock.calls).toEqual([['isolation'], ['script'], ['channel']])
+  })
+
   const summary = {
     id: 'run1', ticket: 'ISSUE-1', stage: 'spec', status: 'running', revision: 2, task_index: 0, task_count: 1,
     fixes: 0, max_fixes: 2, updated_at: '2026-10-10'

@@ -197,6 +197,17 @@ fn create_main_window(app: &AppHandle, listener: Option<Listener>) -> tauri::Res
     if let Some(script) = conflict_script(listener, &app.package_info().version.to_string()) {
         builder = builder.initialization_script(script);
     }
+    // WebView2 may send an opaque frame's subresource request for
+    // tauri.localhost to the network. Ship the same SDK as the web build
+    // and start it at DOM readiness, before the parent posts the port.
+    #[cfg(windows)]
+    let builder = builder.initialization_script_for_all_frames(concat!(
+        "if (window === window.top) {",
+        "Object.defineProperty(window, '__ARK_FRAME_SDK__', { value: true });",
+        "} else { document.addEventListener('DOMContentLoaded', () => {\n",
+        include_str!("../../../../web/public/ark-app-sdk.js"),
+        "\n}, { once: true }); }"
+    ));
     let window = builder
         .title("ark")
         .inner_size(1440.0, 920.0)

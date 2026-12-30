@@ -786,7 +786,10 @@
 `features/apps` 通过 typed client 打开 `/v1/runtime/apps/{page_id}`。宿主保留 `instance` 和
 运行时鉴权信息，先从地址栏移除已保存的 `ark_token`，避免 `srcdoc` 的基地址包含令牌。
 沙箱 iframe 仅授权 `allow-scripts`，主文档用 `frame-src 'none'` 阻止子页面自行导航。
-固定引导文档加载本机 `public/ark-app-sdk.js`，随后将脚本来源收紧到沙箱内部生成的 blob。
+浏览器加载本机 `public/ark-app-sdk.js`，随后将脚本来源收紧到沙箱内部生成的 blob。
+  [Windows 桌面](ark-desktop.md)在文档创建时注入同一份引导脚本。宿主检测内置标记后不再发起脚本请求。
+  SDK 只在无原生通道或已确认两个通道均被宿主锁定时启动。隔离失败、脚本异常、通信中断与超时
+  分别显示本地化提示，不显示插件传入的任意错误文本。
 禁止外部资源、直接联网、表单提交、Worker 与同源访问。宿主只给当前 iframe 的
 `contentWindow` 传递一次 MessagePort。引导脚本只接收来自父窗口的初始化消息，页面请求
 只通过该端口处理。脚本异常或引导超时仅终止当前页面。隔离不保证第三方脚本的 CPU 或内存消耗有界。

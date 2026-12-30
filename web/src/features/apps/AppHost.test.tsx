@@ -57,6 +57,23 @@ describe('catalog application host', () => {
     }
   })
 
+  it('does not request a second SDK script in a desktop with the bundled bootstrap', async () => {
+    vi.stubGlobal('__ARK_FRAME_SDK__', true)
+    vi.mocked(openApp).mockResolvedValueOnce(app)
+    const harness = await mountWithProviders(<AppHost page={page} />)
+    try {
+      await settle()
+      const frame = harness.host.querySelector('iframe')!
+      expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
+      expect(frame.srcdoc).toContain("default-src 'none'")
+      expect(frame.srcdoc).toContain('script-src blob:')
+      expect(frame.srcdoc).not.toMatch(/ark-app-sdk|<script|sentinel|private/)
+    } finally {
+      await harness.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('releases an instance returned after its owning screen has already closed', async () => {
     let resolve!: (value: typeof app) => void
     vi.mocked(openApp).mockReturnValueOnce(new Promise((done) => { resolve = done }))
