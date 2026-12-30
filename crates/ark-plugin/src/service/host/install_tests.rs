@@ -137,15 +137,15 @@ fn builtin_registry() -> BuiltinPlugins {
 }
 
 /// A host whose plugin root is a temp dir, plus a source dir to install from.
-struct Fixture {
+pub(super) struct Fixture {
     root: tempfile::TempDir,
     source: tempfile::TempDir,
-    host: PluginHost,
+    pub(super) host: PluginHost,
     mcp: Arc<McpBus>,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self::with_builtins(BuiltinPlugins::new())
     }
 
@@ -689,3 +689,6 @@ async fn failed_application_install_never_publishes_assets() {
 
 #[path = "upgrade/tests.rs"]
 mod upgrades;
+
+#[path = "center_install/tests.rs"]
+mod center_install_tests;

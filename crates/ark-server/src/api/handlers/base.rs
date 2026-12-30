@@ -662,7 +662,7 @@ pub async fn plugin_install(
 }
 
 // A disconnected client must not cancel a partially applied directory change.
-async fn finish_package_change(
+pub(super) async fn finish_package_change(
     operation: impl std::future::Future<Output = ark_common::Result<PluginHostReport>> + Send + 'static,
 ) -> Result<Json<PluginHostReport>, ApiError> {
     let report = tokio::spawn(operation)

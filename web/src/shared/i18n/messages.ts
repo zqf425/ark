@@ -18,6 +18,7 @@ import { SETTINGS_GENERAL_MESSAGES } from './catalogs/settings-general'
 import { SETTINGS_INTEGRATIONS_MESSAGES } from './catalogs/settings-integrations'
 import { SETTINGS_MEMORY_MESSAGES } from './catalogs/settings-memory'
 import { SETTINGS_PLUGINS_MESSAGES } from './catalogs/settings-plugins'
+import { CENTER_MESSAGES } from './catalogs/plugin-center'
 import { SETTINGS_PROVIDERS_MESSAGES } from './catalogs/settings-providers'
 import { SETTINGS_RUNTIME_MESSAGES } from './catalogs/settings-runtime'
 import { SETTINGS_IM_MESSAGES } from './catalogs/settings-im'
@@ -38,6 +39,7 @@ export const MESSAGES = {
   ...SETTINGS_INTEGRATIONS_MESSAGES,
   ...SETTINGS_MEMORY_MESSAGES,
   ...SETTINGS_PLUGINS_MESSAGES,
+  ...CENTER_MESSAGES,
   ...SETTINGS_PROVIDERS_MESSAGES,
   ...SETTINGS_RUNTIME_MESSAGES,
   ...SETTINGS_SCHEDULES_MESSAGES,

@@ -116,6 +116,15 @@ impl Executor {
         Ok(Self { policy, client })
     }
 
+    /// Send an anonymous catalog request (Url) and return a streaming response.
+    pub(super) async fn repository_get(&self, url: url::Url) -> reqwest::Result<reqwest::Response> {
+        self.client
+            .get(url)
+            .header(reqwest::header::ACCEPT, "application/vnd.github.raw+json")
+            .send()
+            .await
+    }
+
     pub fn policy(&self) -> &HttpPolicy {
         &self.policy
     }

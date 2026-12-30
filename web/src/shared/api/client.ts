@@ -140,6 +140,11 @@ export async function get<T>(path: string, options: SendOptions = {}): Promise<T
   return readJson<T>(await send('GET', path, options))
 }
 
+/** Read a protected text or binary resource without exposing credentials to DOM URLs. */
+export function getResource(path: string, options: SendOptions = {}): Promise<Response> {
+  return send('GET', path, { ...options, headers: { accept: '*/*' } })
+}
+
 export async function post<T>(path: string, body?: unknown, options: SendOptions = {}): Promise<T> {
   return readJson<T>(await send('POST', path, { ...options, body }))
 }

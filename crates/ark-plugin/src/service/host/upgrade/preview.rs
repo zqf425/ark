@@ -2,8 +2,10 @@ use super::{
     permissions, read_one, DirectoryManifest, PluginUpgradeKind, PluginUpgradePreview,
     PluginUpgradeRequest, ScannedPlugin, DISABLED_MARKER,
 };
+use crate::service::host::center_install::CenterReview;
 use crate::service::host::{absolute_existing_dir, copy_into_root};
 use ark_common::{ArkError, Result, RunId};
+use ark_contract::{PluginCenterConfirm, PluginCenterPreview};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,7 +16,7 @@ const CACHE: &str = ".ark-previews";
 const LIFETIME: Duration = Duration::from_secs(600);
 const LIMIT: usize = 8;
 
-pub(super) fn stale() -> ArkError {
+pub(in crate::service::host) fn stale() -> ArkError {
     ArkError::conflict("review the plugin package again").with_detail("plugin_upgrade_stale")
 }
 
@@ -24,9 +26,7 @@ fn storage(error: std::io::Error) -> ArkError {
 
 fn child_root(root: &Path) -> Result<PathBuf> {
     let cache = root.join(CACHE);
-    if !cache.exists() {
-        std::fs::create_dir(&cache).map_err(storage)?;
-    }
+    std::fs::create_dir_all(&cache).map_err(storage)?;
     if cache
         .symlink_metadata()
         .map_err(storage)?
@@ -56,7 +56,24 @@ pub(in crate::service::host) fn clean_previews(root: &Path) -> Result<()> {
     Ok(())
 }
 
-struct Staging(PathBuf);
+pub(in crate::service::host) struct Staging(PathBuf);
+
+impl Staging {
+    pub(in crate::service::host) fn new(root: &Path, ticket: RunId) -> Result<Self> {
+        std::fs::create_dir_all(root).map_err(storage)?;
+        let path = child_root(root)?.join(ticket.to_string());
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(false);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&path).map_err(storage)?;
+        Ok(Self(path))
+    }
+
+    pub(in crate::service::host) fn path(&self) -> &Path {
+        &self.0
+    }
+}
 
 impl Drop for Staging {
     fn drop(&mut self) {
@@ -73,8 +90,8 @@ impl Drop for Staging {
 }
 
 pub(in crate::service::host) struct Review {
-    pub(super) view: PluginUpgradePreview,
-    pub(super) current: ScannedPlugin,
+    pub(in crate::service::host) view: PluginUpgradePreview,
+    pub(in crate::service::host) current: ScannedPlugin,
     package: DirectoryManifest,
     folder: Staging,
     expires: Instant,
@@ -98,11 +115,21 @@ impl Review {
             ));
         }
         let ticket = RunId::new();
-        let path = child_root(root)?.join(ticket.to_string());
-        std::fs::create_dir(&path).map_err(storage)?;
-        let folder = Staging(path);
+        let folder = Staging::new(root, ticket)?;
         let path = copy_into_root(&source, &folder.0, id)?;
         let candidate = checked_source(&path)?;
+        Ok((
+            Self::from_checked(current, &candidate, ticket, folder),
+            candidate,
+        ))
+    }
+
+    pub(in crate::service::host) fn from_checked(
+        current: ScannedPlugin,
+        candidate: &ScannedPlugin,
+        ticket: RunId,
+        folder: Staging,
+    ) -> Self {
         let old = &current.manifest.version;
         let new = &candidate.manifest.version;
         let kind = match new.cmp(old) {
@@ -113,25 +140,22 @@ impl Review {
         let (added_permissions, removed_permissions) =
             permissions::changes(&current.declarations, &candidate.declarations);
         let view = PluginUpgradePreview {
-            plugin_id: id.to_string(),
+            plugin_id: current.manifest.id.clone(),
             current_version: old.to_string(),
             target_version: new.to_string(),
             kind,
             added_permissions,
             removed_permissions,
-            disabled: installed.join(DISABLED_MARKER).is_file(),
+            disabled: current.directory.join(DISABLED_MARKER).is_file(),
             ticket,
         };
-        Ok((
-            Self {
-                view,
-                current,
-                package: candidate.declarations.clone(),
-                folder,
-                expires: Instant::now() + LIFETIME,
-            },
-            candidate,
-        ))
+        Self {
+            view,
+            current,
+            package: candidate.declarations.clone(),
+            folder,
+            expires: Instant::now() + LIFETIME,
+        }
     }
 
     pub(super) fn recheck(&self, root: &Path) -> Result<ScannedPlugin> {
@@ -160,7 +184,20 @@ fn checked_source(path: &Path) -> Result<ScannedPlugin> {
 }
 
 #[derive(Default)]
-pub(in crate::service::host) struct Previews(Arc<Mutex<BTreeMap<String, Review>>>);
+pub(in crate::service::host) struct Previews(Arc<Mutex<BTreeMap<String, Pending>>>);
+
+// One budget and a single latest ticket per plugin, across both origins.
+// A local approval must never be usable as a center confirmation or vice versa.
+struct Pending {
+    expires: Instant,
+    ticket: RunId,
+    source: Source,
+}
+
+enum Source {
+    Local(Box<Review>),
+    Center(Box<CenterReview>),
+}
 
 impl Previews {
     pub(in crate::service::host) fn discard(&self, id: &str) {
@@ -172,41 +209,103 @@ impl Previews {
 
     pub(super) fn insert(&self, review: Review) -> Result<PluginUpgradePreview> {
         let view = review.view.clone();
-        let id = view.plugin_id.clone();
+        self.store(
+            view.plugin_id.clone(),
+            view.ticket,
+            Source::Local(Box::new(review)),
+        )?;
+        Ok(view)
+    }
+
+    pub(in crate::service::host) fn insert_center(
+        &self,
+        review: CenterReview,
+    ) -> Result<PluginCenterPreview> {
+        let view = review.view.clone();
+        self.store(
+            view.plugin_id.clone(),
+            view.ticket,
+            Source::Center(Box::new(review)),
+        )?;
+        Ok(view)
+    }
+
+    fn store(&self, id: String, ticket: RunId, source: Source) -> Result<()> {
         let mut pending = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         pending.retain(|_, r| r.expires > Instant::now());
         if pending.len() >= LIMIT && !pending.contains_key(&id) {
             return Err(ArkError::conflict("too many pending plugin updates"));
         }
-        pending.insert(id.clone(), review);
+        pending.insert(
+            id.clone(),
+            Pending {
+                ticket,
+                expires: Instant::now() + LIFETIME,
+                source,
+            },
+        );
         let cache = Arc::downgrade(&self.0);
-        let ticket = view.ticket;
         tokio::spawn(async move {
             tokio::time::sleep(LIFETIME).await;
             if let Some(cache) = cache.upgrade() {
                 let mut pending = cache.lock().unwrap_or_else(PoisonError::into_inner);
-                if pending.get(&id).is_some_and(|r| r.view.ticket == ticket) {
+                if pending.get(&id).is_some_and(|r| r.ticket == ticket) {
                     pending.remove(&id);
                 }
             }
         });
-        Ok(view)
+        Ok(())
     }
 
-    pub(super) fn take(&self, id: &str, request: PluginUpgradeRequest) -> Result<Review> {
+    fn consume(
+        &self,
+        id: &str,
+        ticket: RunId,
+        confirm: impl FnOnce(&Source) -> Result<bool>,
+    ) -> Result<Source> {
         let mut pending = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let view = &pending.get(id).ok_or_else(stale)?.view;
-        if view.ticket != request.ticket {
+        let item = pending.get(id).ok_or_else(stale)?;
+        if item.ticket != ticket || item.expires <= Instant::now() {
             return Err(stale());
         }
-        if view.kind != request.confirm
-            || !view.added_permissions.is_empty() && !request.accept_permissions
-        {
+        if !confirm(&item.source)? {
             return Err(ArkError::validation(
                 "explicit version and permission confirmation required",
             )
             .with_detail("plugin_upgrade_confirmation_required"));
         }
-        pending.remove(id).ok_or_else(stale)
+        Ok(pending.remove(id).ok_or_else(stale)?.source)
+    }
+
+    pub(super) fn take(&self, id: &str, request: PluginUpgradeRequest) -> Result<Review> {
+        let source = self.consume(id, request.ticket, |source| {
+            let Source::Local(review) = source else {
+                return Err(stale());
+            };
+            Ok(review.view.kind == request.confirm
+                && (review.view.added_permissions.is_empty() || request.accept_permissions))
+        })?;
+        match source {
+            Source::Local(review) => Ok(*review),
+            _ => Err(stale()),
+        }
+    }
+
+    pub(in crate::service::host) fn take_center(
+        &self,
+        id: &str,
+        request: PluginCenterConfirm,
+    ) -> Result<CenterReview> {
+        let source = self.consume(id, request.ticket, |source| {
+            let Source::Center(review) = source else {
+                return Err(stale());
+            };
+            Ok(review.view.kind == request.confirm
+                && (review.view.added_permissions.is_empty() || request.accept_permissions))
+        })?;
+        match source {
+            Source::Center(review) => Ok(*review),
+            _ => Err(stale()),
+        }
     }
 }

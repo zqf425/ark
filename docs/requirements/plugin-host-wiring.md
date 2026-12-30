@@ -36,7 +36,7 @@
 单个插件失败只跳过自身及依赖方，不阻断启动。
 
 首版未包含插件市场、远程分发、WASM 运行时、热重载和 Web 管理界面。
-后续目录操作和设置页入口见[插件安装与卸载](plugin-installation.md)。
+后续目录操作和设置页入口见[插件安装与卸载](plugin-installation.md)和[插件中心](plugin-center.md)。
 
 ### 组合根装配
 

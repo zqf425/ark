@@ -247,3 +247,9 @@ PageSpec 新增可选 title_en，原有 title 仍为回退标题。apps.rs 定�
 `PluginUpgradeKind`（`upgrade`、`reinstall`、`downgrade`）和 `RunId` 类型的单次票据。
 `PluginUpgradeRequest` 只含 `ticket`、`confirm` 和 `accept_permissions`。卸载查询参数
 `PluginUninstallOptions.delete_data` 默认 `false`。这些类型随 `ts_export` 导出。
+
+## GitHub 插件中心（当前实现）
+
+`plugin_center.rs` 描述目录、插件状态、预览和确认。`PluginCenterAction` 比本地版本切换多
+`install`，首装没有 `current_version`。`PluginCenterRequest` 携带来源提交，确认使用
+`PluginCenterConfirm`。二进制资源与 Markdown 直接返回原始字节，分发仓库自己的索引格式由宿主解析。

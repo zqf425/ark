@@ -5,9 +5,9 @@
 `ark-plugin` 负责 manifest 校验、依赖拓扑、宿主签发的插件身份、隔离句柄、注册与撤销。它不承载
 具体业务插件的领域逻辑。
 
-## 插件来源：本地目录
+## 插件来源与本地装载
 
-首版宿主只装载本地目录插件，不引入网络分发、签名或 WASM 运行时。每个插件占一个目录
+宿主支持本地目录安装和[官方插件中心](../requirements/plugin-center.md)安装。每个插件占一个目录
 `<plugins_root>/<plugin_id>/plugin.json`：
 
 - `scan` 读取并校验每个文件（`service/directory.rs`），坏文件产生 `plugin_manifest_invalid` 诊断，
@@ -183,3 +183,11 @@ agent.actions 最多 16 个，读取包内 Markdown 提示（每份不超过 812
 同名动作或未声明 agent.run 将导致整包注册失败。内置实现不能通过同名声明添加应用授权。
 Registration 持有不可变资源快照和撤销信号。停用、重载、版本切换、依赖失效和卸载均通过 Drop 撤权，
 新装同名插件不会继承会话。普通工具的静态和固定 HTTP 行为保持不变。
+
+## GitHub 插件中心（当前实现）
+
+`service/host/center.rs` 负责固定来源、索引解析与缓存、版本投影和按登记路径取件。
+刷新锁与目录事务锁分离。并发下载限四项，等待网络时已缓存的目录仍可读取。
+`center_install.rs` 在宿主管理的暂存目录验证 ZIP，首装与升级都从实际声明计算授权。
+`upgrade/preview.rs` 共用 8 张、10 分钟的内存票据，区分本地和仓库来源。
+仓库确认重新解包预览字节，检查本地声明和依赖后复用 `apply_package`。

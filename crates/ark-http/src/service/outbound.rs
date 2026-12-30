@@ -346,6 +346,7 @@ async fn sleep_ms(ms: u64) {
     }
 }
 
+mod repository;
 mod sources;
 
 #[cfg(test)]

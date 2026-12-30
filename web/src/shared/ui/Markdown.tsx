@@ -3,6 +3,7 @@ import { renderMarkdown } from './markdown-render'
 import { copyText, COPIED_FEEDBACK_MS } from './copy'
 import { useI18n } from '../i18n'
 import { openExternal } from '../desktop'
+import type { DocumentAssets } from './markdown-render'
 import './markdown.css'
 
 /**
@@ -69,6 +70,7 @@ export const Markdown = memo(function Markdown({
   className,
   onFileChip,
   writablePaths,
+  documentAssets,
   streaming = false
 }: {
   text: string
@@ -79,6 +81,7 @@ export const Markdown = memo(function Markdown({
   /** This thread's written-path whitelist (requirements/prose-path-links.md);
    * passed through to `renderMarkdown`'s promotion pass. Empty = no chips. */
   writablePaths?: readonly string[]
+  documentAssets?: DocumentAssets
   /** While true, skip highlight.js so a growing reply does not re-tokenize
    * every completed code block on each throttle tick. */
   streaming?: boolean
@@ -91,9 +94,9 @@ export const Markdown = memo(function Markdown({
     () => renderMarkdown(throttled, writable, {
       copyCode: t('canvas.copy.code'),
       plainText: t('canvas.code.plainText')
-    }, !streaming),
+    }, !streaming, documentAssets),
     // join() gives useMemo a stable primitive key without sorting the array.
-    [throttled, writableKey, t, streaming]
+    [throttled, writableKey, t, streaming, documentAssets]
   )
   const hostRef = useRef<HTMLDivElement | null>(null)
   // Streamed rows re-render wholesale; a per-block "copied" state would be

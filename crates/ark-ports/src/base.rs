@@ -204,6 +204,11 @@ pub struct AppAction {
 /// that loads plugins. Directory lifecycle and provision operations stay on the same host.
 #[async_trait]
 pub trait PluginHostService: Send + Sync {
+    /// Return the optional host catalog service handle, with no input.
+    fn plugin_center(&self) -> Option<&dyn crate::PluginCenterService> {
+        None
+    }
+
     /// Resolve a page ID (&str) to its live registration (Option<AppPage>).
     fn app_page(&self, _page: &str) -> Option<AppPage> {
         None

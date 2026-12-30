@@ -139,8 +139,14 @@ pub fn assemble(
         events: None,
     };
 
-    let host =
-        load_host(&root, handles, http, http_diagnostics, builtins)?.with_mcp_bus(Arc::clone(&mcp));
+    let host = load_host(&root, handles, http, http_diagnostics, builtins)?
+        .with_mcp_bus(Arc::clone(&mcp))
+        .with_plugin_center(
+            crate::paths::RuntimePaths::from_data_dir(data_dir)
+                .root
+                .join("cache/plugin-center"),
+            crate::product_version(),
+        )?;
     log_report(&host, &root);
 
     Ok(PluginRuntime {

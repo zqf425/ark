@@ -59,7 +59,7 @@ export function ConsoleTopBar({ pages }: { meta: ConsoleMeta; pages: PageSpec[] 
       </button>
 
       <div className="console-topbar__right">
-        {pages.length > 0 && <AppMenu pages={pages} />}
+        <AppMenu pages={pages} />
         <HelpMenu />
 
         <button

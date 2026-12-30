@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../../../shared/api/client'
 import { describeError, type Translator } from '../../../shared/api/error-describe'
-import type { PluginUpgradeKind, PluginUpgradePreview } from '../../../shared/contracts'
+import type { PluginCenterAction, PluginCenterPreview, PluginUpgradePreview } from '../../../shared/contracts'
 import { isDesktopShell, pickFolder } from '../../../shared/desktop'
 import { useI18n, type MessageKey } from '../../../shared/i18n'
 import { Button, ConfirmDialog, Icon } from '../../../shared/ui'
@@ -12,13 +12,18 @@ import { previewPluginUpgrade } from '../api/runtime-plugins-api'
 import { KeyValue, Notice } from './SectionShell'
 import './plugin-dialogs.css'
 
-const confirmation: Record<PluginUpgradeKind, MessageKey> = {
+export const confirmation: Record<PluginCenterAction, MessageKey> = {
+  install: 'center.install',
   upgrade: 'settings.plugins.upgrade.confirm',
   reinstall: 'settings.plugins.reinstall.confirm',
   downgrade: 'settings.plugins.downgrade.confirm'
 }
 
 const reasons = new Map<string, MessageKey>([
+  ['plugin_center_offline', 'center.offline'],
+  ['plugin_center_invalid', 'center.invalid'],
+  ['plugin_center_stale', 'center.mismatch'],
+  ['plugin_center_incompatible', 'center.incompatible'],
   ['plugin_upgrade_rolled_back', 'settings.plugins.upgrade.rolledBack'],
   ['plugin_upgrade_stale', 'settings.plugins.upgrade.stale'],
   ['plugin_upgrade_recovery_required', 'settings.plugins.upgrade.recovery']
@@ -43,7 +48,7 @@ const grantNames = new Map<string, MessageKey>([
   ['provision.tools:*', 'settings.plugins.grant.allTools']
 ])
 
-function PermissionList({ values }: { values: string[] }): JSX.Element {
+export function PermissionList({ values }: { values: string[] }): JSX.Element {
   const { t } = useI18n()
   if (!values.length) return <>{t('common.none')}</>
   return (
@@ -113,18 +118,23 @@ export function PluginFolder({ id, label, path, setPath, disabled, children }: F
   )
 }
 
-function UpgradeDetails({ preview, path }: { preview: PluginUpgradePreview; path: string }): JSX.Element {
+export function UpgradeDetails({ preview, path }: { preview: PluginUpgradePreview | PluginCenterPreview; path: string }): JSX.Element {
   const { t } = useI18n()
+  const source = 'revision' in preview ? [
+    { key: t('center.source'), value: <bdi>{path}</bdi> },
+    { key: t('center.revision'), value: <code>{preview.revision}</code> },
+    { key: t('center.hash'), value: <code>{preview.sha256}</code> }
+  ] : [{ key: t('settings.plugins.upgrade.path'), value: <bdi>{path}</bdi> }]
   return (
     <>
       <KeyValue rows={[
-        { key: t('settings.plugins.upgrade.path'), value: <bdi>{path}</bdi> },
-        { key: t('settings.plugins.upgrade.current'), value: preview.current_version },
+        ...source,
+        { key: t('settings.plugins.upgrade.current'), value: preview.current_version ?? t('common.none') },
         { key: t('settings.plugins.upgrade.target'), value: preview.target_version },
         { key: t('settings.plugins.upgrade.added'), value: <PermissionList values={preview.added_permissions} /> },
         { key: t('settings.plugins.upgrade.removed'), value: <PermissionList values={preview.removed_permissions} /> }
       ]} />
-      <p className="ark-settings__hint">{t('settings.plugins.upgrade.keepData')}</p>
+      <p className="ark-settings__hint">{t(preview.kind === 'install' ? 'center.installHint' : 'settings.plugins.upgrade.keepData')}</p>
       {preview.disabled && <strong>{t('settings.plugins.upgrade.keepDisabled')}</strong>}
     </>
   )
@@ -156,7 +166,9 @@ export function PluginUpgradeDialog({ id, onCancel, onApply }: UpgradeProps): JS
     void refreshCapabilities()
     try {
       const next = await previewPluginUpgrade(id, path.trim(), controller.signal)
-      if (next.plugin_id !== id || !Object.hasOwn(confirmation, next.kind)) throw new Error(t('settings.plugins.upgrade.stale'))
+      if (next.plugin_id !== id || !Object.hasOwn(confirmation, next.kind) || !next.current_version) {
+        throw new Error(t('settings.plugins.upgrade.stale'))
+      }
       if (!controller.signal.aborted) setPreview(next)
     } catch (error) {
       if (!controller.signal.aborted) setError(pluginError(error, t))

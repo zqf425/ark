@@ -33,3 +33,9 @@ HttpBus.read_public_source 仅服务于经宿主授权的来源，要求有效�
 不变更插件普通出口的名单，不使用凭据或自定义请求头。只接受 HTTPS 默认端口，最多四跳，
 每跳检查全部解析地址并固定到本次连接。返回最终地址供宿主解析相对链接。显式转发代理无法验证最终 DNS 时拒绝请求。
 总耗时最多 15 秒，单份来源最多 2 MiB，拒绝含 NUL 的正文。错误不含原始 URL 和响应正文。
+
+## GitHub 插件中心（当前实现）
+
+仅宿主的 `HttpBus::repository_bytes` 可读取 `raw.githubusercontent.com` 和 `api.github.com`。
+仅 HTTPS 默认端口，无 URL 凭据、不跟随重定向，使用公共客户端、独立限流身份和有界二进制读取。
+请求携带 GitHub 原始文件 Accept 类型，单次超时最多 25 秒，外部错误不回显请求或正文。

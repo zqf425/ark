@@ -23,6 +23,8 @@
 //! plugin whose dependency was uninstalled is withdrawn, and one that was
 //! skipped because a dependency was missing starts once that dependency arrives.
 
+mod center;
+mod center_install;
 mod install;
 mod install_copy;
 mod package_swap;
@@ -63,6 +65,7 @@ pub struct PluginHost {
     registry: Mutex<PluginRegistry>,
     operations: tokio::sync::Mutex<()>,
     previews: upgrade::Previews,
+    center: Option<center::Center>,
     recovery: Mutex<std::collections::BTreeSet<String>>,
     publication: publication::Publication,
     diagnostics: Arc<MemoryPluginDiagnostics>,
@@ -157,6 +160,7 @@ pub fn load_host(
         registry: Mutex::new(registry),
         operations: tokio::sync::Mutex::new(()),
         previews: upgrade::Previews::default(),
+        center: None,
         recovery: Mutex::new(blocked),
         publication: publication::Publication::default(),
         diagnostics: diagnostics_sink,
@@ -600,6 +604,12 @@ impl PluginHost {
 
 #[async_trait]
 impl ark_ports::PluginHostService for PluginHost {
+    fn plugin_center(&self) -> Option<&dyn ark_ports::PluginCenterService> {
+        self.center
+            .as_ref()
+            .map(|_| self as &dyn ark_ports::PluginCenterService)
+    }
+
     fn app_page(&self, page: &str) -> Option<ark_ports::AppPage> {
         let registry = self.lock();
         registry

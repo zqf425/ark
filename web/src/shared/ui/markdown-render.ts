@@ -6,7 +6,7 @@
  * highlighted with highlight.js; the emitted `hljs-*` spans are plain
  * `<span class>` markup that DOMPurify keeps.
  */
-import { marked } from 'marked'
+import { marked, Marked } from 'marked'
 import DOMPurify from 'dompurify'
 import hljs from 'highlight.js/lib/common'
 import markedCjkFriendly from 'marked-cjk-friendly'
@@ -170,12 +170,44 @@ function localizeCodeBlocks(root: HTMLElement, labels: MarkdownLabels): void {
   }
 }
 
+/** A repository owns its relative links and already-authorized images. */
+export type DocumentAssets = { base: string; images: ReadonlyMap<string, string>; gallery?: ReadonlySet<string> }
+
+// Reject raw HTML before parsing into a DOM. Sanitizing after innerHTML alone
+// is too late for tags that make network requests during parsing.
+function documentMarkup(text: string, assets: DocumentAssets): string {
+  const parser = new Marked({
+    renderer: {
+      html() { return '' },
+      image({ href, text }) {
+        const path = href.replace(/^\.\//, '')
+        if (assets.gallery?.has(path)) return ''
+        const src = assets.images.get(path)
+        return src && /^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(src)
+          ? `<img alt="${escapeAttr(text)}" src="${escapeAttr(src)}">` : escapeHtml(text)
+      },
+      link({ href, tokens }) {
+        const label = this.parser.parseInline(tokens)
+        try {
+          const url = new URL(href, assets.base)
+          if (url.protocol === 'https:' && !url.username && !url.password) {
+            return `<a href="${escapeAttr(url.href)}">${label}</a>`
+          }
+        } catch { /* Invalid links remain readable. */ }
+        return label
+      }
+    }
+  }, markedCjkFriendly())
+  return parser.parse(text, { async: false })
+}
+
 /** Parse, highlight and sanitize in one step; always synchronous. */
 export function renderMarkdown(
   text: string,
   writable: readonly string[] = [],
   labels: MarkdownLabels = DEFAULT_MARKDOWN_LABELS,
-  highlight = true
+  highlight = true,
+  assets?: DocumentAssets
 ): string {
   // `async: false` keeps the return type a plain string: the renderer is a
   // synchronous projection step, never an async pipeline.
@@ -183,7 +215,7 @@ export function renderMarkdown(
   highlightEnabled = highlight
   const host = document.createElement('div')
   try {
-    host.innerHTML = marked.parse(text, { async: false })
+    host.innerHTML = assets ? documentMarkup(text, assets) : marked.parse(text, { async: false })
   } finally {
     highlightEnabled = previous
   }

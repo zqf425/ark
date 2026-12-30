@@ -58,7 +58,7 @@ macro_rules! endpoints {
     };
 }
 
-const PENDING_PLUGINS: Discovery = PendingReview("local plugin lifecycle and provisioning");
+const PENDING_PLUGINS: Discovery = PendingReview("plugin management and provisioning");
 const PENDING_IM: Discovery = PendingReview("channel configuration, credentials and chat bindings");
 const PENDING_TRACE: Discovery = PendingReview("trace data visibility");
 const DESKTOP_SPEECH: Discovery = Excluded("desktop dictation configuration");
@@ -146,6 +146,15 @@ const PROTECTED: &[Operation] = endpoints! {
     post "/v1/runtime/apps/{page}/check" => handlers::apps::check, LOCAL_INTERACTION;
     post "/v1/runtime/apps/{page}/close" => handlers::apps::close, LOCAL_INTERACTION;
 
+    get "/v1/runtime/plugin-center" => handlers::plugin_center::list, PENDING_PLUGINS;
+    post "/v1/runtime/plugin-center/refresh" => handlers::plugin_center::refresh, PENDING_PLUGINS;
+    get "/v1/runtime/plugin-center/{id}" => handlers::plugin_center::entry, PENDING_PLUGINS;
+    get "/v1/runtime/plugin-center/{id}/readme" => handlers::plugin_center::readme, PENDING_PLUGINS;
+    get "/v1/runtime/plugin-center/{id}/changelog" => handlers::plugin_center::changelog, PENDING_PLUGINS;
+    get "/v1/runtime/plugin-center/{id}/assets" => handlers::plugin_center::image, PENDING_PLUGINS;
+    get "/v1/runtime/plugin-center/{id}/download" => handlers::plugin_center::download, PENDING_PLUGINS;
+    post "/v1/runtime/plugin-center/{id}/preview" => handlers::plugin_center::preview, PENDING_PLUGINS;
+    post "/v1/runtime/plugin-center/{id}/install" => handlers::plugin_center::install, PENDING_PLUGINS;
     get "/v1/runtime/plugins" => handlers::base::plugins_report, Listed("plugins_report");
     post "/v1/runtime/plugins/install" => handlers::base::plugin_install, PENDING_PLUGINS;
     delete "/v1/runtime/plugins/{id}" => handlers::base::plugin_uninstall, PENDING_PLUGINS;

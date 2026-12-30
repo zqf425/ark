@@ -31,6 +31,7 @@ import { refreshCapabilities, useCapabilities } from '../../runtime'
 import { appPages, clearPluginStorage, pageTitle } from '../../apps'
 import { useViewStore } from '../../shell'
 import { pluginError, PluginFolder, PluginUninstallDialog, PluginUpgradeDialog } from './PluginDialogs'
+import { PluginCenter } from './center/PluginCenter'
 import { Notice, SettingsSection, Skeleton } from './SectionShell'
 
 type Loadable<T> = { data: T | null; error: string | null }
@@ -218,7 +219,7 @@ export function PluginsSection(): JSX.Element {
   const tools = useDiagnostics<RuntimeToolsReport>(getToolsReport, [refreshKey])
 
   return (
-    <>
+    <PluginCenter report={plugins.data} pages={pages} refreshKey={refreshKey} changing={busy !== null} onChanged={refresh}>
       <SettingsSection title={t('settings.plugins.capabilities.title')} desc={t('settings.plugins.capabilities.desc')}>
         <CardBody state={capabilities} rows={2} />
         {capabilities.data ? (
@@ -428,6 +429,6 @@ export function PluginsSection(): JSX.Element {
           if (confirmed) uninstall(pendingUninstall, deleteData)
         }} />
       )}
-    </>
+    </PluginCenter>
   )
 }

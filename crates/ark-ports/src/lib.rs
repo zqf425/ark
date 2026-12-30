@@ -15,6 +15,7 @@ pub mod exec;
 pub mod hook;
 pub mod im;
 pub mod model;
+pub mod plugin_center;
 pub mod schedule;
 pub mod services;
 pub mod store;
@@ -49,6 +50,7 @@ pub use model::{
     ModelChunk, ModelClient, ModelImage, ModelMessage, ModelRequest, ModelResponse, ModelRole,
     ToolCallRef,
 };
+pub use plugin_center::{CenterFile, PluginCenterService};
 pub use schedule::ScheduleStore;
 pub use services::{
     ConfigView, CredentialService, FileService, KvService, LogService, MetricService,

@@ -1,6 +1,6 @@
 //! A review is scoped to the installed declaration, a staged source and
 //! one confirmation. Holding the host lifecycle gate serializes all three.
-mod permissions;
+pub(super) mod permissions;
 mod preview;
 
 use super::{
@@ -9,8 +9,7 @@ use super::{
 };
 use ark_common::{ArkError, Result};
 use ark_contract::{PluginUpgradeKind, PluginUpgradePreview, PluginUpgradeRequest};
-pub(super) use preview::{clean_previews, Previews};
-use preview::{stale, Review};
+pub(super) use preview::{clean_previews, stale, Previews, Review, Staging};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -56,7 +55,7 @@ impl PluginHost {
         let (review, candidate) = self
             .blocking(move || Review::prepare(&root, &id, &source))
             .await?;
-        self.check_candidate(&candidate, &review)?;
+        self.check_candidate(&candidate, Some(&review))?;
         self.previews.insert(review)
     }
 
@@ -74,19 +73,24 @@ impl PluginHost {
                 Ok((review, candidate))
             })
             .await?;
-        self.check_candidate(&candidate, &review)?;
+        self.check_candidate(&candidate, Some(&review))?;
         self.apply_package(id, candidate.directory, Some(review))
             .await
     }
 
-    fn check_candidate(&self, candidate: &ScannedPlugin, review: &Review) -> Result<()> {
+    pub(super) fn check_candidate(
+        &self,
+        candidate: &ScannedPlugin,
+        review: Option<&Review>,
+    ) -> Result<()> {
         let id = &candidate.manifest.id;
-        let disabled = review.view.disabled;
         let registry = self.lock();
-        if disabled == registry.is_loaded(id)
-            || (!disabled
-                && self.declarations.lock().map_err(|_| stale())?.get(id)
-                    != Some(&review.current.declarations))
+        let expected = review
+            .filter(|r| !r.view.disabled)
+            .map(|r| &r.current.declarations);
+        if registry.is_loaded(id) != expected.is_some()
+            || (expected.is_some()
+                && self.declarations.lock().map_err(|_| stale())?.get(id) != expected)
         {
             return Err(stale());
         }
@@ -104,6 +108,11 @@ impl PluginHost {
                 ArkError::conflict(reason.detail.clone()).with_detail("plugin_dependency_conflict")
             );
         }
+        self.check_package_declaration(candidate)
+    }
+
+    pub(super) fn check_package_declaration(&self, candidate: &ScannedPlugin) -> Result<()> {
+        let id = &candidate.manifest.id;
         if self.builtins.contains(id) || candidate.manifest.hooks.is_some() {
             instantiate(candidate, &self.builtins, &self.http)
                 .map_err(|diag| ArkError::validation(diag.detail).with_detail(diag.kind))?;

@@ -28,6 +28,13 @@ export function AppMenu({ pages }: { pages: PageSpec[] }): JSX.Element {
     }
   }, [open])
 
+  if (!pages.length) return (
+    <button type="button" className="console-helpbtn" onClick={() => setView('settings', 'plugins')}
+      title={t('settings.nav.plugins.label')} aria-label={t('settings.nav.plugins.label')}>
+      <Icon name="plugin" size={15} />
+      <span className="console-helpbtn__label">{t('settings.nav.plugins.label')}</span>
+    </button>
+  )
   return (
     <div className="console-help" ref={root}>
       <button
@@ -50,7 +57,7 @@ export function AppMenu({ pages }: { pages: PageSpec[] }): JSX.Element {
           <button type="button" role="menuitem" className="console-helpmenu__item"
             onClick={() => setView('settings', 'plugins')}>
             <Icon name="settings" size={14} />
-            {t('apps.manage')}
+            {t('settings.nav.plugins.label')}
           </button>
         </div>
       )}

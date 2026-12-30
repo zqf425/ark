@@ -26,7 +26,7 @@ pub(super) fn changes(
     (added, removed)
 }
 
-fn grants(manifest: &DirectoryManifest) -> BTreeSet<String> {
+pub(in crate::service::host) fn grants(manifest: &DirectoryManifest) -> BTreeSet<String> {
     let mut grants: BTreeSet<String> = manifest.permissions.iter().cloned().collect();
     for cap in &manifest.capabilities {
         if let Ok(serde_json::Value::String(name)) = serde_json::to_value(cap) {

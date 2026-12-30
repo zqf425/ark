@@ -358,3 +358,8 @@ IM 渠道编排（`ark_server::ImService`）走同一模式：`wiring/mod.rs` �
 ## 当前实现 · 回合输入装配
 
 父回合在处理附件前解析一次供应商，首条消息和后续 steer 复用同一识图声明。装配端读取恢复事件并重新授权附件，调用 ark-agent 的恢复投影生成历史和待写入消息。
+
+## GitHub 插件中心（当前实现）
+
+`plugin_host::assemble` 将 `RuntimePaths.root/cache/plugin-center` 和产品版本注入插件宿主。
+装配时不联网。管理端使用 `BaseServices::plugins` 获取同一宿主，分发规则由 ark-plugin 实现。

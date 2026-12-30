@@ -41,12 +41,14 @@ export function SettingsPage(): JSX.Element {
   // wins once; without a pending request the page opens on its default
   // section, exactly as it did before the request channel existed.
   const consumeSettingsSection = useViewStore((state) => state.consumeSettingsSection)
+  const requestedSection = useViewStore((state) => state.settingsSection)
   useEffect(() => {
+    if (!requestedSection) return
     const requested = consumeSettingsSection() as SettingsSectionId | null
     if (requested && SETTINGS_SECTIONS.some((section) => section.id === requested)) {
       setActiveSection(requested)
     }
-  }, [consumeSettingsSection])
+  }, [consumeSettingsSection, requestedSection])
 
   const body = (() => {
     switch (activeSection) {

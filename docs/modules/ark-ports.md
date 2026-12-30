@@ -152,3 +152,9 @@ ProviderService::endpoint_available 仅返回端点可用性。模型连接参�
 
 PluginHostService 通过 app_page 提供已注册的 AppPage、AppAction 和撤销信号，缺少实现时不返回页面。
 read_public_source 由宿主代用户读取已经授权的公开资源，返回正文和最终地址，默认拒绝。最终地址仅供解析相对链接。调用方须依据页面注册取得身份。
+
+## GitHub 插件中心（当前实现）
+
+`PluginHostService::plugin_center` 提供可选的 `PluginCenterService`。
+`catalog`、`entry`、`file`、`preview` 和 `confirm` 对宿主管理端开放，`CenterFile` 仅描述
+文档、图片与安装包。应用的 `PluginContext` 和 `HttpCapability` 不持有这些方法。

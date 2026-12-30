@@ -55,6 +55,7 @@ describe('plugin management', () => {
   async function mount() {
     view = await mountWithProviders(<PluginsSection />)
     await settle()
+    await click(button('已安装'))
   }
 
   async function review(next = preview) {

@@ -20,6 +20,7 @@ pub mod im;
 pub mod mcp_info;
 pub mod memory;
 pub mod pending;
+pub mod plugin_center;
 pub mod review;
 pub mod rewind;
 pub mod runtime;

@@ -529,3 +529,9 @@ tasks/{id}/cancel 和 GET tasks/{id}/events。打开时校验当前 catalog 和�
 SSE 只返回阶段快照，晚订阅可读终态。关闭、退出或注册撤销会终止等待。旧实例请求返回 app_inactive。
 来源引用按实例维护，最多 512 个，只接受搜索适配器返回的来源和正文的实际链接。
 手工地址由宿主页面独立确认。响应不缓存，原文不写入会话。八个交互接口从 MCP 发现中排除。
+
+## GitHub 插件中心（当前实现）
+
+[目录、资源和安装接口](../requirements/plugin-center.md)使用既有运行时鉴权，
+`handlers/plugin_center.rs` 委托 `PluginCenterService`。响应禁止缓存，二进制与文档指定媒体类型并禁止嗅探。
+安装确认沿用独立任务，连接关闭后仍完成提交或回滚。
