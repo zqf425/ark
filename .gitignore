@@ -18,6 +18,9 @@
 # web 子目录的临时构建产物（历史上被 5b17fdf 误入库）
 web/.tmp/
 
+# 合照只随发布应用提供，不进入公开仓库历史
+/preview-page/__cursor/assets/
+
 # 本机运行/工具产物，不属于任何 workspace 的源码
 node_modules/
 package-lock.json

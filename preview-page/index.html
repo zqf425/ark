@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>给你的惊喜</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ink: #fff7fb;
+        --muted: rgba(255, 247, 251, 0.72);
+        --mx: 0px;
+        --my: 0px;
+      }
+
+      * { box-sizing: border-box; }
+
+      html, body { margin: 0; min-height: 100%; }
+
+      body {
+        min-height: 100vh;
+        overflow-x: hidden;
+        color: var(--ink);
+        font-family: "Avenir Next", "PingFang SC", "Noto Sans SC", sans-serif;
+        background: #05040c;
+      }
+
+      .stage, .beam, .noise, .orb, .ring, .particles {
+        position: fixed;
+        pointer-events: none;
+      }
+
+      .stage {
+        inset: -4%;
+        background:
+          radial-gradient(circle at 12% 18%, rgba(255, 64, 148, 0.46), transparent 26%),
+          radial-gradient(circle at 88% 8%, rgba(64, 196, 255, 0.38), transparent 24%),
+          radial-gradient(circle at 70% 88%, rgba(168, 84, 255, 0.4), transparent 28%),
+          linear-gradient(165deg, #070512 0%, #160824 46%, #06141c 100%);
+        transform: translate3d(calc(var(--mx) * -0.35), calc(var(--my) * -0.35), 0);
+        animation: wash 12s ease-in-out infinite;
+      }
+
+      .beam {
+        inset: -24%;
+        background: conic-gradient(from 90deg, transparent, rgba(255, 120, 190, 0.22), transparent 28%, rgba(90, 210, 255, 0.18), transparent 62%, rgba(190, 120, 255, 0.2), transparent);
+        filter: blur(28px);
+        transform: translate3d(calc(var(--mx) * 0.55), calc(var(--my) * 0.55), 0);
+        animation: spin 16s linear infinite;
+      }
+
+      .noise {
+        inset: 0;
+        opacity: 0.2;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+        background-size: 42px 42px;
+        mask-image: radial-gradient(circle at center, black 30%, transparent 78%);
+        transform: translate3d(calc(var(--mx) * 0.2), calc(var(--my) * 0.2), 0);
+        animation: drift 14s linear infinite;
+      }
+
+      .orb {
+        width: 280px;
+        height: 280px;
+        border-radius: 50%;
+        filter: blur(10px);
+        mix-blend-mode: screen;
+        animation: float 8s ease-in-out infinite;
+      }
+
+      .orb.a {
+        top: 8%;
+        left: 4%;
+        background: radial-gradient(circle, rgba(255, 92, 168, 0.95), transparent 68%);
+        transform: translate3d(calc(var(--mx) * 0.8), calc(var(--my) * 0.8), 0);
+      }
+
+      .orb.b {
+        right: 2%;
+        bottom: 8%;
+        background: radial-gradient(circle, rgba(72, 196, 255, 0.9), transparent 68%);
+        animation-delay: -3s;
+        transform: translate3d(calc(var(--mx) * -0.7), calc(var(--my) * -0.7), 0);
+      }
+
+      .ring {
+        width: 520px;
+        height: 520px;
+        left: 50%;
+        top: 46%;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 50%;
+        box-shadow: 0 0 80px rgba(255, 110, 180, 0.16), inset 0 0 80px rgba(90, 190, 255, 0.1);
+        animation: pulse 5s ease-in-out infinite;
+      }
+
+      .particles { inset: 0; overflow: hidden; }
+
+      .dot {
+        position: absolute;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 0 14px 3px rgba(255, 180, 220, 0.8);
+        animation: riseDot linear infinite;
+      }
+
+      main {
+        position: relative;
+        z-index: 1;
+        min-height: 100vh;
+        display: grid;
+        align-content: center;
+        gap: 28px;
+        padding: 36px 18px 48px;
+      }
+
+      header {
+        text-align: center;
+        animation: enterTitle 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+
+      .kicker {
+        margin: 0 0 10px;
+        letter-spacing: 0.34em;
+        text-transform: uppercase;
+        font-size: 12px;
+        color: #ffb7dc;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(34px, 7vw, 72px);
+        line-height: 0.98;
+        letter-spacing: -0.05em;
+        background: linear-gradient(90deg, #fff, #ffd0ea 32%, #9ee7ff 68%, #fff);
+        background-size: 220% 100%;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: shine 4.5s linear infinite;
+      }
+
+      .lead {
+        margin: 14px auto 0;
+        max-width: 34em;
+        color: var(--muted);
+        font-size: 17px;
+        line-height: 1.7;
+      }
+
+      .gallery {
+        width: min(1120px, 100%);
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: 0.86fr 1.18fr 0.86fr;
+        gap: 18px;
+        align-items: end;
+        perspective: 1200px;
+      }
+
+      .shot {
+        position: relative;
+        margin: 0;
+        padding: 12px;
+        border-radius: 28px;
+        background: linear-gradient(160deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04));
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
+        backdrop-filter: blur(16px);
+        transform-origin: center bottom;
+        transition: transform 280ms ease, box-shadow 280ms ease, filter 280ms ease;
+        animation: enterCard 980ms cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+
+      .shot img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 3 / 4;
+        object-fit: cover;
+        border-radius: 18px;
+        transition: transform 420ms ease, filter 420ms ease;
+      }
+
+      .shot figcaption {
+        margin-top: 10px;
+        text-align: center;
+        font-size: 13px;
+        letter-spacing: 0.08em;
+        color: rgba(255, 247, 251, 0.78);
+      }
+
+      .shot.left {
+        --rest: rotate(-6deg) translateY(18px);
+        animation-name: enterLeft;
+        animation-delay: 180ms;
+      }
+
+      .shot.center {
+        --rest: translateY(-10px) scale(1.04);
+        padding: 16px;
+        background: linear-gradient(145deg, #f6d7a4, #c4843d 30%, #f3e2b8 54%, #a86a30 78%, #f0d2a0);
+        box-shadow: 0 30px 70px rgba(0, 0, 0, 0.45), 0 0 40px rgba(255, 176, 214, 0.22);
+        animation-name: enterCenter;
+        animation-delay: 360ms;
+      }
+
+      .shot.right {
+        --rest: rotate(6deg) translateY(18px);
+        animation-name: enterRight;
+        animation-delay: 540ms;
+      }
+
+      .shot.center figcaption { color: #4a2d12; font-weight: 600; }
+
+      .shot:hover {
+        z-index: 2;
+        filter: saturate(1.12);
+        box-shadow: 0 28px 70px rgba(255, 110, 180, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.28);
+      }
+
+      .shot.left:hover { transform: rotate(-2deg) translateY(-8px) scale(1.05); }
+      .shot.center:hover { transform: translateY(-22px) scale(1.08); }
+      .shot.right:hover { transform: rotate(2deg) translateY(-8px) scale(1.05); }
+      .shot:hover img { transform: scale(1.06); filter: brightness(1.06); }
+
+      @keyframes spin { to { transform: translate3d(calc(var(--mx) * 0.55), calc(var(--my) * 0.55), 0) rotate(360deg) scale(1.12); } }
+      @keyframes drift { to { background-position: 42px 42px; } }
+      @keyframes float {
+        0%, 100% { translate: 0 0; }
+        50% { translate: 18px -26px; }
+      }
+      @keyframes pulse {
+        0%, 100% { opacity: 0.4; transform: translate(-50%, -50%) scale(0.94); }
+        50% { opacity: 0.95; transform: translate(-50%, -50%) scale(1.06); }
+      }
+      @keyframes wash {
+        0%, 100% { filter: saturate(1) brightness(1); }
+        50% { filter: saturate(1.18) brightness(1.08); }
+      }
+      @keyframes shine { to { background-position: 220% 0; } }
+      @keyframes enterTitle {
+        from { opacity: 0; transform: translateY(28px) scale(0.96); filter: blur(8px); }
+        to { opacity: 1; transform: none; filter: none; }
+      }
+      @keyframes enterLeft {
+        from { opacity: 0; transform: translate(-48px, 56px) rotate(-14deg) scale(0.86); }
+        to { opacity: 1; transform: rotate(-6deg) translateY(18px); }
+      }
+      @keyframes enterCenter {
+        from { opacity: 0; transform: translateY(70px) scale(0.78); }
+        to { opacity: 1; transform: translateY(-10px) scale(1.04); }
+      }
+      @keyframes enterRight {
+        from { opacity: 0; transform: translate(48px, 56px) rotate(14deg) scale(0.86); }
+        to { opacity: 1; transform: rotate(6deg) translateY(18px); }
+      }
+      @keyframes riseDot {
+        from { transform: translateY(110vh) scale(0.4); opacity: 0; }
+        12% { opacity: 0.9; }
+        to { transform: translateY(-12vh) scale(1.15); opacity: 0; }
+      }
+
+      @media (max-width: 860px) {
+        .gallery { grid-template-columns: 1fr; }
+        .shot.left, .shot.center, .shot.right,
+        .shot.left:hover, .shot.center:hover, .shot.right:hover { transform: none; }
+        .ring { width: 320px; height: 320px; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation: none !important; transition: none !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage"></div>
+    <div class="beam"></div>
+    <div class="noise"></div>
+    <div class="orb a"></div>
+    <div class="orb b"></div>
+    <div class="ring"></div>
+    <div class="particles" aria-hidden="true"></div>
+    <main>
+      <header>
+        <p class="kicker">Our moments</p>
+        <h1>三张照片，一整页光</h1>
+        <p class="lead">灯火、夜色和镜子前的那一张，都留在这里。</p>
+      </header>
+      <section class="gallery" aria-label="三张合照">
+        <figure class="shot left">
+          <img src="/__cursor/assets/couple-lanterns.jpg" alt="灯火前的合照" />
+          <figcaption>灯火</figcaption>
+        </figure>
+        <figure class="shot center">
+          <img src="/__cursor/assets/couple.jpg" alt="镜子前的合照" />
+          <figcaption>镜子前</figcaption>
+        </figure>
+        <figure class="shot right">
+          <img src="/__cursor/assets/couple-night.jpg" alt="夜里的合照" />
+          <figcaption>夜里</figcaption>
+        </figure>
+      </section>
+    </main>
+    <script>
+      const root = document.documentElement;
+      const particles = document.querySelector(".particles");
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      if (!reduce) {
+        for (let i = 0; i < 28; i += 1) {
+          const dot = document.createElement("span");
+          dot.className = "dot";
+          dot.style.left = Math.random() * 100 + "%";
+          dot.style.animationDuration = 7 + Math.random() * 8 + "s";
+          dot.style.animationDelay = -Math.random() * 10 + "s";
+          dot.style.opacity = String(0.35 + Math.random() * 0.6);
+          particles.appendChild(dot);
+        }
+
+        window.addEventListener("pointermove", (event) => {
+          const x = (event.clientX / window.innerWidth - 0.5) * 28;
+          const y = (event.clientY / window.innerHeight - 0.5) * 28;
+          root.style.setProperty("--mx", x + "px");
+          root.style.setProperty("--my", y + "px");
+        });
+      }
+    </script>
+  </body>
+</html>
